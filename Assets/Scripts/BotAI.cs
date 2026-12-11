@@ -97,8 +97,12 @@ public class BotAI : MonoBehaviour
     {
         Vector3 origin = transform.position + Vector3.up * 1.6f;
         Vector3 dir = (player.position + Vector3.up * 1.2f - origin).normalized;
-        return !Physics.Raycast(origin, dir, Vector3.Distance(origin, player.position),
-            LayerMask.GetMask("Default"));
+        float dist = Vector3.Distance(origin, player.position);
+        if (!Physics.Raycast(origin, dir, out RaycastHit hit, dist, LayerMask.GetMask("Default")))
+            return true;
+        // A hit on the player (or the player's own body model) is not
+        // blocking — anything else in the way is.
+        return hit.collider.transform.root == player;
     }
 
     void WanderToLoot()

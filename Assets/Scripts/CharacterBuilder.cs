@@ -8,7 +8,11 @@ using UnityEngine;
 
 public static class CharacterBuilder
 {
-    static Material Mat(Color c) => new Material(Shader.Find("Standard")) { color = c };
+    static Material Mat(Color c)
+    {
+        var shader = Shader.Find("Standard");
+        return shader == null ? null : new Material(shader) { color = c };
+    }
 
     public static GameObject Build(CharacterData data, string name)
     {
@@ -26,7 +30,6 @@ public static class CharacterBuilder
         // Head: width from faceWidth, eyes spaced by eyeSpacing — distinct faces.
         var head = AddPart(root, "Head", new Vector3(0, 1.68f, 0),
             new Vector3(0.26f + data.faceWidth * 0.06f, 0.28f, 0.26f), Mat(data.skinTone));
-        head.transform.localScale = new Vector3(1f, 1f, 1f);
         float eyeGap = 0.03f + data.eyeSpacing * 0.04f;
         AddSphere(head, "EyeL", new Vector3(-eyeGap, 0.02f, 0.13f), 0.02f, Color.black);
         AddSphere(head, "EyeR", new Vector3(eyeGap, 0.02f, 0.13f), 0.02f, Color.black);
@@ -43,7 +46,11 @@ public static class CharacterBuilder
         go.transform.SetParent(parent.transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = size;
-        go.GetComponent<Renderer>().material = mat;
+        if (mat != null) go.GetComponent<Renderer>().material = mat;
+        // Trigger, not solid: the model must not block the owner's
+        // CharacterController / NavMeshAgent, but raycasts (shooting)
+        // still hit triggers, so hits on the body still register.
+        go.GetComponent<Collider>().isTrigger = true;
         return go;
     }
 
@@ -54,7 +61,9 @@ public static class CharacterBuilder
         go.transform.SetParent(parent.transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = Vector3.one * r * 2f;
-        go.GetComponent<Renderer>().material = Mat(c);
+        var mat = Mat(c);
+        if (mat != null) go.GetComponent<Renderer>().material = mat;
+        go.GetComponent<Collider>().isTrigger = true;
     }
 
     static void BuildHair(GameObject head, CharacterData data)

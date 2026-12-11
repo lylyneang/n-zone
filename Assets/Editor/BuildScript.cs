@@ -13,6 +13,10 @@ public static class BuildScript
     public static void BuildAndroid()
     {
         SetupAndroidPaths.Apply();
+        // Black-screen fix: force OpenGLES3 only. With no graphics API set,
+        // Unity 2022.3 defaults to Vulkan first on Android and budget phones
+        // with weak Vulkan drivers hang after the splash screen.
+        PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
         string[] scenes = { "Assets/Scenes/Phnom.unity" };
         string output = "/home/hatch/workspace/n-zone-builds/NZone.apk";
 
@@ -63,6 +67,8 @@ public static class BuildScript
     /// </summary>
     public static void BuildAndroidCI()
     {
+        // Black-screen fix: force OpenGLES3 only (see BuildAndroid).
+        PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
         string[] scenes = { "Assets/Scenes/Phnom.unity" };
         string output = "build/Android/NZone.apk";
 

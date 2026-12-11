@@ -30,7 +30,15 @@ public class MapBuilder : MonoBehaviour
         BuildPalmTrees();
     }
 
-    static Material Mat(Color c) => new Material(Shader.Find("Standard")) { color = c };
+    // Headless-safe: with no graphics device (e.g. -batchmode -nographics)
+    // Shader.Find returns null; return null instead of throwing so the
+    // game logic (map, NavMesh, bots) still runs. On a real phone the
+    // Standard shader is always present, so behaviour is unchanged there.
+    static Material Mat(Color c)
+    {
+        var shader = Shader.Find("Standard");
+        return shader == null ? null : new Material(shader) { color = c };
+    }
 
     GameObject Box(string name, Vector3 pos, Vector3 size, Color c, Transform parent = null)
     {
@@ -39,7 +47,8 @@ public class MapBuilder : MonoBehaviour
         go.transform.SetParent(parent ? parent.transform : transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = size;
-        go.GetComponent<Renderer>().material = Mat(c);
+        var mat = Mat(c);
+        if (mat != null) go.GetComponent<Renderer>().material = mat;
         return go;
     }
 
@@ -50,7 +59,8 @@ public class MapBuilder : MonoBehaviour
         go.transform.SetParent(transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = size;
-        go.GetComponent<Renderer>().material = Mat(c);
+        var mat = Mat(c);
+        if (mat != null) go.GetComponent<Renderer>().material = mat;
         return go;
     }
 
@@ -60,7 +70,8 @@ public class MapBuilder : MonoBehaviour
         ground.name = "Ground";
         ground.transform.SetParent(transform, false);
         ground.transform.localScale = new Vector3(mapSize / 10f, 1f, mapSize / 10f);
-        ground.GetComponent<Renderer>().material = Mat(new Color(0.45f, 0.65f, 0.3f));
+        var mat = Mat(new Color(0.45f, 0.65f, 0.3f));
+        if (mat != null) ground.GetComponent<Renderer>().material = mat;
     }
 
     void BuildPhnomHill()

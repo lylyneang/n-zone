@@ -51,9 +51,14 @@ public class CharacterSelect : MonoBehaviour
     // Bots take the characters the player did not pick.
     public List<CharacterData> BotRoster()
     {
+        if (characters.Count == 0) return new List<CharacterData>();
         var list = new List<CharacterData>(characters);
         list.Remove(Selected);
-        while (list.Count < 11) list.Add(list[list.Count % characters.Count]);
+        // Fill up to 11 by cycling through the full roster. (The old code
+        // indexed the shrinking list with list.Count % characters.Count,
+        // which is out of range as soon as list.Count > list size — it
+        // threw ArgumentOutOfRangeException the first time it was called.)
+        while (list.Count < 11) list.Add(characters[list.Count % characters.Count]);
         return list.GetRange(0, 11);
     }
 }

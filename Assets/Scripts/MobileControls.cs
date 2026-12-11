@@ -31,13 +31,25 @@ public class MobileControls : MonoBehaviour
         {
             if (t.phase == TouchPhase.Began)
             {
-                if (IsLeftHalf(t.position) && moveTouchId < 0) { moveTouchId = t.fingerId; UpdateStick(t.position); }
+                if (IsLeftHalf(t.position) && moveTouchId < 0)
+                {
+                    moveTouchId = t.fingerId;
+                    // Anchor the joystick where the thumb landed.
+                    if (joystickBase != null) joystickBase.position = t.position;
+                    UpdateStick(t.position);
+                }
                 else if (lookTouchId < 0) { lookTouchId = t.fingerId; lookLastPos = t.position; }
             }
             else if (t.fingerId == moveTouchId)
             {
                 if (t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary) UpdateStick(t.position);
-                else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) { moveTouchId = -1; MoveStick = Vector2.zero; }
+                else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                {
+                    moveTouchId = -1;
+                    MoveStick = Vector2.zero;
+                    if (joystickKnob != null && joystickBase != null)
+                        joystickKnob.position = joystickBase.position;
+                }
             }
             else if (t.fingerId == lookTouchId)
             {
