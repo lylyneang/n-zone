@@ -156,6 +156,21 @@ public class PlayTestRunner : MonoBehaviour
                     botStart[i - 1] = b != null ? b.transform.position : Vector3.zero;
                 }
                 Check(botModels == 11, $"all 11 bot character models built ({botModels}/11)");
+                // Colliders must exist on character parts and the
+                // ground. Engine code stripping once removed the
+                // concrete collider classes from the Android build:
+                // primitives arrived collider-less and character
+                // setup threw NullReferenceException on device while
+                // this (Mono) test player passed. These checks lock
+                // in the requirement; BuildScript disables engine
+                // stripping and link.xml preserves the types.
+                int playerColliders = player != null
+                    ? player.GetComponentsInChildren<Collider>().Length : 0;
+                Check(playerColliders > 0,
+                    $"player model has colliders ({playerColliders})");
+                var ground = GameObject.Find("Ground");
+                Check(ground != null && ground.GetComponent<Collider>() != null,
+                    "ground has a collider (player can stand)");
                 var map = GameObject.Find("Map");
                 Check(map != null && map.transform.childCount > 50,
                     $"map built after Play ({(map != null ? map.transform.childCount : 0)} objects)");
