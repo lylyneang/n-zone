@@ -1,74 +1,41 @@
-// N Zone — tiny flat-colour diffuse shader.
-// The built-in Standard shader is huge; compiling it on first render
-// can stall or hang weak PowerVR drivers (Vivo Y21 / GE8320) — the
-// game sat on the loading screen forever when the first map objects
-// rendered behind it.
-//
-// v1.0.4: the world then rendered BLACK on the same phone (HUD fine,
-// no map/characters/sky) even though this shader had an ambient
-// floor. The Linux test player runs -nographics, so the exact
-// device-only cause (light uniforms / SH ambient / ForwardBase
-// variant selection on that driver) cannot be reproduced here.
-// So this shader now depends on NOTHING device- or scene-specific:
-// no LightMode pass tag, no _LightColor0, no _WorldSpaceLightPos0,
-// no ShadeSH9, no fog, no textures. Fixed sun direction, brightness
-// floor 0.55 — it cannot render black on any GLES3 driver as long
-// as the material colour is not black.
+// N Zone tiny textured shader (v1.1.0). Dependency-free like the
+// original flat version: no LightMode tag, no light uniforms, no SH
+// ambient, fixed sun direction, brightness floor — cannot render
+// black on any GLES3 driver (PowerVR GE8320 included). Manual
+// distance fog uses only camera position (always available).
 Shader "NZone/Diffuse"
 {
-    Properties
-    {
-        _Color ("Color", Color) = (1,1,1,1)
-    }
-    SubShader
-    {
-        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" }
-        LOD 100
-
-        Pass
-        {
-            Cull Back
-            ZWrite On
-            ZTest LEqual
+    Properties { _Color("Color",Color)=(1,1,1,1) _MainTex("Texture",2D)="white"{} }
+    SubShader { Tags { "RenderType"="Opaque" "Queue"="Geometry" } LOD 100
+        Pass { Cull Back ZWrite On ZTest LEqual
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
 
             fixed4 _Color;
+            sampler2D _MainTex;
+            float4 _MainTex_ST;
+            struct appdata { float4 vertex:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; };
+            struct v2f { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; float3 wn:TEXCOORD1; float fog:TEXCOORD2; };
+            v2f vert(appdata v){ v2f o; o.pos=UnityObjectToClipPos(v.vertex);
+                o.uv=TRANSFORM_TEX(v.uv,_MainTex);
+                o.wn=UnityObjectToWorldNormal(v.normal);
+                float3 wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+                float d=distance(wp,_WorldSpaceCameraPos);
+                o.fog=saturate((d-90.0)/260.0); return o; }
+            fixed4 shade(v2f i, fixed4 tex){
+                float3 n=normalize(i.wn);
+                float3 sun=normalize(float3(0.45,0.8,0.35));
+                float ndl=max(dot(n,sun),0.0);
+                float bright=0.58+0.42*ndl;
+                // warm sun tint + cool sky ambient, floor keeps it never black
+                float3 col=tex.rgb*_Color.rgb*(bright*float3(1.05,1.0,0.92));
+                float3 fogCol=float3(0.74,0.85,0.92);
+                col=lerp(col,fogCol,i.fog*0.85);
+                return fixed4(col,tex.a*_Color.a); }
 
-            struct appdata
-            {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
-            };
-
-            struct v2f
-            {
-                float4 pos : SV_POSITION;
-                float3 worldNormal : TEXCOORD0;
-            };
-
-            v2f vert(appdata v)
-            {
-                v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.worldNormal = UnityObjectToWorldNormal(v.normal);
-                return o;
-            }
-
-            fixed4 frag(v2f i) : SV_Target
-            {
-                float3 n = normalize(i.worldNormal);
-                // Fixed sun direction (matches the scene light's
-                // Euler(50,-35,0) roughly) — no light uniforms.
-                float3 sunDir = normalize(float3(0.45, 0.8, 0.35));
-                float ndl = max(dot(n, sunDir), 0.0);
-                float brightness = 0.55 + 0.45 * ndl;
-                return fixed4(_Color.rgb * brightness, _Color.a);
-            }
-            ENDCG
-        }
-    }
+            fixed4 frag(v2f i):SV_Target { return shade(i,tex2D(_MainTex,i.uv)); }
+            ENDCG } }
     Fallback "Unlit/Color"
 }

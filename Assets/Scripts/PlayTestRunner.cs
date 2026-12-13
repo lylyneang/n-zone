@@ -76,11 +76,24 @@ public class PlayTestRunner : MonoBehaviour
 
     GameObject FindBot(int i) => GameObject.Find("Bot" + i);
 
+    static Transform FindDeep(Transform root, string name)
+    {
+        if (root.name == name) return root;
+        foreach (Transform c in root)
+        {
+            var found = FindDeep(c, name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     // Render the main camera straight into a RenderTexture and read
     // it back. Screen capture under Xvfb/llvmpipe returned a stale
     // composite frame; this proves the 3D world itself draws
     // (sky clear + ground + map), independent of presentation/UI.
-    void CaptureShot()
+    void CaptureShot() => CaptureTo("/tmp/nzone-playtest.png");
+
+    void CaptureTo(string path)
     {
         var cam = Camera.main;
         if (cam == null) return;
@@ -93,13 +106,13 @@ public class PlayTestRunner : MonoBehaviour
         var tex = new Texture2D(640, 360, TextureFormat.RGB24, false);
         tex.ReadPixels(new Rect(0, 0, 640, 360), 0, 0);
         tex.Apply();
-        File.WriteAllBytes("/tmp/nzone-playtest.png", tex.EncodeToPNG());
+        File.WriteAllBytes(path, tex.EncodeToPNG());
         cam.targetTexture = prevTarget;
         RenderTexture.active = prevActive;
         Destroy(tex);
         Destroy(rt);
         screenshotDone = true;
-        Debug.Log("PLAYTEST screenshot captured 640x360 (camera RenderTexture)");
+        Debug.Log("PLAYTEST screenshot captured " + path);
     }
 
     void Update()
@@ -254,13 +267,49 @@ public class PlayTestRunner : MonoBehaviour
                     foreach (var r in map.GetComponentsInChildren<Renderer>())
                     {
                         mapRenderers++;
-                        if (r.enabled && r.sharedMaterial != null &&
+                        // Merged-static originals are disabled on
+                        // purpose (their geometry lives in the merged
+                        // meshes); shader correctness is what matters.
+                        if (r.sharedMaterial != null &&
                             r.sharedMaterial.shader != null &&
                             r.sharedMaterial.shader.name.Contains("NZone"))
                             mapRenderersOk++;
                     }
                 Check(mapRenderers > 50 && mapRenderersOk == mapRenderers,
                     $"all map renderers on NZone shader ({mapRenderersOk}/{mapRenderers})");
+                int enabledRenderers = 0, texturedRenderers = 0;
+                if (map != null)
+                    foreach (var r in map.GetComponentsInChildren<Renderer>())
+                        if (r.enabled)
+                        {
+                            enabledRenderers++;
+                            if (r.sharedMaterial != null &&
+                                r.sharedMaterial.mainTexture != null)
+                                texturedRenderers++;
+                        }
+                Check(enabledRenderers >= 15 && texturedRenderers >= 15,
+                    $"merged textured scenery visible ({texturedRenderers} textured / {enabledRenderers} enabled renderers)");
+                Check(groundRenderer != null && groundRenderer.sharedMaterial != null &&
+                      groundRenderer.sharedMaterial.mainTexture != null,
+                    "ground uses grass texture (not flat colour)");
+                // Character realism: face texture, animator, gun, limbs.
+                var headT = player != null ? FindDeep(player.transform, "Head") : null;
+                var headR = headT != null ? headT.GetComponent<Renderer>() : null;
+                Check(headR != null && headR.sharedMaterial != null &&
+                      headR.sharedMaterial.mainTexture != null &&
+                      headR.sharedMaterial.mainTexture.name.StartsWith("face_"),
+                    $"player head has painted face texture ({(headR != null && headR.sharedMaterial != null && headR.sharedMaterial.mainTexture != null ? headR.sharedMaterial.mainTexture.name : "none")})");
+                Check(player != null &&
+                      player.GetComponentInChildren<CharacterAnimator>() != null,
+                    "player has procedural limb animator");
+                Check(player != null && FindDeep(player.transform, "Gun") != null &&
+                      FindDeep(player.transform, "ArmL") != null &&
+                      FindDeep(player.transform, "LegR") != null,
+                    "player model has arms/legs/gun");
+                var sky = GameObject.Find("SkyDome");
+                Check(sky != null && sky.GetComponent<Renderer>() != null &&
+                      sky.GetComponent<Renderer>().enabled,
+                    "sky dome present and enabled");
                 var cam = Camera.main;
                 if (cam != null) camStart = cam.transform.position;
                 Check(cam != null && cam.transform.position.y > 1.5f,
@@ -333,7 +382,30 @@ public class PlayTestRunner : MonoBehaviour
             Debug.Log($"PLAYTEST counts MenuUI {FindObjectsOfType<MenuUI>().Length} " +
                       $"Canvas {FindObjectsOfType<Canvas>().Length} " +
                       $"Camera {FindObjectsOfType<Camera>().Length}");
-            if (hasGraphics) CaptureShot();
+            if (hasGraphics)
+            {
+                CaptureShot();
+                // Character close-up: orbit camera to the front-side.
+                var camT = Camera.main != null ? Camera.main.transform : null;
+                if (camT != null && player != null)
+                {
+                    Vector3 savedPos = camT.localPosition;
+                    Quaternion savedRot = camT.localRotation;
+                    Quaternion savedPlayerRot = player.transform.rotation;
+                    camT.localPosition = new Vector3(1.6f, 0.7f, 3.2f);
+                    camT.LookAt(player.transform.position + Vector3.up * 0.4f);
+                    CaptureTo("/tmp/nzone-character.png");
+                    // Village view: face the village centre from spawn.
+                    camT.localPosition = savedPos;
+                    camT.localRotation = savedRot;
+                    Vector3 toVillage = -player.transform.position; toVillage.y = 0f;
+                    if (toVillage.sqrMagnitude > 1f)
+                        player.transform.rotation =
+                            Quaternion.LookRotation(toVillage.normalized);
+                    CaptureTo("/tmp/nzone-village.png");
+                    player.transform.rotation = savedPlayerRot;
+                }
+            }
             phase = 3;
             phaseT = 0f;
         }

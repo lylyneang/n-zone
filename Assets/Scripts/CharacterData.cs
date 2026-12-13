@@ -17,6 +17,9 @@ public class CharacterData : ScriptableObject
     public Color hairColor = new Color(0.12f, 0.08f, 0.05f);
     public Color shirtColor = new Color(0.2f, 0.45f, 0.7f);
     public Color pantsColor = new Color(0.15f, 0.15f, 0.2f);
+    public Color shoeColor = new Color(0.9f, 0.9f, 0.92f);
+    // Original painted face texture in Resources/Textures.
+    public string faceTexture = "face_f1";
     [Range(0f, 1f)] public float faceWidth = 0.5f;   // distinct face shape
     [Range(0f, 1f)] public float eyeSpacing = 0.5f;  // distinct face features
     [Range(1.65f, 1.9f)] public float height = 1.75f;

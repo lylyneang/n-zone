@@ -26,20 +26,23 @@ public class CharacterSelect : MonoBehaviour
 
     void CreateDefaultRoster()
     {
-        characters.Add(Make("Sokha", Gender.Female, new Color(0.85f, 0.65f, 0.48f), HairStyle.Ponytail, new Color(0.1f, 0.07f, 0.05f), new Color(0.2f, 0.45f, 0.7f), 0.45f, 0.4f));
-        characters.Add(Make("Vannak", Gender.Male, new Color(0.72f, 0.52f, 0.38f), HairStyle.Short, new Color(0.05f, 0.05f, 0.05f), new Color(0.3f, 0.6f, 0.25f), 0.6f, 0.55f));
-        characters.Add(Make("Dara", Gender.Female, new Color(0.9f, 0.72f, 0.55f), HairStyle.Long, new Color(0.25f, 0.15f, 0.08f), new Color(0.75f, 0.3f, 0.35f), 0.55f, 0.65f));
-        characters.Add(Make("Rith", Gender.Male, new Color(0.65f, 0.47f, 0.33f), HairStyle.Buzz, new Color(0.08f, 0.08f, 0.08f), new Color(0.85f, 0.65f, 0.2f), 0.35f, 0.35f));
-        characters.Add(Make("Maly", Gender.Female, new Color(0.8f, 0.6f, 0.45f), HairStyle.Bun, new Color(0.15f, 0.1f, 0.06f), new Color(0.5f, 0.25f, 0.6f), 0.65f, 0.5f));
-        characters.Add(Make("Piseth", Gender.Male, new Color(0.78f, 0.58f, 0.42f), HairStyle.Spiky, new Color(0.2f, 0.12f, 0.05f), new Color(0.15f, 0.2f, 0.35f), 0.5f, 0.45f));
+        characters.Add(Make("Sokha", Gender.Female, new Color(0.85f, 0.65f, 0.48f), HairStyle.Ponytail, new Color(0.35f, 0.25f, 0.18f), new Color(0.2f, 0.45f, 0.7f), new Color(0.25f, 0.3f, 0.45f), "face_f1", 0.45f, 0.4f, 1.68f));
+        characters.Add(Make("Vannak", Gender.Male, new Color(0.72f, 0.52f, 0.38f), HairStyle.Short, new Color(0.22f, 0.2f, 0.2f), new Color(0.3f, 0.6f, 0.25f), new Color(0.35f, 0.32f, 0.25f), "face_m1", 0.6f, 0.55f, 1.78f));
+        characters.Add(Make("Dara", Gender.Female, new Color(0.9f, 0.72f, 0.55f), HairStyle.Long, new Color(0.45f, 0.3f, 0.2f), new Color(0.75f, 0.3f, 0.35f), new Color(0.2f, 0.2f, 0.28f), "face_f2", 0.55f, 0.65f, 1.70f));
+        characters.Add(Make("Rith", Gender.Male, new Color(0.65f, 0.47f, 0.33f), HairStyle.Buzz, new Color(0.25f, 0.25f, 0.25f), new Color(0.85f, 0.65f, 0.2f), new Color(0.3f, 0.38f, 0.3f), "face_m2", 0.35f, 0.35f, 1.74f));
+        characters.Add(Make("Maly", Gender.Female, new Color(0.8f, 0.6f, 0.45f), HairStyle.Bun, new Color(0.4f, 0.3f, 0.22f), new Color(0.5f, 0.25f, 0.6f), new Color(0.45f, 0.4f, 0.35f), "face_f3", 0.65f, 0.5f, 1.66f));
+        characters.Add(Make("Piseth", Gender.Male, new Color(0.78f, 0.58f, 0.42f), HairStyle.Spiky, new Color(0.5f, 0.35f, 0.22f), new Color(0.15f, 0.2f, 0.35f), new Color(0.22f, 0.25f, 0.32f), "face_m3", 0.5f, 0.45f, 1.80f));
     }
 
-    static CharacterData Make(string name, Gender g, Color skin, HairStyle hair, Color hairC, Color shirt, float face, float eyes)
+    static CharacterData Make(string name, Gender g, Color skin, HairStyle hair, Color hairC,
+                              Color shirt, Color pants, string face, float faceW, float eyes,
+                              float height)
     {
         var d = ScriptableObject.CreateInstance<CharacterData>();
         d.characterName = name; d.gender = g; d.skinTone = skin;
         d.hairStyle = hair; d.hairColor = hairC; d.shirtColor = shirt;
-        d.faceWidth = face; d.eyeSpacing = eyes;
+        d.pantsColor = pants; d.faceTexture = face;
+        d.faceWidth = faceW; d.eyeSpacing = eyes; d.height = height;
         return d;
     }
 
