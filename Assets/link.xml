@@ -1,0 +1,27 @@
+<!-- N Zone — preserve physics collider types.
+     This game builds everything from runtime primitives
+     (GameObject.CreatePrimitive) and the scene contains no colliders,
+     so stripping analysis once removed the concrete collider classes
+     from the Android build: primitives arrived with NO colliders and
+     character setup threw NullReferenceException for the player and
+     every bot on device (v1.0.2, Vivo Y21). BuildScript also disables
+     engine code stripping; this file keeps the types preserved even
+     if stripping is ever re-enabled. -->
+<linker>
+  <assembly fullname="UnityEngine.PhysicsModule">
+    <type fullname="UnityEngine.BoxCollider" preserve="all"/>
+    <type fullname="UnityEngine.SphereCollider" preserve="all"/>
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all"/>
+    <type fullname="UnityEngine.MeshCollider" preserve="all"/>
+    <type fullname="UnityEngine.CharacterController" preserve="all"/>
+    <type fullname="UnityEngine.Rigidbody" preserve="all"/>
+  </assembly>
+  <assembly fullname="UnityEngine">
+    <type fullname="UnityEngine.BoxCollider" preserve="all"/>
+    <type fullname="UnityEngine.SphereCollider" preserve="all"/>
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all"/>
+    <type fullname="UnityEngine.MeshCollider" preserve="all"/>
+    <type fullname="UnityEngine.CharacterController" preserve="all"/>
+    <type fullname="UnityEngine.Rigidbody" preserve="all"/>
+  </assembly>
+</linker>
