@@ -32,8 +32,9 @@ public class MapBuilder : MonoBehaviour
     Mesh unitCube;
     // Small fixed palettes: material cache keys on colour+tiling, so
     // reusing a few tints keeps merged draw calls low.
-    static readonly Color[] LeafTints = { new Color(0.85f, 1f, 0.85f),
-        new Color(1f, 1.05f, 0.9f), new Color(0.7f, 0.9f, 0.7f) };
+    static readonly Color[] LeafTints = { new Color(0.82f, 0.98f, 0.8f),
+        new Color(1f, 1.04f, 0.86f), new Color(0.66f, 0.88f, 0.66f),
+        new Color(0.92f, 1.02f, 0.72f), new Color(0.74f, 0.94f, 0.82f) };
     static readonly Color[] FabricTints = { new Color(0.9f, 0.35f, 0.3f),
         new Color(0.25f, 0.55f, 0.85f), new Color(0.95f, 0.75f, 0.25f),
         new Color(0.35f, 0.75f, 0.45f), new Color(0.95f, 0.9f, 0.85f) };
@@ -257,7 +258,8 @@ public class MapBuilder : MonoBehaviour
                 "fabric", FabricTints[1], g.transform);
     }
 
-    // Alpha foliage cards clustered on a canopy surface.
+    // Alpha foliage cards clustered on a canopy surface, tilted
+    // outward so the crown silhouette breaks up like real leaves.
     void FoliageCards(Vector3 centre, float radius, int count, float s,
                       Transform parent = null)
     {
@@ -265,17 +267,18 @@ public class MapBuilder : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-            float e = UnityEngine.Random.Range(-0.35f, 0.75f);
+            float e = UnityEngine.Random.Range(-0.45f, 0.85f);
             Vector3 off = new Vector3(Mathf.Cos(a) * Mathf.Cos(e), Mathf.Sin(e),
                                       Mathf.Sin(a) * Mathf.Cos(e)) * radius;
+            float cs = s * UnityEngine.Random.Range(0.8f, 1.25f);
             var card = Part("FoliageCard", MeshGen.Quad(2.3f, 1.7f),
-                 centre + off, Vector3.one * s, tex,
+                 centre + off, Vector3.one * cs, tex,
                  LeafTints[UnityEngine.Random.Range(0, LeafTints.Length)],
                  Vector2.one, NZMatKind.Cutout, parent);
             card.transform.localRotation = Quaternion.Euler(
-                UnityEngine.Random.Range(-25f, 25f),
+                UnityEngine.Random.Range(-38f, 38f),
                 UnityEngine.Random.Range(0f, 360f),
-                UnityEngine.Random.Range(-20f, 20f));
+                UnityEngine.Random.Range(-30f, 30f));
             RefreshMerge(card);
         }
     }
@@ -287,25 +290,36 @@ public class MapBuilder : MonoBehaviour
         g.transform.localPosition = pos;
         g.transform.localRotation =
             Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
-        Part("BananaTrunk", MeshGen.TaperedCyl(0.22f, 0.15f, 1.7f, 9),
-             new Vector3(0, 0.85f * s, 0), Vector3.one * s, "fabric",
-             new Color(0.55f, 0.7f, 0.4f), new Vector2(2f, 2f),
-             NZMatKind.Diffuse, g.transform);
-        Vector3 crown = new Vector3(0, 1.85f * s, 0);
-        for (int i = 0; i < 7; i++)
+        // Layered pseudostem: overlapping leaf sheaths, green-cream.
+        for (int i = 0; i < 3; i++)
+            Part("BananaTrunk", MeshGen.TaperedCyl(0.24f - i * 0.04f,
+                 0.19f - i * 0.04f, 0.75f, 9),
+                 new Vector3(0.03f * i, (0.36f + i * 0.62f) * s, 0),
+                 Vector3.one * s, "fabric",
+                 new Color(0.52f + i * 0.07f, 0.68f, 0.38f),
+                 new Vector2(2f, 2f), NZMatKind.Diffuse, g.transform);
+        Vector3 crown = new Vector3(0.08f, 2.05f * s, 0);
+        for (int i = 0; i < 9; i++)
         {
-            float a = i / 7f * 360f + UnityEngine.Random.Range(-14f, 14f);
-            float droop = UnityEngine.Random.Range(18f, 42f);
-            var leaf = Part("BananaLeaf", MeshGen.Quad(2.9f, 1.05f), crown,
-                 Vector3.one * s, "frond", new Color(0.85f, 1.1f, 0.8f),
+            float a = i / 9f * 360f + UnityEngine.Random.Range(-16f, 16f);
+            float lift = i % 3 == 0 ? UnityEngine.Random.Range(28f, 44f)
+                                     : UnityEngine.Random.Range(4f, 24f);
+            var leaf = Part("BananaLeaf",
+                 MeshGen.FrondStrip(3.1f, 1.15f, 0.30f), crown,
+                 Vector3.one * s * UnityEngine.Random.Range(0.85f, 1.15f),
+                 "frond", new Color(0.74f, 0.94f, 0.68f),
                  Vector2.one, NZMatKind.Cutout, g.transform);
-            leaf.transform.localPosition = crown +
-                Quaternion.Euler(0, a, 0) * new Vector3(1.25f * s, 0.22f, 0);
             leaf.transform.localRotation = Quaternion.Euler(0, a, 0) *
-                Quaternion.Euler(0, 0, -droop) * Quaternion.Euler(38f, 0, 0);
+                Quaternion.Euler(0, 0, lift);
             RefreshMerge(leaf);
         }
-        Blob(Vector3.zero, 3f * s, 0.26f, g.transform);
+        // Hanging banana bunch.
+        Part("BananaBunch", MeshGen.Cone(0.24f, 0.62f, 9),
+             crown + new Vector3(0.34f * s, -0.55f * s, 0.12f * s),
+             Vector3.one * s, "fabric", new Color(0.62f, 0.72f, 0.3f),
+             Vector2.one, NZMatKind.Diffuse, g.transform, true,
+             Quaternion.Euler(180f, 0, 0));
+        Blob(Vector3.zero, 3.4f * s, 0.26f, g.transform);
     }
 
     void FlowerPatch(Vector3 pos, float s)
@@ -500,7 +514,7 @@ public class MapBuilder : MonoBehaviour
             Part("TreeLineTrunk", MeshGen.TaperedCyl(0.35f, 0.55f, h * 0.45f, 7),
                  tp + Vector3.up * (h * 0.22f - 2f), Vector3.one, "woodDark",
                  new Color(0.8f, 0.75f, 0.7f), Vector2.one);
-            Part("TreeLine", MeshGen.Sphere(1f, 12, 8),
+            Part("TreeLine", MeshGen.CanopyBlob(i % 6),
                  tp + Vector3.up * (h * 0.62f - 2f),
                  new Vector3(UnityEngine.Random.Range(4.5f, 7f), h * 0.42f,
                              UnityEngine.Random.Range(4.5f, 7f)),
@@ -776,9 +790,17 @@ public class MapBuilder : MonoBehaviour
             Part("PineTrunk", MeshGen.TaperedCyl(0.2f, 0.13f, 1.6f, 8),
                  new Vector3(x, y + 0.8f, z), Vector3.one, "woodDark",
                  Color.white, new Vector2(2f, 1f));
-            Part("PineCone", MeshGen.Cone(1.7f, 4.6f, 11),
-                 new Vector3(x, y + 3.6f, z), Vector3.one, "leaf",
-                 LeafTints[2], new Vector2(3f, 2f));
+            for (int tier = 0; tier < 3; tier++)
+            {
+                float tr = 1.85f - tier * 0.48f;
+                var cone = Part("PineTier", MeshGen.CanopyBlob((i + tier) % 6),
+                     new Vector3(x, y + 2.1f + tier * 1.25f, z),
+                     new Vector3(tr, 1.15f, tr), "leaf",
+                     LeafTints[2], new Vector2(3f, 2f));
+                cone.transform.localRotation =
+                    Quaternion.Euler(0, i * 47f + tier * 30f, 0);
+                RefreshMerge(cone);
+            }
             Blob(new Vector3(x, y + 0.05f, z), 4f, 0.3f);
         }
         for (int i = 0; i < 26; i++)
@@ -1536,69 +1558,111 @@ public class MapBuilder : MonoBehaviour
         palm.transform.SetParent(transform, false);
         palm.transform.localPosition = pos;
         palm.transform.localRotation =
-            Quaternion.Euler(UnityEngine.Random.Range(-4f, 4f),
+            Quaternion.Euler(UnityEngine.Random.Range(-3f, 3f),
                              UnityEngine.Random.Range(0f, 360f), 0);
-        float lean = UnityEngine.Random.Range(-0.06f, 0.06f);
         string barkTex = TexOr("palmBark", "woodDark");
-        Vector3 top = Vector3.zero;
-        for (int i = 0; i < 4; i++)
+        // Curved segmented trunk: 6 tapering sections following a
+        // gentle arc, ring scar at every joint, flared root base.
+        float lean = UnityEngine.Random.Range(0.10f, 0.30f) *
+                     (UnityEngine.Random.value < 0.5f ? -1f : 1f);
+        float height = UnityEngine.Random.Range(6.4f, 8.2f) * s;
+        Vector3 prev = Vector3.zero;
+        for (int i = 0; i < 6; i++)
         {
-            top = new Vector3(lean * i * i, 1.15f + i * 1.72f, 0);
-            var seg = Part("Trunk", MeshGen.TaperedCyl(0.25f - i * 0.035f,
-                 0.215f - i * 0.035f, 1.85f, 9), top, Vector3.one * s,
-                 barkTex, new Color(0.88f, 0.8f, 0.72f), new Vector2(2f, 2f),
+            float t0 = i / 6f, t1 = (i + 1) / 6f;
+            Vector3 a = new Vector3(lean * t0 * t0 * height, t0 * height, 0);
+            Vector3 b = new Vector3(lean * t1 * t1 * height, t1 * height, 0);
+            float r0 = Mathf.Lerp(0.30f, 0.155f, t0) * s;
+            float r1 = Mathf.Lerp(0.30f, 0.155f, t1) * s;
+            Vector3 d = b - a;
+            var seg = Part("Trunk", MeshGen.TaperedCyl(r0, r1, d.magnitude * 1.12f, 10),
+                 (a + b) / 2f, Vector3.one, barkTex,
+                 new Color(0.9f, 0.83f, 0.74f), new Vector2(2f, 2f),
                  NZMatKind.Diffuse, palm.transform);
-            seg.transform.localRotation = Quaternion.Euler(0, 0, lean * -40f);
+            seg.transform.localRotation =
+                Quaternion.FromToRotation(Vector3.up, d.normalized);
             RefreshMerge(seg);
-            if (i > 0) // trunk ring at each joint
-                Part("TrunkRing", MeshGen.TaperedCyl(0.27f - i * 0.035f,
-                     0.27f - i * 0.035f, 0.14f, 9),
-                     new Vector3(lean * i * i, (0.32f + i * 1.72f) * s, 0),
-                     Vector3.one * s, barkTex, new Color(0.72f, 0.64f, 0.56f),
+            if (i > 0)
+            {
+                var ring = Part("TrunkRing",
+                     MeshGen.TaperedCyl(r0 * 1.09f, r0 * 1.09f, 0.08f * s, 10),
+                     a, Vector3.one, barkTex, new Color(0.8f, 0.73f, 0.64f),
                      new Vector2(2f, 1f), NZMatKind.Diffuse, palm.transform);
+                ring.transform.localRotation =
+                    Quaternion.FromToRotation(Vector3.up, d.normalized);
+                RefreshMerge(ring);
+            }
+            prev = b;
         }
-        Part("PalmBase", MeshGen.TaperedCyl(0.42f, 0.28f, 0.55f, 10),
-             new Vector3(0, 0.26f * s, 0), Vector3.one * s, barkTex,
+        Part("PalmBase", MeshGen.TaperedCyl(0.48f, 0.30f, 0.6f, 11),
+             new Vector3(0, 0.27f * s, 0), Vector3.one * s, barkTex,
              new Color(0.8f, 0.72f, 0.64f), new Vector2(2f, 1f),
              NZMatKind.Diffuse, palm.transform);
-        Vector3 crown = new Vector3(lean * 10f, 6.6f + 0.7f * s, 0); // sits on trunk top at any scale
-        for (int i = 0; i < 4; i++) // coconut cluster
+        for (int i = 0; i < 5; i++) // root toes
         {
-            float ca = i / 4f * Mathf.PI * 2f + 0.4f;
-            Part("Coconut", MeshGen.Sphere(0.21f, 9, 7),
-                 crown + new Vector3(Mathf.Cos(ca) * 0.3f, -0.32f,
-                                     Mathf.Sin(ca) * 0.3f),
-                 Vector3.one, "fabric", new Color(0.45f, 0.55f, 0.25f),
+            float ra = i / 5f * Mathf.PI * 2f + 0.4f;
+            Beam(new Vector3(Mathf.Cos(ra) * 0.16f * s, 0.42f * s,
+                             Mathf.Sin(ra) * 0.16f * s),
+                 new Vector3(Mathf.Cos(ra) * 0.62f * s, 0.02f,
+                             Mathf.Sin(ra) * 0.62f * s),
+                 0.09f * s, barkTex, new Color(0.78f, 0.7f, 0.62f),
+                 palm.transform);
+        }
+        Vector3 crown = prev + Vector3.up * 0.18f * s;
+        // Crownshaft bulge where fronds emerge.
+        Part("CrownShaft", MeshGen.Sphere(0.34f, 10, 8), crown,
+             new Vector3(s, s * 1.25f, s), "fabric",
+             new Color(0.55f, 0.66f, 0.4f), Vector2.one,
+             NZMatKind.Diffuse, palm.transform);
+        for (int i = 0; i < 7; i++) // coconut cluster, varied ripeness
+        {
+            float ca = i / 7f * Mathf.PI * 2f + UnityEngine.Random.Range(0f, 0.6f);
+            float cr = UnityEngine.Random.Range(0.125f, 0.175f);
+            Part("Coconut", MeshGen.Sphere(cr, 9, 7),
+                 crown + new Vector3(Mathf.Cos(ca) * 0.36f * s,
+                                     (-0.34f - (i % 3) * 0.13f) * s,
+                                     Mathf.Sin(ca) * 0.36f * s),
+                 Vector3.one * s, "fabric",
+                 i % 3 == 0 ? new Color(0.52f, 0.48f, 0.26f)
+                            : new Color(0.34f, 0.46f, 0.2f),
                  Vector2.one, NZMatKind.Diffuse, palm.transform);
         }
-        // Dry frond skirt under the crown.
-        Part("FrondSkirt", MeshGen.Cone(0.95f, 1.15f, 11),
-             crown + Vector3.down * 0.62f, Vector3.one * s, "thatch",
-             new Color(0.82f, 0.72f, 0.5f), new Vector2(4f, 1f),
-             NZMatKind.Diffuse, palm.transform, true,
-             Quaternion.Euler(180f, 0, 0));
-        for (int i = 0; i < 11; i++)
+        // Dry hanging skirt: brown dead fronds under the crown.
+        for (int i = 0; i < 8; i++)
         {
-            float a = i / 11f * 360f + UnityEngine.Random.Range(-12f, 12f);
-            // Two layers: upright young fronds + drooping old ones.
-            float droop = i % 3 == 0 ? UnityEngine.Random.Range(2f, 14f)
-                                     : UnityEngine.Random.Range(18f, 42f);
-            // Two angled quads per frond (V cross-section) so the
-            // crown reads as foliage from every angle, not a disc.
-            for (int side = -1; side <= 1; side += 2)
-            {
-                var frond = Part("Frond", MeshGen.Quad(3.6f, 1.5f),
-                     crown, Vector3.one * s, "frond", Color.white, Vector2.one,
-                     NZMatKind.Cutout, palm.transform);
-                frond.transform.localPosition = crown +
-                    Quaternion.Euler(0, a, 0) * new Vector3(1.55f * s, 0.3f, 0);
-                frond.transform.localRotation = Quaternion.Euler(0, a, 0) *
-                    Quaternion.Euler(0, 0, -droop) *
-                    Quaternion.Euler(side * 42f, 0, 0);
-                RefreshMerge(frond);
-            }
+            float a = i / 8f * 360f + UnityEngine.Random.Range(-14f, 14f);
+            var dry = Part("DryFrond", MeshGen.FrondStrip(1.9f, 0.85f, 0.85f),
+                 crown + Vector3.down * 0.22f * s, Vector3.one * s,
+                 "frond", new Color(0.78f, 0.66f, 0.4f), Vector2.one,
+                 NZMatKind.Cutout, palm.transform);
+            dry.transform.localRotation = Quaternion.Euler(0, a, 0) *
+                Quaternion.Euler(0, 0, -52f);
+            RefreshMerge(dry);
         }
-        Blob(Vector3.zero, 4.5f * s, 0.3f, palm.transform);
+        // Living crown: 15 curved fronds in three tiers — upright
+        // spear leaves, mid arc, old drooping — varied length/tint.
+        for (int i = 0; i < 15; i++)
+        {
+            float a = i / 15f * 360f + UnityEngine.Random.Range(-11f, 11f);
+            int tier = i % 3;
+            float lift = tier == 0 ? UnityEngine.Random.Range(30f, 48f)
+                       : tier == 1 ? UnityEngine.Random.Range(10f, 26f)
+                                   : UnityEngine.Random.Range(-14f, 4f);
+            float len = UnityEngine.Random.Range(3.4f, 4.3f);
+            Color tint = tier == 0 ? new Color(0.78f, 0.95f, 0.72f)
+                       : tier == 1 ? new Color(0.84f, 0.94f, 0.78f)
+                                   : new Color(0.82f, 0.88f, 0.64f);
+            var frond = Part("Frond",
+                 MeshGen.FrondStrip(len, 1.55f, tier == 2 ? 0.42f : 0.26f),
+                 crown + Vector3.up * 0.16f * s,
+                 Vector3.one * s, "frond", tint, Vector2.one,
+                 NZMatKind.Cutout, palm.transform);
+            frond.transform.localRotation = Quaternion.Euler(0, a, 0) *
+                Quaternion.Euler(0, 0, lift) *
+                Quaternion.Euler(UnityEngine.Random.Range(-16f, 16f), 0, 0);
+            RefreshMerge(frond);
+        }
+        Blob(Vector3.zero, 5.2f * s, 0.3f, palm.transform);
         var trunkCol = Box("PalmCollider", new Vector3(0, 2f, 0),
             new Vector3(0.55f, 4f, 0.55f), "woodDark", Color.white, 1f,
             palm.transform);
@@ -1613,49 +1677,86 @@ public class MapBuilder : MonoBehaviour
         tree.transform.localPosition = pos;
         tree.transform.localRotation =
             Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
-        Part("Trunk", MeshGen.TaperedCyl(0.30f, 0.18f, 3.2f, 10),
-             new Vector3(0, 1.6f * s, 0), Vector3.one * s, "woodDark",
-             Color.white, new Vector2(2f, 2f), NZMatKind.Diffuse, tree.transform);
-        Part("RootFlare", MeshGen.TaperedCyl(0.52f, 0.3f, 0.6f, 10),
-             new Vector3(0, 0.28f * s, 0), Vector3.one * s, "woodDark",
-             new Color(0.85f, 0.8f, 0.75f), new Vector2(2f, 1f),
-             NZMatKind.Diffuse, tree.transform);
+        string barkTex = TexOr("treeBark", "woodDark");
         Color leafTint = LeafTints[UnityEngine.Random.Range(0, LeafTints.Length)];
-        // Branches reaching into the canopy blobs.
-        Beam(new Vector3(0, 2.7f * s, 0), new Vector3(1.05f * s, 3.9f * s, 0.35f * s),
-             0.11f, "woodDark", Color.white, tree.transform);
-        Beam(new Vector3(0, 2.85f * s, 0), new Vector3(-1f * s, 4.05f * s, -0.3f * s),
-             0.11f, "woodDark", Color.white, tree.transform);
-        Beam(new Vector3(0, 3f * s, 0), new Vector3(0.15f * s, 4.6f * s, -0.55f * s),
-             0.1f, "woodDark", Color.white, tree.transform);
-        // Darker inner canopy gives the crown depth.
-        Part("CanopyCore", MeshGen.Sphere(1.55f, 12, 9),
-             new Vector3(0, 4.05f * s, 0), new Vector3(s, s * 0.8f, s),
-             "leaf", new Color(0.55f, 0.72f, 0.52f), new Vector2(3f, 2f),
+        Color darkTint = leafTint * 0.62f; darkTint.a = 1f;
+        // Slightly bent, fissured trunk in two sections + root flare.
+        float bend = UnityEngine.Random.Range(-0.35f, 0.35f);
+        Vector3 mid = new Vector3(bend * 0.4f * s, 1.7f * s, 0);
+        Vector3 top = new Vector3(bend * s, 3.15f * s, 0);
+        Beam(new Vector3(0, -0.1f, 0), mid, 0.34f * s, barkTex,
+             Color.white, tree.transform);
+        Beam(mid, top, 0.24f * s, barkTex, Color.white, tree.transform);
+        Part("RootFlare", MeshGen.TaperedCyl(0.58f, 0.34f, 0.65f, 11),
+             new Vector3(0, 0.3f * s, 0), Vector3.one * s, barkTex,
+             new Color(0.88f, 0.84f, 0.8f), new Vector2(2f, 1f),
              NZMatKind.Diffuse, tree.transform);
-        Part("Canopy", MeshGen.Sphere(1.9f, 14, 10), new Vector3(0, 4.3f * s, 0),
-             new Vector3(s, s * 0.85f, s), "leaf", leafTint, new Vector2(3f, 2f),
-             NZMatKind.Diffuse, tree.transform);
-        Part("Canopy2", MeshGen.Sphere(1.3f, 12, 9),
-             new Vector3(1.1f * s, 3.6f * s, 0.4f * s), Vector3.one * s,
-             "leaf", leafTint, new Vector2(2f, 2f), NZMatKind.Diffuse, tree.transform);
-        Part("Canopy3", MeshGen.Sphere(1.15f, 12, 9),
-             new Vector3(-1.05f * s, 3.8f * s, -0.3f * s), Vector3.one * s,
-             "leaf", leafTint, new Vector2(2f, 2f), NZMatKind.Diffuse, tree.transform);
-        FoliageCards(new Vector3(0, 4.25f * s, 0), 1.95f * s, 6, s,
+        for (int i = 0; i < 4; i++) // surface roots
+        {
+            float ra = i / 4f * Mathf.PI * 2f + UnityEngine.Random.Range(0f, 0.8f);
+            Beam(new Vector3(Mathf.Cos(ra) * 0.2f * s, 0.5f * s,
+                             Mathf.Sin(ra) * 0.2f * s),
+                 new Vector3(Mathf.Cos(ra) * 0.95f * s, 0.02f,
+                             Mathf.Sin(ra) * 0.95f * s),
+                 0.11f * s, barkTex, new Color(0.9f, 0.86f, 0.82f),
+                 tree.transform);
+        }
+        // Branch skeleton: 5 main limbs, each splitting to two
+        // foliage cluster centres (10 clusters + crown top).
+        var clusters = new List<(Vector3 c, float r)>();
+        for (int i = 0; i < 5; i++)
+        {
+            float a = i / 5f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.35f, 0.35f);
+            float reach = UnityEngine.Random.Range(1.5f, 2.2f) * s;
+            Vector3 elbow = top + new Vector3(Mathf.Cos(a) * reach * 0.55f,
+                UnityEngine.Random.Range(0.55f, 1.0f) * s,
+                Mathf.Sin(a) * reach * 0.55f);
+            Beam(top, elbow, 0.15f * s, barkTex, Color.white, tree.transform);
+            for (int k = 0; k < 2; k++)
+            {
+                float a2 = a + (k == 0 ? -0.5f : 0.5f) +
+                           UnityEngine.Random.Range(-0.2f, 0.2f);
+                Vector3 end = elbow + new Vector3(
+                    Mathf.Cos(a2) * reach * 0.62f,
+                    UnityEngine.Random.Range(0.35f, 0.95f) * s,
+                    Mathf.Sin(a2) * reach * 0.62f);
+                Beam(elbow, end, 0.085f * s, barkTex, Color.white,
                      tree.transform);
+                clusters.Add((end + Vector3.up * UnityEngine.Random.Range(0.25f, 0.7f) * s,
+                              UnityEngine.Random.Range(0.9f, 1.3f) * s));
+            }
+        }
+        clusters.Add((top + Vector3.up * 1.95f * s, 1.35f * s));
+        // Dark inner mass first (depth), then irregular lit clusters
+        // with alpha foliage cards breaking the silhouette.
+        Part("CanopyCore", MeshGen.CanopyBlob(UnityEngine.Random.Range(0, 6)),
+             top + Vector3.up * 1.1f * s, new Vector3(1.75f, 1.5f, 1.75f) * s,
+             "leaf", darkTint, new Vector2(3f, 2f),
+             NZMatKind.Diffuse, tree.transform);
+        foreach (var (c, r) in clusters)
+        {
+            var blob = Part("Canopy",
+                 MeshGen.CanopyBlob(UnityEngine.Random.Range(0, 6)), c,
+                 new Vector3(r, r * UnityEngine.Random.Range(0.82f, 1.0f), r),
+                 "leaf", leafTint, new Vector2(2f, 2f),
+                 NZMatKind.Diffuse, tree.transform);
+            blob.transform.localRotation =
+                Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
+            RefreshMerge(blob);
+            FoliageCards(c, r * 0.92f, 2, s * 0.78f, tree.transform);
+        }
         if (UnityEngine.Random.value < 0.45f) // fruit dots (mango-like)
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
                 float fa = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 Part("Fruit", MeshGen.Sphere(0.13f, 8, 6),
-                     new Vector3(Mathf.Cos(fa) * 1.8f * s,
-                                 UnityEngine.Random.Range(3.4f, 4.6f) * s,
-                                 Mathf.Sin(fa) * 1.8f * s),
+                     top + new Vector3(Mathf.Cos(fa) * 2.1f * s,
+                                 UnityEngine.Random.Range(0.7f, 2.0f) * s,
+                                 Mathf.Sin(fa) * 2.1f * s),
                      Vector3.one, "fabric", new Color(0.95f, 0.65f, 0.2f),
                      Vector2.one, NZMatKind.Diffuse, tree.transform);
             }
-        Blob(Vector3.zero, 5.5f * s, 0.32f, tree.transform);
+        Blob(Vector3.zero, 6.4f * s, 0.32f, tree.transform);
         var col = Box("TreeCollider", new Vector3(0, 1.8f, 0),
             new Vector3(0.7f, 3.6f, 0.7f), "woodDark", Color.white, 1f, tree.transform);
         col.GetComponent<Renderer>().enabled = false;
@@ -1680,10 +1781,22 @@ public class MapBuilder : MonoBehaviour
 
     void Bush(Vector3 pos, float s)
     {
-        Part("BushCore", MeshGen.Sphere(0.62f, 10, 8),
-             pos + Vector3.up * 0.5f * s, new Vector3(s, s * 0.75f, s),
-             "leaf", new Color(0.6f, 0.78f, 0.55f), new Vector2(2f, 1f));
-        FoliageCards(pos + Vector3.up * 0.62f * s, 0.72f * s, 3, s * 0.62f);
+        Color tint = LeafTints[UnityEngine.Random.Range(0, LeafTints.Length)];
+        for (int i = 0; i < 3; i++)
+        {
+            float a = i / 3f * Mathf.PI * 2f + UnityEngine.Random.Range(0f, 1f);
+            float r = (i == 0 ? 0.68f : 0.48f) * s;
+            Vector3 c = pos + new Vector3(Mathf.Cos(a) * 0.38f * s,
+                        (i == 0 ? 0.62f : 0.45f) * s, Mathf.Sin(a) * 0.38f * s);
+            var blob = Part("BushCore",
+                 MeshGen.CanopyBlob(UnityEngine.Random.Range(0, 6)), c,
+                 new Vector3(r, r * 0.78f, r), "leaf",
+                 i == 0 ? tint : tint * 0.8f, new Vector2(2f, 1f));
+            blob.transform.localRotation =
+                Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
+            RefreshMerge(blob);
+        }
+        FoliageCards(pos + Vector3.up * 0.66f * s, 0.78f * s, 4, s * 0.6f);
         for (int i = 0; i < 2; i++)
         {
             var quad = Part("Bush", MeshGen.Quad(1.7f, 1.15f),
@@ -1693,7 +1806,7 @@ public class MapBuilder : MonoBehaviour
                 UnityEngine.Random.Range(0f, 40f), 0);
             RefreshMerge(quad);
         }
-        Blob(pos, 2f * s, 0.28f);
+        Blob(pos, 2.3f * s, 0.28f);
     }
 
     void GrassTuft(Vector3 pos, float s, bool lush = false)

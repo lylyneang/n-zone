@@ -95,11 +95,14 @@ public class CharacterAnimator : MonoBehaviour
         float lean = 2f + 6f * run + 3f * aim + breathe * 0.8f;
         float chestYaw = 18f * aim - sinP * 5f * move;
         if (chest) chest.localRotation = Quaternion.Euler(
-            lean, chestYaw, sinP * 2.5f * move);
+            lean, chestYaw, sinP * 2.5f * move + cosP * 1.2f * run);
+        // Breathing + stride shoulder roll (secondary motion).
+        if (chest) chest.localScale = new Vector3(
+            1f + breathe * 0.006f, 1f, 1f + breathe * 0.010f);
         // Head stabilises against lean/yaw so the gaze stays level
         // and forward; idle look-around when standing.
         if (head) head.localRotation = Quaternion.Euler(
-            -lean * 0.55f + breathe * 0.6f,
+            -lean * 0.55f + breathe * 0.6f + Mathf.Abs(cosP) * 1.6f * run,
             -chestYaw * 0.72f + Mathf.Sin(t * 0.37f) * 7f * (1f - move),
             -sinP * 1.8f * move);
 
@@ -114,7 +117,7 @@ public class CharacterAnimator : MonoBehaviour
         // down), the grip sits at chest height and the left palm
         // lands under the rear handguard/foregrip.
         if (armR) armR.localRotation = Quaternion.Euler(
-            Mathf.Lerp(-18f, -29f, aim) + armBob, -22f * aim, -14f);
+            Mathf.Lerp(-18f, -29f, aim) + armBob, -22f * aim, -14f - sinP * 2f * move);
         if (foreR) foreR.localRotation = Quaternion.Euler(
             Mathf.Lerp(-46f, -66f, aim) - armBob * 0.5f, 0f, 6f);
         if (armL) armL.localRotation = Quaternion.Euler(

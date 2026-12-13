@@ -364,14 +364,14 @@ def water():
 def leaf():
     G = 1024
     t = fbm(G, 8, 5, 91)
-    arr = ramp(t, [(0, '#1a3d16'), (.5, '#2a5522'), (1, '#3d6e2e')]).astype(float)
+    arr = ramp(t, [(0, '#142f12'), (.5, '#21471c'), (1, '#315e28')]).astype(float)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
     rng = np.random.default_rng(92)
-    greens = [hx('#26511e'), hx('#34682a'), hx('#447e34'), hx('#578f3e'),
-              hx('#6da34e'), hx('#1a3a15'), hx('#4d843a'), hx('#688c3e')]
+    greens = [hx('#1f4519'), hx('#2a5a22'), hx('#376c2c'), hx('#477c36'),
+              hx('#5a8c42'), hx('#152f11'), hx('#3f7232'), hx('#557f38')]
     # three depth layers: shadow leaves, mid leaves, lit top leaves with veins
     for layer, (count, lmin, lmax, bright) in enumerate(
-            [(1500, 34, 68, 0.52), (2100, 26, 54, 0.8), (1700, 20, 44, 1.0)]):
+            [(2200, 26, 52, 0.52), (3000, 20, 42, 0.8), (2400, 15, 34, 1.0)]):
         items = []
         for _ in range(count):
             x, y = rng.random() * G, rng.random() * G
@@ -644,6 +644,32 @@ def palm_bark():
     img = grade(grain(img, 6, 177), sat=0.88, contrast=1.05)
     save(img, 'palmBark.png')
 
+def tree_bark():
+    """Tiling broadleaf trunk bark: vertical fissured ridges, grey-brown
+    plates, moss in the cracks. Original procedural work."""
+    fibre = fbm(S, 64, 4, 181, cells_y=4)
+    plates = fbm(S, 18, 4, 182, cells_y=7)
+    t = np.clip(0.55 * fibre + 0.45 * plates, 0, 1)
+    arr = ramp(t, [(0, '#33261a'), (.4, '#4f3b28'), (.72, '#6b5138'),
+                   (1, '#8a6f4e')]).astype(float)
+    crack = smoothstep(0.30, 0.12, fibre)
+    arr = shade_mul(arr, 1 - 0.45 * crack)
+    ridge = smoothstep(0.72, 0.95, fibre)
+    arr = blend_color(arr, ridge, hx('#9a7f5c'), 0.35)
+    moss = smoothstep(0.62, 0.88, fbm(S, 8, 4, 183, cells_y=3))
+    arr = blend_color(arr, moss, hx('#4c5e36'), 0.4)
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    img = streaks(img, 2600, [hx('#2c1f14'), hx('#8a6f4e'), hx('#5d4630')],
+                  length=(26, 90), width=2, seed=184, alpha=120, angle=90,
+                  spread=6)
+    img = cracks(img, 46, seed=185, color=(30, 22, 14), alpha=140,
+                 steps=(6, 13), step_len=(9, 26))
+    img = speckle(img, 1500, [hx('#241a10'), hx('#a38a62')],
+                  0.7, 2.2, seed=186, alpha=120)
+    img = grade(grain(img, 6, 187), sat=0.85, contrast=1.06)
+    save(img, 'treeBark.png')
+
+
 def distant_hill():
     """Hazy tree-covered hill: canopy blobs under atmospheric haze.
     Top of texture = ridge/haze, bottom = nearer darker canopy."""
@@ -723,11 +749,11 @@ def hair_tex():
     strand2 = 0.5 + 0.5 * np.sin(2 * np.pi * xs * 23 / s + 5 * fbm(s, 8, 3, 212, cells_y=2))
     t = np.clip(0.26 + 0.42 * strand + 0.24 * strand2
                 + 0.3 * (fbm(s, 30, 3, 213, cells_y=3) - 0.5), 0, 1)
-    arr = ramp(t, [(0, '#333336'), (.45, '#5c5c60'), (.78, '#8a8a8e'), (1, '#b4b4b8')]).astype(float)
+    arr = ramp(t, [(0, '#232326'), (.45, '#4c4c50'), (.78, '#7e7e84'), (1, '#acacb2')]).astype(float)
     sheen = np.exp(-((ys / s - 0.38) ** 2) / (2 * 0.13 ** 2))           # soft sheen band
     arr = shade_mul(arr, 0.92 + 0.22 * sheen)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = streaks(img, 3400, [hx('#262628'), hx('#c6c6ca'), hx('#747478')],
+    img = streaks(img, 5200, [hx('#262628'), hx('#c6c6ca'), hx('#747478')],
                   length=(40, 150), width=1, seed=214, alpha=95, angle=90, spread=5)
     img = streaks(img, 500, [hx('#e2e2e6')], length=(30, 90), width=1,
                   seed=215, alpha=70, angle=90, spread=4)               # flyaway highlights
@@ -834,11 +860,11 @@ def frond():
     def stem_y(x): return (H * 0.42 + 58 * (x / W) ** 2) * SS
     pts = [(x * SS, stem_y(x)) for x in range(0, W, 8)]
     d.line(pts, fill=(66, 86, 34, 255), width=8 * SS)
-    greens = [(34, 88, 30), (48, 114, 36), (64, 138, 44), (84, 158, 54),
-              (42, 102, 40), (104, 172, 66), (74, 128, 52)]
+    greens = [(26, 70, 24), (34, 88, 28), (44, 104, 34), (58, 122, 40),
+              (36, 92, 36), (76, 138, 50), (52, 112, 44), (96, 148, 58)]
     dry = [(140, 132, 74), (122, 114, 60)]
-    for i in range(78):
-        f = i / 77; x = 12 + f * (W - 36); y = stem_y(x) / SS
+    for i in range(118):
+        f = i / 117; x = 10 + f * (W - 30); y = stem_y(x) / SS
         L = (138 * math.sin(math.pi * (0.10 + 0.82 * f)) + 22) * (1 - 0.28 * f)
         for side in (-1, 1):
             ang = math.radians(side * rng.uniform(46, 64) - 8)
@@ -847,7 +873,7 @@ def frond():
                 step = L / 4; cxp += step * math.cos(a); cyp += step * math.sin(a)
                 p.append((cxp, cyp)); a += math.radians(side * 11)
             c = dry[rng.integers(2)] if rng.random() < 0.07 else greens[rng.integers(len(greens))]
-            wdt = max(3.0, 7.0 * (1 - f * 0.5))
+            wdt = max(2.2, 5.2 * (1 - f * 0.5))
             for k in range(len(p) - 1):
                 shade = 0.78 + 0.11 * k
                 cc = tuple(min(255, int(v * shade)) for v in c)
@@ -902,8 +928,8 @@ def bush():
     for (x, y, r) in blobs:
         d.ellipse([(x - r) * SS, (y - r * 0.82) * SS, (x + r) * SS, (y + r * 0.82) * SS],
                   fill=(28, 68, 26, 255))
-    greens = [(36, 90, 32), (50, 114, 40), (68, 138, 48), (88, 160, 60),
-              (24, 64, 24), (110, 182, 74), (76, 140, 66)]
+    greens = [(28, 72, 26), (38, 92, 32), (52, 112, 38), (70, 134, 48),
+              (18, 54, 20), (90, 154, 60), (60, 118, 54)]
     def inside(x, y, m=0.94):
         return any(((x - bx) / r) ** 2 + ((y - by) / (r * 0.82)) ** 2 < m for bx, by, r in blobs)
     placed = 0
@@ -944,16 +970,16 @@ def foliage_card():
     for (x, y, r) in blobs:
         d.ellipse([(x - r) * SS, (y - r * 0.88) * SS, (x + r) * SS, (y + r * 0.88) * SS],
                   fill=(22, 54, 20, 255))
-    greens = [(34, 86, 30), (48, 110, 38), (66, 134, 46), (86, 156, 58),
-              (24, 66, 24), (108, 178, 72), (74, 138, 64), (128, 192, 84)]
+    greens = [(26, 68, 24), (36, 88, 30), (48, 108, 36), (64, 128, 44),
+              (18, 54, 20), (84, 146, 56), (58, 116, 52), (102, 160, 66)]
     def depth(x, y):
         return min(((x - bx) / r) ** 2 + ((y - by) / (r * 0.88)) ** 2 for bx, by, r in blobs)
     placed = 0
-    while placed < 5200:
+    while placed < 7600:
         x, y = rng.uniform(6, 506), rng.uniform(10, 502)
         dep = depth(x, y)
         if dep > 0.96: continue
-        L = rng.uniform(20, 48); Wd = L * rng.uniform(0.36, 0.5); ang = rng.uniform(0, 2 * math.pi)
+        L = rng.uniform(14, 36); Wd = L * rng.uniform(0.36, 0.5); ang = rng.uniform(0, 2 * math.pi)
         light = (0.5 + 0.62 * dep) * np.clip(1.18 - y / 560, 0.55, 1.15) * rng.uniform(0.82, 1.18)
         base = greens[rng.integers(len(greens))]
         c = tuple(min(255, int(v * light)) for v in base)
@@ -970,7 +996,7 @@ def foliage_card():
         x, y = rng.uniform(40, 472), rng.uniform(30, 220)
         if depth(x, y) > 0.98 or depth(x, y) < 0.35: continue
         L = rng.uniform(16, 34); ang = rng.uniform(0, 2 * math.pi)
-        c = (140, 196, 92) if rng.random() < 0.6 else (112, 176, 78)
+        c = (122, 176, 80) if rng.random() < 0.6 else (96, 156, 66)
         d.polygon([(px * SS, py * SS) for px, py in leaf_poly(x, y, L, L * 0.42, ang)],
                   fill=c + (235,))
     img = img.resize((s, s), Image.LANCZOS)
@@ -1203,7 +1229,7 @@ def shirt_detail():
     pockets, shoulder/side seams, hem, fold + wrinkle shading."""
     s = 512
     img = _cloth_base(s, 361, tone=208)
-    img = _wrinkles(img, 34, 363, region=(40, 90, 472, 470))
+    img = _wrinkles(img, 52, 363, region=(40, 90, 472, 470))
     d = ImageDraw.Draw(img, 'RGBA')
     dark = (74, 74, 78, 255); mid = (128, 128, 132, 255); lite = (246, 246, 248, 255)
     # collar: V opening + collar band shadow at top centre
@@ -1251,7 +1277,7 @@ def pants_detail():
     front pockets, leg centre seam, knee creases, cuffs."""
     s = 512
     img = _cloth_base(s, 371, tone=196)
-    img = _wrinkles(img, 26, 373, region=(40, 150, 472, 470))
+    img = _wrinkles(img, 42, 373, region=(40, 150, 472, 470))
     d = ImageDraw.Draw(img, 'RGBA')
     dark = (66, 66, 70, 255); mid = (118, 118, 122, 255); lite = (240, 240, 242, 255)
     # waistband
@@ -1356,7 +1382,7 @@ def vest():
     for sx in (0, 452):
         d.rectangle([sx, 268, sx + 60, 304], fill=(120, 120, 122, 255))
         d.rectangle([sx, 268, sx + 60, 304], outline=dark, width=4)
-    img = _wrinkles(img, 16, 383, region=(40, 120, 472, 330), alpha=40)
+    img = _wrinkles(img, 28, 383, region=(40, 120, 472, 330), alpha=40)
     save(grain(img, 4, 384), 'vest.png')
 
 def boot():
@@ -1467,6 +1493,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
               cheek=0.5, jaw_shadow=0.35, asym=1.2, freckles=0, mole=None,
               age=0.0, mouth_tilt=0.012):
     SS = 3; s = 512 * SS
+    eye_w *= 1.18; eye_h *= 1.28; brow_t *= 1.18
     rng = np.random.default_rng(seed)
     skin_c = hx(skin)
     shadow = tuple(int(v * 0.82) for v in skin_c)
@@ -1474,7 +1501,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
     lite = tuple(min(255, int(v * 1.09 + 10)) for v in skin_c)
     # base with mottled skin: blood-flow blotches, forehead/nose sheen zones
     ys, xs = np.mgrid[0:512, 0:512].astype(float)
-    shade = 1.0 - 0.17 * ((xs - 256) / 300) ** 2 - 0.10 * np.clip((ys - 330) / 182, 0, 1) \
+    shade = 1.0 - 0.22 * ((xs - 256) / 300) ** 2 - 0.14 * np.clip((ys - 330) / 182, 0, 1) \
             + 0.05 * np.exp(-((ys - 150) ** 2) / (2 * 90 ** 2))
     base = np.array(skin_c)[None, None, :] * shade[..., None]
     mottle = fbm(512, 18, 4, seed + 31)
@@ -1504,12 +1531,12 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
 
     # face-plane modelling: forehead, cheekbones, temples, jaw, chin
     im, d = layer()
-    d.ellipse([L(176), L(92), L(336), L(212)], fill=lite + (66,))
+    d.ellipse([L(176), L(92), L(336), L(212)], fill=lite + (84,))
     for cx, sc in [(256 - 78, 1.0), (256 + 78, 0.92)]:                   # slight asymmetry
         d.ellipse([L(cx - 44), L(236), L(cx + 44), L(306)], fill=lite + (int(52 * sc),))
         d.ellipse([L(cx - 40), L(292), L(cx + 40), L(350)], fill=shadow + (int(48 * cheek * sc),))
         d.ellipse([L(cx - 30), L(300), L(cx + 30), L(356)], fill=shadow + (int(30 * cheek),))
-    d.ellipse([L(194), L(356), L(318), L(432)], fill=shadow + (int(84 * jaw_shadow),))
+    d.ellipse([L(194), L(356), L(318), L(432)], fill=shadow + (int(112 * jaw_shadow),))
     d.ellipse([L(228), L(338), L(284), L(386)], fill=lite + (44,))
     for tx in (166, 346):
         d.ellipse([L(tx - 30), L(148), L(tx + 30), L(252)], fill=shadow + (42,))
@@ -1608,7 +1635,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
             vx = ex + rng.uniform(-ew * 0.48, ew * 0.48); vy = ey + rng.uniform(-eh * 0.3, eh * 0.3)
             ed.line([L(vx), L(vy), L(vx + rng.uniform(-9, 9)), L(vy + rng.uniform(-3, 3))],
                     fill=(206, 150, 142, 90), width=max(1, int(0.9 * SS)))
-        ir = eh * 0.54; iris_c = hx(iris)
+        ir = eh * 0.62; iris_c = hx(iris)
         ed.ellipse([L(ex - ir), L(ey - ir), L(ex + ir), L(ey + ir)], fill=iris_c + (255,))
         ed.ellipse([L(ex - ir), L(ey - ir), L(ex + ir), L(ey + ir)],
                    outline=tuple(int(v * 0.42) for v in iris_c) + (255,), width=int(3 * SS))  # limbal ring
@@ -1641,7 +1668,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
                    L(ey - eh * 0.94 - math.sin(k / 20 * math.pi) * eh * 0.34)) for k in range(21)]
         d.line(crease, fill=deep + (140,), width=int(2.1 * SS))
         # lash line + individual lashes
-        lash_w = 4.4 if female else 3.2
+        lash_w = 5.4 if female else 4.0
         d.line(pts_top, fill=(32, 21, 15, 255), width=int(lash_w * SS), joint='curve')
         n_lash = 26 if female else 18
         for k in range(n_lash):
@@ -1667,7 +1694,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
         ex = 256 + sgn * eye_dx
         ey = 215 + (asym if sgn < 0 else -asym * 0.6)
         arch = brow_arch * (1.0 if sgn < 0 else 0.88)
-        for _ in range(340):
+        for _ in range(520):
             f = rng.random() ** 0.92                       # inner -> outer
             x = ex + sgn * (-eye_w * 0.52 + f * eye_w * 1.16)
             y = ey - eye_h - 16 - math.sin(f * math.pi * 0.92) * arch + f * (3 if female else 1)
@@ -1677,13 +1704,13 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
             ang = math.radians(sgn * rng.uniform(18, 52) - 90 + f * sgn * 38)
             c = tuple(min(255, int(v * rng.uniform(0.75, 1.45))) for v in brow_base)
             d.line([L(x), L(y), L(x + hl * math.cos(ang)), L(y + hl * math.sin(ang))],
-                   fill=c + (int(rng.uniform(120, 235)),), width=int(1.5 * SS))
+                   fill=c + (int(rng.uniform(150, 255)),), width=int(1.7 * SS))
     comp(im, 0.8)
 
     # lips with tilt, vertical wrinkles, sheen
     lip_c = hx(lip); lip_dark = tuple(int(v * 0.6) for v in lip_c)
     lip_lite = tuple(min(255, int(v * 1.2 + 16)) for v in lip_c)
-    mw = 34 + lip_full * 7; my = 320
+    mw = 37 + lip_full * 8; my = 320
     def tilt_y(x, y): return y + (x - 256) * mouth_tilt
     im, d = layer()
     d.ellipse([L(256 - mw * 0.7), L(my + 13 + lip_full * 5), L(256 + mw * 0.7), L(my + 27 + lip_full * 5)],
@@ -1743,7 +1770,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
 
     # pores (denser on nose/cheeks/forehead), freckles, mole
     im, d = layer()
-    for _ in range(2400):
+    for _ in range(3600):
         zone = rng.random()
         if zone < 0.34:
             x, y = rng.normal(256, 26), rng.normal(262, 30)
@@ -1771,8 +1798,14 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
                   fill=(140, 104, 80, 200))
         comp(im, 0.9)
 
+    im, d = layer()  # hairline shadow arc + under-jaw shadow
+    d.arc([L(150), L(28), L(362), L(238)], 185, 355,
+          fill=deep + (96,), width=int(13 * SS))
+    d.ellipse([L(178), L(392), L(334), L(478)], fill=deep + (88,))
+    d.ellipse([L(150), L(430), L(362), L(512)], fill=deep + (64,))
+    comp(im, 9)
     img = img.resize((512, 512), Image.LANCZOS).convert('RGB')
-    img = img.filter(ImageFilter.GaussianBlur(0.42))
+    img = img.filter(ImageFilter.GaussianBlur(0.24))
     img = grain(img, 2.6, seed + 40)
     save(img, name)
 
@@ -1797,7 +1830,7 @@ def main():
     wood('wood.png', [(0, '#63452a'), (.45, '#85603a'), (.8, '#a37a4c'), (1, '#bb9160')], 441)
     wood('woodDark.png', [(0, '#34220f'), (.45, '#4e341c'), (.8, '#684626'), (1, '#7f5a34')],
          443, size=512, plank_w=128, weather=0.28)
-    thatch(); roof_tile(); wall_plaster(); stone(); palm_bark(); distant_hill()
+    thatch(); roof_tile(); wall_plaster(); stone(); palm_bark(); tree_bark(); distant_hill()
     fabric('fabric.png', [(0, '#bdbdbd'), (.5, '#e2e2e2'), (1, '#fbfbfb')], 447)
     denim(); skin_tex(); hair_tex(); stripes(); crate(); metal(); glass()
     shirt_detail(); pants_detail(); vest(); boot(); gun_metal(); gun_polymer()

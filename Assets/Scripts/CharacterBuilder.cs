@@ -37,7 +37,10 @@ public static class CharacterBuilder
         float legB = (male ? 1f : 0.96f) * (0.90f + 0.20f * build);
         float shoulderW = male ? 0.46f : 0.40f;
         float hipW = male ? 0.20f : 0.23f;
-        Color skin = data.skinTone;
+        // Skin texture is already skin-coloured; tinting it with the
+        // full skin tone double-saturates to orange. Blend toward
+        // white so limbs match the painted face.
+        Color skin = Color.Lerp(data.skinTone, Color.white, 0.30f);
         Color shirt = data.shirtColor;
         Color pants = data.pantsColor;
         Color accent = data.accentColor;
@@ -99,7 +102,7 @@ public static class CharacterBuilder
         var head = Part(headG, "Head",
              MeshGen.Head(0.122f, Mathf.Clamp01(data.jawWidth),
                           Mathf.Clamp01(data.faceWidth)),
-             new Vector3(0, 0.11f, 0), new Vector3(faceW, 1.16f, 0.99f),
+             new Vector3(0, 0.11f, 0), new Vector3(faceW, 1.13f, 0.99f),
              data.faceTexture, Color.white);
         var headCol = MakeTrigger<SphereCollider>(head);
         headCol.radius = 0.145f;
@@ -123,7 +126,14 @@ public static class CharacterBuilder
                  MeshGen.ProfileLimb(0.20f, 0.039f * armB, 0.045f * armB,
                                      0.052f * armB, 0.056f * armB, 0.057f * armB),
                  new Vector3(0, -0.21f, 0), Vector3.one, "skin", skin);
+            var cuff = Part(shoulder, "SleeveCuff" + side,
+                 MeshGen.Torus(0.052f * armB, 0.014f),
+                 new Vector3(0, -0.225f, 0), new Vector3(1f, 0.8f, 0.94f),
+                 TexShirt, Darken(shirt, 0.78f));
             fore = Group(shoulder, "Fore" + side, new Vector3(0, -0.30f, 0));
+            Part(fore, "ElbowPad" + side, MeshGen.SoftBox(0.085f, 0.11f, 0.04f),
+                 new Vector3(0, -0.03f, -0.048f * armB), Vector3.one,
+                 TexVest, Darken(data.vestColor, 0.9f));
             // Forearm: muscle belly near the elbow, narrow wrist.
             Part(fore, "Forearm" + side,
                  MeshGen.ProfileLimb(0.30f, 0.030f * armB, 0.037f * armB,
@@ -168,6 +178,10 @@ public static class CharacterBuilder
                                      0.059f * legB, 0.062f * legB, 0.053f * legB),
                  new Vector3(0, -0.22f, 0), new Vector3(0.94f, 1f, 1.06f),
                  TexPants, pants);
+            var pantCuff = Part(shin, "PantCuff" + side,
+                 MeshGen.Torus(0.056f * legB, 0.016f),
+                 new Vector3(0, -0.295f, -0.002f), new Vector3(1f, 0.8f, 1.05f),
+                 TexPants, Darken(pants, 0.8f));
             // Boot shaft.
             Part(shin, "BootShaft" + side,
                  MeshGen.TaperedCyl(0.053f, 0.060f, 0.18f),
@@ -221,10 +235,28 @@ public static class CharacterBuilder
 
         // Vest front panel, three magazine pouches and
         // an accent chest patch (plain colour, no insignia/logo).
-        var vestFront = Part(chest, "VestFront",
-             MeshGen.SoftBox(0.315f * bf, 0.37f, 0.08f),
-             new Vector3(0, 0.205f, 0.122f), Vector3.one, TexVest, vest);
-        vestFront.transform.localRotation = Quaternion.Euler(3f, 0, 0);
+        var vestUpper = Part(chest, "VestFront",
+             MeshGen.SoftBox(0.305f * bf, 0.20f, 0.075f),
+             new Vector3(0, 0.298f, 0.118f), Vector3.one, TexVest, vest);
+        vestUpper.transform.localRotation = Quaternion.Euler(7f, 0, 0);
+        var vestLower = Part(chest, "VestLower",
+             MeshGen.SoftBox(0.325f * bf, 0.19f, 0.085f),
+             new Vector3(0, 0.112f, 0.124f), Vector3.one, TexVest,
+             Darken(vest, 0.94f));
+        vestLower.transform.localRotation = Quaternion.Euler(-2f, 0, 0);
+        for (int s = -1; s <= 1; s += 2) // wrap-around side panels
+        {
+            var side = Part(chest, "VestSide" + (s < 0 ? "L" : "R"),
+                 MeshGen.SoftBox(0.055f, 0.33f, 0.20f),
+                 new Vector3(s * 0.168f * bf, 0.20f, 0.01f), Vector3.one,
+                 TexVest, Darken(vest, 0.88f));
+            side.transform.localRotation = Quaternion.Euler(2f, s * -8f, 0);
+            var pad = Part(chest, "ShoulderPad" + (s < 0 ? "L" : "R"),
+                 MeshGen.SoftBox(0.13f, 0.05f, 0.17f),
+                 new Vector3(s * 0.175f, 0.428f, 0.005f), Vector3.one,
+                 TexVest, Darken(vest, 1.05f));
+            pad.transform.localRotation = Quaternion.Euler(4f, 0, s * -10f);
+        }
         for (int i = -1; i <= 1; i++)
             Part(chest, "Pouch" + (i + 1), MeshGen.SoftBox(0.088f, 0.115f, 0.052f),
                  new Vector3(i * 0.102f, 0.065f, 0.172f), Vector3.one,
@@ -273,7 +305,10 @@ public static class CharacterBuilder
     // is placed to match standard anatomy around it.
     static void BuildFace(GameObject headG, CharacterData data, float faceW)
     {
-        Color skin = data.skinTone;
+        // Skin texture is already skin-coloured; tinting it with the
+        // full skin tone double-saturates to orange. Blend toward
+        // white so limbs match the painted face.
+        Color skin = Color.Lerp(data.skinTone, Color.white, 0.30f);
         for (int s = -1; s <= 1; s += 2)
         {
             string side = s < 0 ? "L" : "R";
@@ -282,17 +317,20 @@ public static class CharacterBuilder
                  new Vector3(0.45f, 1.08f, 0.72f), "skin", skin);
             ear.transform.localRotation = Quaternion.Euler(0, 0, s * -7f);
             var brow = Part(headG, "Brow" + side,
-                 MeshGen.SoftBox(0.054f, 0.017f, 0.026f),
-                 new Vector3(s * 0.047f * faceW, 0.152f, 0.103f), Vector3.one,
+                 MeshGen.SoftBox(0.050f, 0.013f, 0.018f),
+                 new Vector3(s * 0.047f * faceW, 0.156f, 0.100f), Vector3.one,
                  "skin", Darken(skin, 0.93f));
             brow.transform.localRotation = Quaternion.Euler(-12f, s * 10f, s * -6f);
         }
         var bridge = Part(headG, "NoseBridge",
-             MeshGen.SoftBox(0.027f, 0.078f, 0.032f),
-             new Vector3(0, 0.098f, 0.110f), Vector3.one, "skin", skin);
+             MeshGen.SoftBox(0.023f, 0.070f, 0.024f),
+             new Vector3(0, 0.098f, 0.106f), Vector3.one, "skin", skin);
         bridge.transform.localRotation = Quaternion.Euler(-14f, 0, 0);
+        var lips = Part(headG, "Lips", MeshGen.Sphere(0.030f, 12, 8),
+             new Vector3(0, 0.018f, 0.100f), new Vector3(1.15f, 0.36f, 0.42f),
+             "skin", Darken(skin, 0.86f));
         Part(headG, "NoseTip", MeshGen.Sphere(0.019f, 10, 8),
-             new Vector3(0, 0.064f, 0.121f), new Vector3(1.18f, 0.82f, 0.95f),
+             new Vector3(0, 0.064f, 0.116f), new Vector3(1.1f, 0.78f, 0.85f),
              "skin", Darken(skin, 0.97f));
     }
 
@@ -327,14 +365,23 @@ public static class CharacterBuilder
         {
             case HairStyle.Buzz:
                 Cap(1.12f, 1.50f, 1.95f, 0.995f); // close-cropped
+                for (int s = -1; s <= 1; s += 2) // tapered sideburns
+                    Clump("Sideburn" + (s < 0 ? "L" : "R"),
+                          new Vector3(s * 0.116f * faceW, 0.085f, 0.018f),
+                          new Vector3(0, 0, s * 5f), 0.085f, 0.024f, cDark, 0.45f);
                 break;
             case HairStyle.Short:
                 Cap(1.18f, 1.62f, 2.05f, 1.015f);
-                for (int i = -1; i <= 1; i++) // swept fringe, above brows
-                    Clump("Fringe" + (i + 1),
-                          new Vector3(i * 0.056f * faceW, 0.222f, 0.078f),
-                          new Vector3(-42f, 0, i * -12f), 0.115f, 0.035f,
-                          i == 0 ? cLight : c);
+                for (int i = -2; i <= 2; i++) // swept fringe strands
+                    Clump("Fringe" + (i + 2),
+                          new Vector3(i * 0.038f * faceW, 0.226f - Mathf.Abs(i) * 0.006f, 0.076f),
+                          new Vector3(-44f, 0, i * -10f), 0.12f, 0.030f,
+                          i % 2 == 0 ? cLight : c);
+                for (int i = -1; i <= 1; i++) // crown sweep strands
+                    Clump("CrownStrand" + (i + 1),
+                          new Vector3(i * 0.052f * faceW, 0.252f, -0.01f),
+                          new Vector3(38f, 0, i * -8f), 0.16f, 0.034f,
+                          i == 0 ? c : cDark, 0.6f);
                 for (int s = -1; s <= 1; s += 2)
                     Clump("SideHair" + (s < 0 ? "L" : "R"),
                           new Vector3(s * 0.118f * faceW, 0.128f, -0.012f),
@@ -378,6 +425,11 @@ public static class CharacterBuilder
                       new Vector3(20f, 0, 0), 0.29f, 0.047f, cDark, 0.7f);
                 Clump("Ponytail3", new Vector3(0, -0.305f, -0.298f),
                       new Vector3(8f, 0, 0), 0.25f, 0.038f, c, 0.7f);
+                for (int s = -1; s <= 1; s += 2) // loose tail strands
+                    Clump("TailStrand" + (s < 0 ? "L" : "R"),
+                          new Vector3(s * 0.045f, -0.16f, -0.275f),
+                          new Vector3(14f, 0, s * 7f), 0.34f, 0.026f,
+                          s < 0 ? cLight : cDark, 0.6f);
                 for (int s = -1; s <= 1; s += 2) // face-framing wisps
                     Clump("Wisp" + (s < 0 ? "L" : "R"),
                           new Vector3(s * 0.114f * faceW, 0.055f, 0.028f),
@@ -394,6 +446,11 @@ public static class CharacterBuilder
                       new Vector3(7f, 0, 0), 0.64f, 0.082f, c, 0.45f);
                 Clump("HairBackR", new Vector3(0.148f, -0.13f, -0.215f),
                       new Vector3(9f, 0, 5f), 0.60f, 0.068f, c, 0.5f);
+                for (int i = -1; i <= 1; i++) // layered back strands
+                    Clump("HairStrand" + (i + 1),
+                          new Vector3(i * 0.085f, -0.20f, -0.285f),
+                          new Vector3(8f, 0, i * -4f), 0.52f, 0.042f,
+                          i == 0 ? cLight : cDark, 0.5f);
                 for (int s = -1; s <= 1; s += 2)
                     Clump("HairSide" + (s < 0 ? "L" : "R"),
                           new Vector3(s * 0.136f * faceW, -0.075f, 0.042f),
@@ -411,6 +468,11 @@ public static class CharacterBuilder
                 wrap.transform.localRotation = Quaternion.Euler(68f, 0, 0);
                 Clump("FringeSweep", new Vector3(0.032f, 0.222f, 0.080f),
                       new Vector3(-40f, 0, -20f), 0.125f, 0.034f, cLight);
+                for (int i = 0; i < 3; i++) // bun twist strands
+                    Clump("BunStrand" + i,
+                          new Vector3((i - 1) * 0.038f, 0.262f, -0.092f),
+                          new Vector3(24f, 0, (i - 1) * -26f), 0.10f, 0.028f,
+                          i == 1 ? cLight : cDark, 0.65f);
                 for (int s = -1; s <= 1; s += 2)
                     Clump("NapeWisp" + (s < 0 ? "L" : "R"),
                           new Vector3(s * 0.072f, 0.032f, -0.104f),

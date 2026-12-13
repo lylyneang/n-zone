@@ -12,7 +12,7 @@ used, and no other game's assets were copied or traced.
 Textures covered: grass, dirt, sand, rice, water, wood, woodDark, thatch,
 roofTile, wallPlaster, stone, rock, leaf, fabric, denim, skin, hair, stripes,
 crate, metal, glass, frond, grassTuft, bush, blobShadow, sunGlow, sky,
-face_f1–face_f3, face_m1–face_m3, cloud, cloudShadow, foliageCard, palmBark,
+face_f1–face_f3, face_m1–face_m3, cloud, cloudShadow, foliageCard, palmBark, treeBark,
 groundPatch, pathEdge, distantHill, shirtDetail, pantsDetail, vest, boot,
 gunMetal, gunPolymer (all `.png`).
 

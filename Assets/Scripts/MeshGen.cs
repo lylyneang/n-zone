@@ -419,6 +419,67 @@ public static class MeshGen
             return Build(verts, uvs, tris);
         });
 
+    // Irregular foliage cluster: a sphere displaced by seeded
+    // low-frequency lumps (variant 0..5) with a flattened underside,
+    // so canopies read as layered leaf masses, not smooth balls.
+    // Unit radius; scale non-uniformly when placing.
+    public static Mesh CanopyBlob(int variant) =>
+        Cached($"canopy{variant}", () =>
+            Grid(18, 12, (u, v) =>
+            {
+                float phi = v * Mathf.PI;
+                float th = (u - 0.5f) * Mathf.PI * 2f;
+                var dir = new Vector3(Mathf.Sin(th) * Mathf.Sin(phi),
+                                      Mathf.Cos(phi),
+                                      Mathf.Cos(th) * Mathf.Sin(phi));
+                float s = variant * 1.73f;
+                float lump = 1f
+                    + 0.16f * Mathf.Sin(dir.x * 3.1f + s) * Mathf.Cos(dir.z * 2.7f - s)
+                    + 0.11f * Mathf.Sin(dir.y * 4.3f + dir.x * 2.2f + s * 2f)
+                    + 0.07f * Mathf.Sin((dir.x + dir.z) * 6.1f - s);
+                var p = dir * lump;
+                if (p.y < 0f) p.y *= 0.58f;          // flat-ish underside
+                p.x *= 1.08f; p.z *= 0.94f;          // never a perfect ball
+                return p;
+            }));
+
+    // Curved palm/banana frond strip along +X: 7 segments following
+    // an arc (rises, then droops by `droop`), width tapering to a
+    // point at both ends, V-fold cross-section (edges hang below
+    // the centre ridge). UV u runs base->tip, v across the width,
+    // matching the frond alpha texture (stem along the middle).
+    public static Mesh FrondStrip(float len, float width, float droop) =>
+        Cached($"frond{K(len)}_{K(width)}_{K(droop)}", () =>
+        {
+            const int seg = 7;
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int i = 0; i <= seg; i++)
+            {
+                float t = i / (float)seg;
+                float x = t * len;
+                float y = len * (0.20f * Mathf.Sin(t * Mathf.PI * 0.72f)
+                                 - droop * t * t);
+                float w = width * 0.5f * Mathf.Sin(Mathf.PI * (0.06f + 0.88f * t))
+                          * (1f - 0.25f * t);
+                float fold = w * 0.42f;
+                verts.Add(new Vector3(x, y - fold, -w));
+                verts.Add(new Vector3(x, y, 0f));
+                verts.Add(new Vector3(x, y - fold, w));
+                uvs.Add(new Vector2(t, 0f));
+                uvs.Add(new Vector2(t, 0.5f));
+                uvs.Add(new Vector2(t, 1f));
+            }
+            for (int i = 0; i < seg; i++)
+                for (int k = 0; k < 2; k++)
+                {
+                    int a = i * 3 + k, b = a + 3;
+                    tris.Add(a); tris.Add(b); tris.Add(a + 1);
+                    tris.Add(a + 1); tris.Add(b); tris.Add(b + 1);
+                }
+            return Build(verts, uvs, tris);
+        });
+
     // XY quad facing +Z.
     public static Mesh Quad(float w, float h) =>
         Cached($"quad{w:0.00}_{h:0.00}", () =>
