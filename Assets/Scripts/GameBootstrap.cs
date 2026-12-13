@@ -99,50 +99,128 @@ public class GameBootstrap : MonoBehaviour
     }
 
     // Called by the menu Play button. Builds everything the match
-    // needs, a slice per frame, then invokes onReady (MenuUI then
-    // hides the loading screen, shows the HUD and starts the match).
-    public void BeginMatch(Difficulty difficulty, Action onReady)
+    // needs, a slice per frame, reporting progress (0..1 + step name)
+    // so the loading screen can show where it is. Every step is
+    // wrapped: an exception in one step is recorded and setup
+    // continues with the next, so the loading screen can never be
+    // left up forever by a silent coroutine death. onDone always
+    // runs and receives the list of step errors (empty = clean).
+    public void BeginMatch(Difficulty difficulty,
+        Action<float, string> onProgress, Action<List<string>> onDone)
     {
         if (matchSetupRunning) return;
         matchSetupRunning = true;
-        StartCoroutine(BeginMatchRoutine(difficulty, onReady));
+        StartCoroutine(BeginMatchRoutine(difficulty, onProgress, onDone));
     }
 
-    IEnumerator BeginMatchRoutine(Difficulty difficulty, Action onReady)
+    IEnumerator BeginMatchRoutine(Difficulty difficulty,
+        Action<float, string> onProgress, Action<List<string>> onDone)
     {
+        var errors = new List<string>();
+        float startTime = Time.realtimeSinceStartup;
+        void Progress(float p, string step)
+        {
+            Debug.Log($"[Loading] {step} {Mathf.RoundToInt(p * 100f)}% " +
+                      $"({Time.realtimeSinceStartup - startTime:0.0}s)");
+            onProgress?.Invoke(p, step);
+        }
+
         // Let the loading screen render for a frame before any work.
+        Progress(0.02f, "start");
         yield return null;
         yield return null;
 
-        // Map, one section per frame.
+        // Map, spread across frames (0.02 -> 0.50).
         var map = GameObject.Find("Map");
         var builder = map != null ? map.GetComponent<MapBuilder>() : null;
         if (builder != null && !builder.Built)
-            yield return builder.BuildRoutine();
+            yield return RunStep(
+                builder.BuildRoutine(p => Progress(0.02f + p * 0.48f, "map")),
+                "map", errors);
+        Progress(0.50f, "map");
 
-        // Characters, one per frame.
-        if (!charactersBuilt)
+        // Player character (0.50 -> 0.55).
+        charactersBuilt = true;
+        RunSync(RebuildPlayerModel, "player", errors);
+        Progress(0.55f, "player");
+        yield return null;
+
+        // Bot characters, one per frame (0.55 -> 0.95). Idempotent:
+        // a bot that already has a model (retry after an error) is
+        // skipped instead of stacking a second model.
+        List<CharacterData> roster = null;
+        RunSync(() => roster = characterSelect != null
+            ? characterSelect.BotRoster() : new List<CharacterData>(),
+            "roster", errors);
+        if (roster != null)
         {
-            charactersBuilt = true;
-            RebuildPlayerModel();
-            yield return null;
-            if (characterSelect != null)
+            for (int i = 0; i < bots.Count && i < roster.Count; i++)
             {
-                var roster = characterSelect.BotRoster();
-                for (int i = 0; i < bots.Count && i < roster.Count; i++)
+                int index = i;
+                RunSync(() =>
                 {
-                    var model = CharacterBuilder.Build(roster[i], "BotModel_" + roster[i].characterName);
-                    model.transform.SetParent(bots[i].transform, false);
+                    if (HasModel(bots[index], "BotModel")) return;
+                    var model = CharacterBuilder.Build(roster[index],
+                        "BotModel_" + roster[index].characterName);
+                    model.transform.SetParent(bots[index].transform, false);
                     model.transform.localPosition = Vector3.zero;
                     model.transform.localRotation = Quaternion.identity;
-                    yield return null;
-                }
+                }, "bot" + (index + 1), errors);
+                Progress(0.55f + 0.40f * (i + 1) / Mathf.Max(1, bots.Count), "bots");
+                yield return null;
             }
         }
+        Progress(0.95f, "bots");
 
-        StartMatchSetup(difficulty);
+        // Bot personalities / weapons / difficulty (0.95 -> 1.0).
+        RunSync(() => StartMatchSetup(difficulty), "setup", errors);
+        Progress(1f, "done");
+
         matchSetupRunning = false;
-        onReady?.Invoke();
+        if (errors.Count > 0)
+            Debug.LogError("[Loading] setup finished with errors: " +
+                           string.Join("; ", errors));
+        onDone?.Invoke(errors);
+    }
+
+    static bool HasModel(GameObject go, string prefix)
+    {
+        foreach (Transform child in go.transform)
+            if (child.name.StartsWith(prefix)) return true;
+        return false;
+    }
+
+    // Drives a nested coroutine manually so an exception inside it is
+    // caught here instead of silently killing the whole loading flow
+    // (yield return inside try/catch is not allowed in C#).
+    static IEnumerator RunStep(IEnumerator step, string name, List<string> errors)
+    {
+        while (true)
+        {
+            object current;
+            try
+            {
+                if (!step.MoveNext()) yield break;
+                current = step.Current;
+            }
+            catch (Exception e)
+            {
+                errors.Add(name + ": " + e.Message);
+                Debug.LogException(e);
+                yield break;
+            }
+            yield return current;
+        }
+    }
+
+    static void RunSync(Action step, string name, List<string> errors)
+    {
+        try { step(); }
+        catch (Exception e)
+        {
+            errors.Add(name + ": " + e.Message);
+            Debug.LogException(e);
+        }
     }
 
     // Rebuilds the player model for the currently selected character.
@@ -180,7 +258,8 @@ public class GameBootstrap : MonoBehaviour
             bots[i].transform.position = pos;
             var ai = bots[i].GetComponent<BotAI>();
             if (ai == null) continue;
-            ai.Init(cycle[i % cycle.Length], difficulty, player.transform);
+            ai.Init(cycle[i % cycle.Length], difficulty,
+                player != null ? player.transform : null);
             var ws = bots[i].GetComponent<WeaponSystem>();
             if (ws != null) ws.Equip(weapons[i % weapons.Length]);
         }

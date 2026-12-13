@@ -1,15 +1,24 @@
 // N Zone — MenuUI.cs
 // Builds the whole UI at runtime (the Phnom scene has no Canvas, no
 // buttons and no EventSystem): main menu with character select and
-// difficulty, loading screen, in-game HUD (HP, ammo, alive, kills,
-// zone, joystick, fire / wall / reload buttons, pause), pause panel
-// and victory/defeat panel. Also wires the built controls into HUD
-// and MobileControls, whose references were never assigned in the
-// scene.
+// difficulty, loading screen with progress + error display, in-game
+// HUD (HP, ammo, alive, kills, zone, joystick, fire / wall / reload
+// buttons, pause), pause panel and victory/defeat panel. Also wires
+// the built controls into HUD and MobileControls, whose references
+// were never assigned in the scene.
 //
 // Built from GameBootstrap.Awake so the menu is on the FIRST frame —
 // nothing heavy runs before it. Pressing Play shows the loading
-// screen while GameBootstrap builds the map/characters across frames.
+// screen while GameBootstrap builds the map/characters across frames,
+// reporting progress per step. If a setup step throws, the error is
+// shown on the loading screen (screenshot-able) with Continue/Menu
+// buttons instead of hanging forever.
+//
+// Khmer text: legacy UI Text cannot shape Khmer complex script, so
+// Khmer labels are pre-shaped sprites (see KhmerSprites). English
+// uses normal Text. The EN/ខ្មែរ toggle switches both ways.
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -19,19 +28,36 @@ using UnityEngine.UI;
 public class MenuUI : MonoBehaviour
 {
     public bool MenuVisible => menuCanvas != null && menuCanvas.activeSelf;
+    public bool IsLoading => loading;
+    public float LoadingProgress => progressValue;
+    public int LoadingErrorCount => loadingErrorCount;
+    public bool PlayLabelSpriteVisible =>
+        playLabel?.Image != null && playLabel.Image.gameObject.activeSelf;
+    public bool PlayLabelTextVisible =>
+        playLabel?.Text != null && playLabel.Text.gameObject.activeSelf;
 
     GameBootstrap bootstrap;
     CharacterSelect characterSelect;
     GameObject menuCanvas;
     GameObject hudCanvas;
     GameObject loadingCanvas;
-    Text loadingText;
+    Text progressText;
+    Text errorText;
+    GameObject errorTitle;
+    Button continueButton;
+    Button menuButton;
     bool loading;
-    Text charNameText;
+    float progressValue;
+    string progressStep = "";
+    float lastProgressTime;
+    int loadingErrorCount;
+    LocalizedLabel charLabel;
+    LocalizedLabel playLabel;
     Button[] difficultyButtons;
     Difficulty selectedDifficulty = Difficulty.Normal;
     int selectedCharIndex;
     Button langButton;
+    readonly List<LocalizedLabel> labels = new List<LocalizedLabel>();
 
     // Unity 2022.3 removed Arial.ttf as a built-in font; the legacy
     // runtime font is LegacyRuntime.ttf (Arial.ttf throws).
@@ -40,7 +66,36 @@ public class MenuUI : MonoBehaviour
     static readonly Color ButtonDark = new Color(0.12f, 0.12f, 0.14f, 0.9f);
     static readonly Color ButtonGreen = new Color(0.1f, 0.65f, 0.2f, 1f);
     static readonly Color ButtonRed = new Color(0.75f, 0.15f, 0.12f, 0.9f);
-    static readonly Color ButtonGold = new Color(0.85f, 0.65f, 0.15f, 0.95f);
+
+    // A label that is either English Text or a pre-shaped Khmer
+    // sprite, depending on the current language.
+    sealed class LocalizedLabel
+    {
+        public string Key;
+        public string EnglishText;
+        public Text Text;
+        public Image Image;
+
+        public void SetKey(string key, string englishText)
+        {
+            Key = key;
+            EnglishText = englishText;
+            if (Image != null) Image.sprite = KhmerSprites.Get(key);
+            Refresh();
+        }
+
+        public void Refresh()
+        {
+            bool km = Localization.Current == Language.Khmer &&
+                      Image != null && Image.sprite != null;
+            if (Image != null) Image.gameObject.SetActive(km);
+            if (Text != null)
+            {
+                Text.gameObject.SetActive(!km);
+                if (!km) Text.text = EnglishText ?? Localization.GetEnglish(Key);
+            }
+        }
+    }
 
     public void Build(GameBootstrap boot)
     {
@@ -55,12 +110,33 @@ public class MenuUI : MonoBehaviour
             es.AddComponent<EventSystem>();
             es.AddComponent<StandaloneInputModule>();
         }
-        BuildMenu();
-        BuildHUD();
-        hudCanvas.SetActive(false);
-        BuildLoading();
-        loadingCanvas.SetActive(false);
-        RefreshMenuLabels();
+        // Each section guarded: even if HUD/loading construction hit
+        // a problem, the menu itself must still appear.
+        try { BuildMenu(); } catch (Exception e) { Debug.LogException(e); }
+        try { BuildHUD(); if (hudCanvas != null) hudCanvas.SetActive(false); }
+        catch (Exception e) { Debug.LogException(e); }
+        try { BuildLoading(); if (loadingCanvas != null) loadingCanvas.SetActive(false); }
+        catch (Exception e) { Debug.LogException(e); }
+        RefreshAllLabels();
+    }
+
+    void Update()
+    {
+        if (!loading || progressText == null) return;
+        // Animated dots prove the main thread is alive; the stall
+        // timer shows how long the current step has been running, so
+        // a screenshot pinpoints where loading stopped.
+        string dots = new string('.', 1 + (int)(Time.realtimeSinceStartup * 2f) % 3);
+        float stall = Time.realtimeSinceStartup - lastProgressTime;
+        progressText.text = $"{Mathf.RoundToInt(progressValue * 100f)}% — {progressStep}{dots}" +
+            (stall > 3f ? $"  ({stall:0}s)" : "");
+    }
+
+    void SetProgress(float value, string step)
+    {
+        progressValue = value;
+        progressStep = step;
+        lastProgressTime = Time.realtimeSinceStartup;
     }
 
     void BuildLoading()
@@ -69,10 +145,46 @@ public class MenuUI : MonoBehaviour
         MakePanel(loadingCanvas, "Background", new Color(0.05f, 0.08f, 0.05f, 1f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
         MakeText(loadingCanvas, "Title", "N ZONE", 56, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(700f, 90f));
-        loadingText = MakeText(loadingCanvas, "LoadingText", Localization.Get("loading"), 32,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(700f, 90f));
+        MakeLocalizedLabel(loadingCanvas, "LoadingLabel", "loading", 32, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(700f, 64f), 46f);
+        progressText = MakeText(loadingCanvas, "ProgressText", "0%", 26,
             new Color(0.9f, 0.9f, 0.9f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(700f, 60f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -45f), new Vector2(700f, 40f));
+        var errLabel = MakeLocalizedLabel(loadingCanvas, "ErrorTitle", "error", 30,
+            new Color(1f, 0.45f, 0.4f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -115f), new Vector2(500f, 48f), 40f);
+        errorTitle = errLabel.Text.transform.parent.gameObject;
+        errorText = MakeText(loadingCanvas, "ErrorText", "", 22,
+            new Color(1f, 0.6f, 0.55f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -200f), new Vector2(1050f, 110f));
+        continueButton = MakeLocalizedButton(loadingCanvas, "ContinueButton", "resume",
+            30, ButtonGreen, new Vector2(0.5f, 0.5f), new Vector2(-175f, -300f),
+            new Vector2(300f, 80f), ProceedToMatch, 48f);
+        menuButton = MakeButton(loadingCanvas, "MenuButton", "MENU", 30, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(175f, -300f), new Vector2(300f, 80f),
+            BackToMenu);
+        ShowLoadingError(null);
+    }
+
+    void ShowLoadingError(string message)
+    {
+        bool show = !string.IsNullOrEmpty(message);
+        if (errorTitle != null) errorTitle.SetActive(show);
+        if (errorText != null)
+        {
+            errorText.gameObject.SetActive(show);
+            errorText.text = show ? message : "";
+        }
+        if (continueButton != null) continueButton.gameObject.SetActive(show);
+        if (menuButton != null) menuButton.gameObject.SetActive(show);
+    }
+
+    void BackToMenu()
+    {
+        loading = false;
+        if (loadingCanvas != null) loadingCanvas.SetActive(false);
+        if (menuCanvas != null) menuCanvas.SetActive(true);
     }
 
     // ---------- helpers ----------
@@ -126,6 +238,7 @@ public class MenuUI : MonoBehaviour
         t.color = color;
         t.text = text;
         t.alignment = align;
+        t.raycastTarget = false;
         return t;
     }
 
@@ -145,6 +258,119 @@ public class MenuUI : MonoBehaviour
         return btn;
     }
 
+    // Static label: English Text or pre-shaped Khmer sprite.
+    LocalizedLabel MakeLocalizedLabel(GameObject parent, string name, string key,
+        int fontSize, Color color, Vector2 anchor, Vector2 pos, Vector2 size,
+        float imageHeight, string englishText = null)
+    {
+        var container = new GameObject(name);
+        container.transform.SetParent(parent.transform, false);
+        Rect(container, anchor, pos, size);
+
+        var textGO = new GameObject("Text");
+        textGO.transform.SetParent(container.transform, false);
+        var trt = textGO.AddComponent<RectTransform>();
+        trt.anchorMin = Vector2.zero;
+        trt.anchorMax = Vector2.one;
+        trt.offsetMin = Vector2.zero;
+        trt.offsetMax = Vector2.zero;
+        var text = textGO.AddComponent<Text>();
+        text.font = Font;
+        text.fontSize = fontSize;
+        text.color = color;
+        text.alignment = TextAnchor.MiddleCenter;
+        text.raycastTarget = false;
+
+        var imageGO = new GameObject("KhmerImage");
+        imageGO.transform.SetParent(container.transform, false);
+        var image = imageGO.AddComponent<Image>();
+        image.sprite = KhmerSprites.Get(key);
+        image.color = color;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        float aspect = image.sprite != null
+            ? image.sprite.rect.width / image.sprite.rect.height : 1f;
+        float w = Mathf.Min(imageHeight * aspect, size.x);
+        float h = w / aspect;
+        Rect(imageGO, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(w, h));
+
+        var label = new LocalizedLabel
+        {
+            Key = key,
+            EnglishText = englishText,
+            Text = text,
+            Image = image,
+        };
+        labels.Add(label);
+        label.Refresh();
+        return label;
+    }
+
+    Button MakeLocalizedButton(GameObject parent, string name, string key,
+        int fontSize, Color color, Vector2 anchor, Vector2 pos, Vector2 size,
+        UnityAction onClick, float imageHeight)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent.transform, false);
+        Rect(go, anchor, pos, size);
+        var img = go.AddComponent<Image>();
+        img.color = color;
+        var btn = go.AddComponent<Button>();
+        btn.targetGraphic = img;
+        if (onClick != null) btn.onClick.AddListener(onClick);
+        MakeLocalizedLabel(go, "Label", key, fontSize, Color.white,
+            new Vector2(0.5f, 0.5f), Vector2.zero, size, imageHeight);
+        return btn;
+    }
+
+    // HUD counter: Khmer label sprite + Latin-digit value (or full
+    // English text when the sprite is hidden), laid out horizontally.
+    (Image label, Text value) MakeCounter(GameObject parent, string name, string key,
+        int fontSize, float labelHeight, Vector2 anchor, Vector2 pivot, Vector2 pos,
+        TextAnchor align)
+    {
+        var container = new GameObject(name);
+        container.transform.SetParent(parent.transform, false);
+        var rt = container.AddComponent<RectTransform>();
+        rt.anchorMin = anchor;
+        rt.anchorMax = anchor;
+        rt.pivot = pivot;
+        rt.anchoredPosition = pos;
+        var layout = container.AddComponent<HorizontalLayoutGroup>();
+        layout.spacing = 2f;
+        layout.childAlignment = align;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+        var fitter = container.AddComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        var labelGO = new GameObject("KhmerLabel");
+        labelGO.transform.SetParent(container.transform, false);
+        var label = labelGO.AddComponent<Image>();
+        label.sprite = KhmerSprites.Get(key);
+        label.color = Color.white;
+        label.preserveAspect = true;
+        label.raycastTarget = false;
+        float aspect = label.sprite != null
+            ? label.sprite.rect.width / label.sprite.rect.height : 1f;
+        var le = labelGO.AddComponent<LayoutElement>();
+        le.preferredHeight = labelHeight;
+        le.preferredWidth = labelHeight * aspect;
+
+        var valueGO = new GameObject("Value");
+        valueGO.transform.SetParent(container.transform, false);
+        var value = valueGO.AddComponent<Text>();
+        value.font = Font;
+        value.fontSize = fontSize;
+        value.color = Color.white;
+        value.alignment = TextAnchor.MiddleLeft;
+        value.raycastTarget = false;
+        return (label, value);
+    }
+
     // ---------- main menu ----------
 
     void BuildMenu()
@@ -157,19 +383,19 @@ public class MenuUI : MonoBehaviour
         MakeText(menuCanvas, "Subtitle", "PHNOM  •  SOLO vs 11 BOTS", 24, new Color(0.9f, 0.9f, 0.9f),
             new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(700f, 40f));
 
-        MakeText(menuCanvas, "CharLabel", Localization.Get("select"), 24, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -215f), new Vector2(500f, 36f));
+        MakeLocalizedLabel(menuCanvas, "CharLabel", "select", 24, Color.white,
+            new Vector2(0.5f, 1f), new Vector2(0f, -215f), new Vector2(500f, 40f), 34f);
         MakeButton(menuCanvas, "CharPrev", "<", 36, ButtonDark,
             new Vector2(0.5f, 1f), new Vector2(-260f, -280f), new Vector2(80f, 80f),
             () => CycleCharacter(-1));
-        charNameText = MakeText(menuCanvas, "CharName", "", 30, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -280f), new Vector2(420f, 80f));
+        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 30, Color.white,
+            new Vector2(0.5f, 1f), new Vector2(0f, -280f), new Vector2(420f, 80f), 44f);
         MakeButton(menuCanvas, "CharNext", ">", 36, ButtonDark,
             new Vector2(0.5f, 1f), new Vector2(260f, -280f), new Vector2(80f, 80f),
             () => CycleCharacter(1));
 
-        MakeText(menuCanvas, "DiffLabel", Localization.Get("difficulty"), 24, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -380f), new Vector2(400f, 36f));
+        MakeLocalizedLabel(menuCanvas, "DiffLabel", "difficulty", 24, Color.white,
+            new Vector2(0.5f, 1f), new Vector2(0f, -380f), new Vector2(500f, 40f), 34f);
         difficultyButtons = new Button[3];
         difficultyButtons[0] = MakeButton(menuCanvas, "DiffEasy", "Easy", 26, ButtonDark,
             new Vector2(0.5f, 1f), new Vector2(-220f, -440f), new Vector2(180f, 70f),
@@ -182,11 +408,13 @@ public class MenuUI : MonoBehaviour
             () => SelectDifficulty(Difficulty.Hard));
         UpdateDifficultyButtons();
 
-        MakeButton(menuCanvas, "PlayButton", Localization.Get("play"), 36, ButtonGreen,
-            new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(340f, 90f), PressPlay);
+        MakeLocalizedButton(menuCanvas, "PlayButton", "play", 36, ButtonGreen,
+            new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(340f, 90f), PressPlay, 52f);
+        playLabel = labels[labels.Count - 1];
 
-        langButton = MakeButton(menuCanvas, "LangButton", "EN / ខ្មែរ", 22, ButtonDark,
-            new Vector2(1f, 1f), new Vector2(-80f, -40f), new Vector2(150f, 50f), ToggleLanguage);
+        langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 22, ButtonDark,
+            new Vector2(1f, 1f), new Vector2(-85f, -40f), new Vector2(160f, 54f),
+            ToggleLanguage, 38f);
     }
 
     void CycleCharacter(int dir)
@@ -196,7 +424,7 @@ public class MenuUI : MonoBehaviour
             % characterSelect.characters.Count;
         characterSelect.Select(selectedCharIndex);
         bootstrap?.RebuildPlayerModel();
-        RefreshMenuLabels();
+        RefreshCharName();
     }
 
     void SelectDifficulty(Difficulty d)
@@ -215,58 +443,101 @@ public class MenuUI : MonoBehaviour
         }
     }
 
-    void ToggleLanguage()
+    public void ToggleLanguage()
     {
         Localization.Toggle();
-        RefreshMenuLabels();
-        // HUD labels use Localization too; refresh the visible counters.
-        if (HUD.Instance != null && GameManager.Instance != null)
-            HUD.Instance.RefreshCounts(GameManager.Instance.aliveCount, GameManager.Instance.killCount);
+        RefreshAllLabels();
     }
 
-    void RefreshMenuLabels()
+    public void RefreshAllLabels()
     {
-        if (charNameText != null && characterSelect != null && characterSelect.Selected != null)
+        foreach (var label in labels) label.Refresh();
+        RefreshCharName();
+        if (HUD.Instance != null) HUD.Instance.RefreshLanguage();
+    }
+
+    void RefreshCharName()
+    {
+        if (charLabel == null || characterSelect == null || characterSelect.Selected == null)
+            return;
+        var d = characterSelect.Selected;
+        string key = "char_" + d.characterName.ToLowerInvariant();
+        string english = d.characterName + "  •  " +
+            (d.gender == Gender.Male ? "Male" : "Female");
+        // Sprite aspect may differ per character; resize the image.
+        charLabel.SetKey(key, english);
+        var sprite = KhmerSprites.Get(key);
+        if (sprite != null && charLabel.Image != null)
         {
-            var d = characterSelect.Selected;
-            charNameText.text = d.characterName + "  •  " +
-                (d.gender == Gender.Male ? Localization.Get("male") : Localization.Get("female"));
+            float aspect = sprite.rect.width / sprite.rect.height;
+            float h = 44f;
+            float w = Mathf.Min(h * aspect, 420f);
+            Rect(charLabel.Image.gameObject, new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(w, w / aspect));
         }
     }
 
     // Same code path as the Play button — the editor play test calls
     // this. Match setup (map, characters, bots) is deferred to here
     // and spread across frames behind the loading screen, so a weak
-    // phone never freezes on black.
+    // phone never freezes on black. Setup errors are shown on the
+    // loading screen with Continue/Menu buttons instead of hanging.
     public void PressPlay()
     {
         if (menuCanvas == null || loading) return;
         loading = true;
+        loadingErrorCount = 0;
         menuCanvas.SetActive(false);
-        if (loadingText != null) loadingText.text = Localization.Get("loading");
-        loadingCanvas.SetActive(true);
+        ShowLoadingError(null);
+        if (loadingCanvas != null) loadingCanvas.SetActive(true);
+        SetProgress(0f, "start");
         if (bootstrap != null)
-            bootstrap.BeginMatch(selectedDifficulty, OnMatchReady);
+            bootstrap.BeginMatch(selectedDifficulty, SetProgress, OnSetupDone);
         else
-            OnMatchReady();
+            OnSetupDone(new List<string>());
     }
 
-    void OnMatchReady()
+    void OnSetupDone(List<string> errors)
     {
-        loading = false;
-        loadingCanvas.SetActive(false);
-        hudCanvas.SetActive(true);
-        GameManager.Instance?.StartMatch(selectedDifficulty);
-        var hud = HUD.Instance;
-        if (hud != null)
+        loadingErrorCount = errors != null ? errors.Count : 0;
+        if (loadingErrorCount == 0)
         {
-            hud.RefreshCounts(12, 0);
-            var player = GameObject.Find("Player");
-            var health = player != null ? player.GetComponent<Health>() : null;
-            if (health != null) hud.RefreshHealth(health.CurrentHealth, health.maxHealth, 0);
-            var weapon = player != null ? player.GetComponent<WeaponSystem>() : null;
-            if (weapon != null) hud.RefreshAmmo(weapon.AmmoInMag, weapon.ReserveAmmo);
-            hud.RefreshWalls(2);
+            ProceedToMatch();
+            return;
+        }
+        // Stay on the loading screen with the error visible so it can
+        // be screenshotted; Continue starts the match anyway.
+        ShowLoadingError(string.Join("\n", errors));
+    }
+
+    void ProceedToMatch()
+    {
+        try
+        {
+            loading = false;
+            if (loadingCanvas != null) loadingCanvas.SetActive(false);
+            if (hudCanvas != null) hudCanvas.SetActive(true);
+            GameManager.Instance?.StartMatch(selectedDifficulty);
+            var hud = HUD.Instance;
+            if (hud != null)
+            {
+                hud.RefreshCounts(12, 0);
+                var player = GameObject.Find("Player");
+                var health = player != null ? player.GetComponent<Health>() : null;
+                if (health != null) hud.RefreshHealth(health.CurrentHealth, health.maxHealth, 0);
+                var weapon = player != null ? player.GetComponent<WeaponSystem>() : null;
+                if (weapon != null) hud.RefreshAmmo(weapon.AmmoInMag, weapon.ReserveAmmo);
+                hud.RefreshWalls(2);
+                hud.RefreshLanguage();
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            loading = true;
+            if (hudCanvas != null) hudCanvas.SetActive(false);
+            if (loadingCanvas != null) loadingCanvas.SetActive(true);
+            ShowLoadingError("start: " + e.Message);
         }
     }
 
@@ -281,18 +552,33 @@ public class MenuUI : MonoBehaviour
         var hud = FindObjectOfType<HUD>();
         var mobile = FindObjectOfType<MobileControls>();
 
-        hud.hpText = MakeText(hudCanvas, "HPText", "", 26, Color.white,
-            new Vector2(0f, 1f), new Vector2(150f, -35f), new Vector2(300f, 40f), TextAnchor.MiddleLeft);
-        hud.zoneText = MakeText(hudCanvas, "ZoneText", "", 26, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -35f), new Vector2(400f, 40f));
-        hud.aliveText = MakeText(hudCanvas, "AliveText", "", 26, Color.white,
-            new Vector2(1f, 1f), new Vector2(-140f, -35f), new Vector2(260f, 40f), TextAnchor.MiddleRight);
-        hud.killText = MakeText(hudCanvas, "KillText", "", 26, Color.white,
-            new Vector2(1f, 1f), new Vector2(-140f, -80f), new Vector2(260f, 40f), TextAnchor.MiddleRight);
-        hud.ammoText = MakeText(hudCanvas, "AmmoText", "", 26, Color.white,
-            new Vector2(1f, 0f), new Vector2(-170f, 270f), new Vector2(300f, 40f), TextAnchor.MiddleRight);
-        hud.wallText = MakeText(hudCanvas, "WallText", "", 22, Color.white,
-            new Vector2(1f, 0f), new Vector2(-170f, 220f), new Vector2(300f, 36f), TextAnchor.MiddleRight);
+        var hp = MakeCounter(hudCanvas, "HPCounter", "health", 26, 32f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(8f, -35f),
+            TextAnchor.MiddleLeft);
+        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 26, 32f,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -35f),
+            TextAnchor.MiddleCenter);
+        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 26, 32f,
+            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-10f, -35f),
+            TextAnchor.MiddleRight);
+        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 26, 32f,
+            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-10f, -80f),
+            TextAnchor.MiddleRight);
+        var ammo = MakeCounter(hudCanvas, "AmmoCounter", "ammo", 26, 32f,
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-20f, 270f),
+            TextAnchor.MiddleRight);
+        var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 22, 28f,
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-20f, 220f),
+            TextAnchor.MiddleRight);
+        if (hud != null)
+        {
+            hud.hpLabel = hp.label; hud.hpText = hp.value;
+            hud.zoneLabel = zone.label; hud.zoneText = zone.value;
+            hud.aliveLabel = alive.label; hud.aliveText = alive.value;
+            hud.killLabel = kills.label; hud.killText = kills.value;
+            hud.ammoLabel = ammo.label; hud.ammoText = ammo.value;
+            hud.wallLabel = wall.label; hud.wallText = wall.value;
+        }
 
         // Virtual joystick, bottom-left. MobileControls anchors it to the
         // touch point when the player first touches the left half.
@@ -312,9 +598,9 @@ public class MenuUI : MonoBehaviour
         MakeText(fireGO, "Label", "FIRE", 28, Color.white,
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(140f, 60f));
         AddHoldButton(fireGO, mobile);
-        MakeButton(hudCanvas, "WallButton", Localization.Get("wall"), 20, ButtonDark,
-            new Vector2(1f, 0f), new Vector2(-320f, 120f), new Vector2(110f, 80f),
-            () => mobile?.OnWallButton());
+        MakeLocalizedButton(hudCanvas, "WallButton", "wall", 20, ButtonDark,
+            new Vector2(1f, 0f), new Vector2(-355f, 120f), new Vector2(170f, 80f),
+            () => mobile?.OnWallButton(), 40f);
         MakeButton(hudCanvas, "ReloadButton", "R", 28, ButtonDark,
             new Vector2(1f, 0f), new Vector2(-320f, 240f), new Vector2(80f, 80f),
             () => mobile?.OnReloadButton());
@@ -325,31 +611,48 @@ public class MenuUI : MonoBehaviour
         // Pause panel (hidden).
         var pausePanel = MakePanel(hudCanvas, "PausePanel", PanelDark,
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
-        MakeText(pausePanel, "PauseTitle", Localization.Get("pause"), 48, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(400f, 80f));
-        MakeButton(pausePanel, "ResumeButton", Localization.Get("resume"), 30, ButtonGreen,
+        MakeLocalizedLabel(pausePanel, "PauseTitle", "pause", 48, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(500f, 90f), 64f);
+        MakeLocalizedButton(pausePanel, "ResumeButton", "resume", 30, ButtonGreen,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(280f, 80f),
-            () => GameManager.Instance?.TogglePause(false));
+            () => GameManager.Instance?.TogglePause(false), 48f);
         pausePanel.SetActive(false);
-        hud.pausePanel = pausePanel;
+        if (hud != null) hud.pausePanel = pausePanel;
 
         // Victory / defeat panel (hidden).
         var endPanel = MakePanel(hudCanvas, "EndPanel", PanelDark,
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
-        hud.endTitleText = MakeText(endPanel, "EndTitle", "", 56, Color.white,
+        var endTitleText = MakeText(endPanel, "EndTitle", "", 56, Color.white,
             new Vector2(0.5f, 0.5f), new Vector2(0f, 90f), new Vector2(600f, 90f));
-        hud.endStatsText = MakeText(endPanel, "EndStats", "", 28, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), new Vector2(600f, 50f));
-        MakeButton(endPanel, "PlayAgainButton", Localization.Get("play"), 30, ButtonGreen,
+        var endTitleImageGO = new GameObject("EndTitleImage");
+        endTitleImageGO.transform.SetParent(endPanel.transform, false);
+        Rect(endTitleImageGO, new Vector2(0.5f, 0.5f), new Vector2(0f, 90f),
+            new Vector2(600f, 76f));
+        var endTitleImage = endTitleImageGO.AddComponent<Image>();
+        endTitleImage.color = Color.white;
+        endTitleImage.preserveAspect = true;
+        endTitleImage.raycastTarget = false;
+        endTitleImageGO.SetActive(false);
+        var endStats = MakeCounter(endPanel, "EndStats", "kills", 28, 34f,
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f),
+            TextAnchor.MiddleCenter);
+        MakeLocalizedButton(endPanel, "PlayAgainButton", "play", 30, ButtonGreen,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(300f, 80f),
-            () => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex));
+            () => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex), 48f);
         endPanel.SetActive(false);
-        hud.endPanel = endPanel;
-
-        // HUD's language button: HUD.Awake already ran (the button was
-        // null then, so its own listener was never added). The button
-        // already toggles the language via BuildMenu, so just hand it over.
-        hud.languageButton = langButton;
+        if (hud != null)
+        {
+            hud.endPanel = endPanel;
+            hud.endTitleText = endTitleText;
+            hud.endTitleImage = endTitleImage;
+            hud.endStatsLabel = endStats.label;
+            hud.endStatsText = endStats.value;
+            // HUD's language button: HUD.Awake already ran (the button
+            // was null then, so its own listener was never added). The
+            // menu button toggles via ToggleLanguage, so just hand it over.
+            hud.languageButton = langButton;
+            hud.RefreshLanguage();
+        }
     }
 
     static void AddHoldButton(GameObject go, MobileControls mobile)

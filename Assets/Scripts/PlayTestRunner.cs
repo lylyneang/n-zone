@@ -89,6 +89,41 @@ public class PlayTestRunner : MonoBehaviour
             Check(hud != null && hud.hpText != null && hud.ammoText != null && hud.aliveText != null,
                 "HUD refs wired");
 
+            // Tiny diffuse shader material must load (the Standard
+            // shader compile is the suspected phone loading hang).
+            var mat = NZoneMaterials.For(Color.red);
+            Check(mat != null && mat.shader != null && mat.shader.name.Contains("NZone"),
+                $"tiny diffuse shader material ({(mat != null && mat.shader != null ? mat.shader.name : "null")})");
+
+            // Every pre-shaped Khmer UI sprite must be in the build.
+            string[] khmerKeys =
+            {
+                "play", "alive", "kills", "zone", "health", "ammo", "victory",
+                "defeat", "pause", "resume", "select", "male", "female",
+                "difficulty", "reload", "loot", "wall", "loading", "error",
+                "lang", "char_sokha", "char_vannak", "char_dara", "char_rith",
+                "char_maly", "char_piseth",
+            };
+            int khmerFound = 0;
+            foreach (var key in khmerKeys)
+                if (KhmerSprites.Exists(key)) khmerFound++;
+            Check(khmerFound == khmerKeys.Length,
+                $"Khmer text sprites present ({khmerFound}/{khmerKeys.Length})");
+
+            // Language toggle: Khmer shows the sprite, English shows
+            // text, and back. Default language is Khmer.
+            if (menu != null)
+            {
+                Check(Localization.Current == Language.Khmer && menu.PlayLabelSpriteVisible,
+                    "Khmer play label sprite visible by default");
+                menu.ToggleLanguage();
+                Check(Localization.Current == Language.English && menu.PlayLabelTextVisible,
+                    "English play label text visible after toggle");
+                menu.ToggleLanguage();
+                Check(Localization.Current == Language.Khmer && menu.PlayLabelSpriteVisible,
+                    "Khmer play label sprite visible after toggling back");
+            }
+
             // Press Play through the same code path as the menu button.
             if (menu != null) menu.PressPlay();
             phase = 1;
@@ -104,6 +139,11 @@ public class PlayTestRunner : MonoBehaviour
             {
                 Check(state == MatchState.Playing,
                     $"match started after Play + loading (now: {state})");
+                var menu = FindObjectOfType<MenuUI>();
+                Check(menu != null && !menu.IsLoading && menu.LoadingProgress >= 0.99f,
+                    $"loading completed (progress {(menu != null ? menu.LoadingProgress : 0f):0.00})");
+                Check(menu != null && menu.LoadingErrorCount == 0,
+                    $"no loading step errors ({(menu != null ? menu.LoadingErrorCount : -1)})");
                 var player = GameObject.Find("Player");
                 Check(player != null && player.transform.childCount > 0,
                     "player character model built");

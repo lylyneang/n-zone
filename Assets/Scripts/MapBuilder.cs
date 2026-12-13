@@ -16,10 +16,9 @@
 // the first frame made weak phones (Vivo Y21 / Helio P35) sit on a
 // black screen. GameBootstrap now calls BuildRoutine() after the
 // player presses Play, spread across frames behind a loading screen.
+using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 public class MapBuilder : MonoBehaviour
 {
@@ -43,62 +42,38 @@ public class MapBuilder : MonoBehaviour
         BuildPalmTrees();
     }
 
-    // Same map, one section per frame, so the loading screen stays
-    // alive on a weak CPU instead of freezing on black.
-    public IEnumerator BuildRoutine()
+    // Same map, spread across frames, so the loading screen stays
+    // alive on a weak CPU instead of freezing. Reports progress
+    // 0..1 after each section so the loading screen can show where
+    // it is (and a screenshot shows where it stopped, if it stops).
+    public IEnumerator BuildRoutine(Action<float> progress = null)
     {
-        if (Built) yield break;
+        if (Built) { progress?.Invoke(1f); yield break; }
         Built = true;
-        BuildGround();
-        yield return null;
-        BuildPhnomHill();
-        yield return null;
-        BuildMarket();
-        yield return null;
-        BuildRiceFields();
-        yield return null;
-        BuildBeach();
-        yield return null;
-        BuildVillage();
-        yield return null;
+        const int units = 15;
+        int done = 0;
+        void Report() => progress?.Invoke(++done / (float)units);
+
+        BuildGround(); Report(); yield return null;
+        BuildPhnomHill(); Report(); yield return null;
+        BuildMarket(); Report(); yield return null;
+        BuildRiceFields(); Report(); yield return null;
+        BuildBeach(); Report(); yield return null;
+        BuildVillage(0, 4); Report(); yield return null;
+        BuildVillage(4, 4); Report(); yield return null;
         // Palms are the biggest batch — split them across frames too.
-        for (int batch = 0; batch < 4; batch++)
+        for (int batch = 0; batch < 8; batch++)
         {
-            BuildPalmTrees(batch * 10, 10);
+            BuildPalmTrees(batch * 5, 5);
+            Report();
             yield return null;
         }
     }
 
-    // Headless-safe: with no graphics device (e.g. -batchmode -nographics)
-    // Shader.Find returns null; return null instead of throwing so the
-    // game logic still runs. On a real phone the Standard shader is
-    // always present, so behaviour is unchanged there.
-    // Materials are cached per colour: hundreds of primitives sharing a
-    // handful of materials is far cheaper on a weak GPU (PowerVR
-    // GE8320) than a fresh material instance per object.
-    static readonly Dictionary<Color, Material> materialCache = new Dictionary<Color, Material>();
-    static Material Mat(Color c)
-    {
-        if (materialCache.TryGetValue(c, out var cached)) return cached;
-        var shader = Shader.Find("Standard");
-        if (shader == null) return null;
-        var mat = new Material(shader) { color = c };
-        materialCache[c] = mat;
-        return mat;
-    }
-
-    static void Finish(GameObject go, Color c)
-    {
-        var renderer = go.GetComponent<Renderer>();
-        if (renderer == null) return;
-        var mat = Mat(c);
-        if (mat != null) renderer.sharedMaterial = mat;
-        // No real-time shadows anywhere: shadow maps are far too
-        // expensive for the target GPU and quality is forced to the
-        // lowest level at startup (see GameBootstrap).
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-    }
+    // Flat-colour materials come from NZoneMaterials (tiny custom
+    // diffuse shader — the built-in Standard shader can stall/hang
+    // weak PowerVR drivers when it first compiles on device).
+    static void Finish(GameObject go, Color c) => NZoneMaterials.Apply(go, c);
 
     GameObject Box(string name, Vector3 pos, Vector3 size, Color c, Transform parent = null)
     {
@@ -174,10 +149,12 @@ public class MapBuilder : MonoBehaviour
             Box($"FishingHut{i}", new Vector3(-140, 1.5f, -50 + i * 50f), new Vector3(5, 3, 4), new Color(0.55f, 0.4f, 0.25f));
     }
 
-    void BuildVillage()
+    void BuildVillage() => BuildVillage(0, 8);
+
+    void BuildVillage(int startHouse, int houseCount)
     {
         // Centre village: 8 Khmer stilt houses around a pond — original layout.
-        for (int i = 0; i < 8; i++)
+        for (int i = startHouse; i < startHouse + houseCount; i++)
         {
             float a = i * Mathf.PI * 2f / 8f;
             Vector3 p = new Vector3(Mathf.Cos(a) * 45f, 0, Mathf.Sin(a) * 45f);
@@ -190,7 +167,8 @@ public class MapBuilder : MonoBehaviour
                 Box($"Stilt{s}", new Vector3(s < 2 ? -2.5f : 2.5f, 0.75f, s % 2 == 0 ? -2f : 2f),
                     new Vector3(0.3f, 1.5f, 0.3f), new Color(0.4f, 0.3f, 0.2f), house.transform);
         }
-        Cylinder("VillagePond", new Vector3(0, 0.1f, 0), new Vector3(16, 0.2f, 16), new Color(0.2f, 0.5f, 0.6f));
+        if (startHouse + houseCount >= 8)
+            Cylinder("VillagePond", new Vector3(0, 0.1f, 0), new Vector3(16, 0.2f, 16), new Color(0.2f, 0.5f, 0.6f));
     }
 
     void BuildPalmTrees() => BuildPalmTrees(0, 40);
@@ -200,7 +178,7 @@ public class MapBuilder : MonoBehaviour
         // Scattered palms, avoiding the hill/market footprints.
         for (int i = startIndex; i < startIndex + count; i++)
         {
-            float x = Random.Range(-170f, 170f), z = Random.Range(-170f, 170f);
+            float x = UnityEngine.Random.Range(-170f, 170f), z = UnityEngine.Random.Range(-170f, 170f);
             if (Mathf.Abs(z - 120f) < 40f && Mathf.Abs(x) < 40f) continue;
             var palm = new GameObject($"Palm{i}");
             palm.transform.SetParent(transform, false);

@@ -14,10 +14,7 @@ public class CoverWall : MonoBehaviour
         go.transform.position = pos + Vector3.up * 1f;
         go.transform.rotation = rot;
         go.transform.localScale = new Vector3(3f, 2f, 0.3f);
-        go.GetComponent<Renderer>().material = new Material(Shader.Find("Standard"))
-        {
-            color = new Color(0.3f, 0.45f, 0.6f)
-        };
+        NZoneMaterials.Apply(go, new Color(0.3f, 0.45f, 0.6f));
         var wall = go.AddComponent<CoverWall>();
         Destroy(go, wall.lifetime);
     }

@@ -17,7 +17,7 @@ public static class Localization
         { "pause", "Paused" }, { "resume", "Resume" }, { "select", "Select Character" },
         { "male", "Male" }, { "female", "Female" }, { "difficulty", "Difficulty" },
         { "reload", "Reloading..." }, { "loot", "Pick up" }, { "wall", "Cover Wall" },
-        { "loading", "Loading..." },
+        { "loading", "Loading..." }, { "error", "Error" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -28,7 +28,7 @@ public static class Localization
         { "pause", "ផ្អាក" }, { "resume", "បន្ត" }, { "select", "ជ្រើសតួអង្គ" },
         { "male", "ប្រុស" }, { "female", "ស្រី" }, { "difficulty", "កម្រិតលំបាក" },
         { "reload", "កំពុងបញ្ចូលគ្រាប់..." }, { "loot", "រើស" }, { "wall", "ជញ្ជាំងការពារ" },
-        { "loading", "កំពុងផ្ទុក..." },
+        { "loading", "កំពុងផ្ទុក..." }, { "error", "កំហុស" },
     };
 
     public static string Get(string key)
@@ -36,6 +36,12 @@ public static class Localization
         var table = Current == Language.Khmer ? km : en;
         return table.TryGetValue(key, out var v) ? v : key;
     }
+
+    // English string regardless of current language. Khmer UI text is
+    // shown as pre-shaped sprites (see KhmerSprites), so Text objects
+    // only ever need the English wording.
+    public static string GetEnglish(string key)
+        => en.TryGetValue(key, out var v) ? v : key;
 
     public static void Toggle()
     {
