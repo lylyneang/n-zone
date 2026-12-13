@@ -17,14 +17,23 @@ public static class BuildScript
         // Unity 2022.3 defaults to Vulkan first on Android and budget phones
         // with weak Vulkan drivers hang after the splash screen.
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+        // Setup-error fix: NEVER strip engine code. This game builds
+        // everything from runtime primitives (GameObject.CreatePrimitive)
+        // and the scene contains no colliders, so engine code stripping
+        // removed the concrete collider classes (BoxCollider etc. are
+        // only created inside native CreatePrimitive and named nowhere
+        // in code or scene). On device the primitives then had NO
+        // colliders and CharacterBuilder threw NullReferenceException
+        // for the player and every bot (v1.0.2 on the Vivo Y21).
+        PlayerSettings.stripEngineCode = false;
         string[] scenes = { "Assets/Scenes/Phnom.unity" };
         string output = "/home/hatch/workspace/n-zone-builds/NZone.apk";
 
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.lyly.nzone");
         PlayerSettings.productName = "N Zone";
         PlayerSettings.companyName = "Lyly";
-        PlayerSettings.bundleVersion = "1.0.2";
-        PlayerSettings.Android.bundleVersionCode = 3;
+        PlayerSettings.bundleVersion = "1.0.3";
+        PlayerSettings.Android.bundleVersionCode = 4;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
 
@@ -69,14 +78,18 @@ public static class BuildScript
     {
         // Black-screen fix: force OpenGLES3 only (see BuildAndroid).
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+        // Setup-error fix: NEVER strip engine code (see BuildAndroid —
+        // stripping removed the concrete collider classes and every
+        // character build threw NullReferenceException on device).
+        PlayerSettings.stripEngineCode = false;
         string[] scenes = { "Assets/Scenes/Phnom.unity" };
         string output = "build/Android/NZone.apk";
 
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.lyly.nzone");
         PlayerSettings.productName = "N Zone";
         PlayerSettings.companyName = "Lyly";
-        PlayerSettings.bundleVersion = "1.0.2";
-        PlayerSettings.Android.bundleVersionCode = 3;
+        PlayerSettings.bundleVersion = "1.0.3";
+        PlayerSettings.Android.bundleVersionCode = 4;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
 
