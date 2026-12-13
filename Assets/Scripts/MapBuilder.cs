@@ -75,6 +75,24 @@ public class MapBuilder : MonoBehaviour
     // weak PowerVR drivers when it first compiles on device).
     static void Finish(GameObject go, Color c) => NZoneMaterials.Apply(go, c);
 
+    // CreatePrimitive normally adds the collider, but engine code
+    // stripping once removed the concrete collider classes from the
+    // Android build (v1.0.2: primitives arrived with no colliders —
+    // characters threw NullReferenceException and the ground had no
+    // collision). BuildScript now disables engine stripping; this
+    // guarantees the collider exists either way and names the
+    // concrete types so stripping analysis keeps them.
+    static void EnsureCollider<T>(GameObject go) where T : Collider
+    {
+        if (go.GetComponent<Collider>() != null) return;
+        var col = go.AddComponent<T>();
+        if (col is MeshCollider mesh)
+        {
+            var filter = go.GetComponent<MeshFilter>();
+            if (filter != null) mesh.sharedMesh = filter.sharedMesh;
+        }
+    }
+
     GameObject Box(string name, Vector3 pos, Vector3 size, Color c, Transform parent = null)
     {
         var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -83,6 +101,7 @@ public class MapBuilder : MonoBehaviour
         go.transform.localPosition = pos;
         go.transform.localScale = size;
         Finish(go, c);
+        EnsureCollider<BoxCollider>(go);
         return go;
     }
 
@@ -94,6 +113,7 @@ public class MapBuilder : MonoBehaviour
         go.transform.localPosition = pos;
         go.transform.localScale = size;
         Finish(go, c);
+        EnsureCollider<CapsuleCollider>(go);
         return go;
     }
 
@@ -104,6 +124,8 @@ public class MapBuilder : MonoBehaviour
         ground.transform.SetParent(transform, false);
         ground.transform.localScale = new Vector3(mapSize / 10f, 1f, mapSize / 10f);
         Finish(ground, new Color(0.45f, 0.65f, 0.3f));
+        // The player stands on this via CharacterController + gravity.
+        EnsureCollider<MeshCollider>(ground);
     }
 
     void BuildPhnomHill()
