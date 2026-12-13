@@ -25,4 +25,14 @@ public class CharacterData : ScriptableObject
     [Range(1.65f, 1.9f)] public float height = 1.75f;
     public float moveSpeed = 6f;
     public int maxHealth = 100;
+
+    // --- v1.2.0 realism / identity fields (defaults keep old
+    // assets and any code that only sets the fields above valid) ---
+    [Range(0f, 1f)] public float build = 0.5f;       // 0 slim .. 1 muscular
+    [Range(0f, 1f)] public float jawWidth = 0.5f;    // 0 narrow chin .. 1 strong jaw
+    [Range(0f, 1f)] public float hairVolume = 0.5f;  // cap/clump fullness
+    public Color accentColor = new Color(0.9f, 0.45f, 0.15f);   // trim, patch, tie
+    public Color backpackColor = new Color(0.25f, 0.3f, 0.28f);
+    public Color vestColor = new Color(0.22f, 0.24f, 0.22f);
+    public Color bootColor = new Color(0.23f, 0.18f, 0.13f);
 }

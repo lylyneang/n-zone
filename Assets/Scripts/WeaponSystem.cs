@@ -60,11 +60,21 @@ public class WeaponSystem : MonoBehaviour
         if (AmmoInMag <= 0) { StartReload(); return false; }
         lastShotTime = Time.time;
         AmmoInMag--;
+        bool isPlayer = CompareTag("Player");
         // Anti-cheat hook: only the PLAYER's shots are timed/counted.
         // Bot shots used to be reported as the player's, so bot fire
         // accumulated fire-rate violations and AntiCheat kicked the
         // player (Defeat at full HP) seconds into every match.
-        if (CompareTag("Player")) AntiCheat.Instance?.NotifyShotFired(Current);
+        if (isPlayer) AntiCheat.Instance?.NotifyShotFired(Current);
+        // Sound + haptics: own gun is 2D, bot guns are spatial.
+        NZoneAudio.PlayGunshot(Current.type, origin, isPlayer);
+        if (isPlayer) NZoneHaptics.Shoot(Current.type == WeaponType.Sniper);
+        // Modest mobile aim assist (player only, centre direction
+        // before pellet spread): bend toward a bot the player is
+        // already aiming near. Bots' shots are unchanged.
+        if (isPlayer)
+            direction = ApplyAimAssist(origin, direction, Current.range,
+                Current.type == WeaponType.Sniper ? 4f : 7f);
         for (int i = 0; i < Current.pellets; i++)
         {
             Vector3 dir = direction + new Vector3(
@@ -80,18 +90,29 @@ public class WeaponSystem : MonoBehaviour
                 if (hit.collider.transform.root == transform.root) continue;
                 var pc = hit.collider.GetComponentInParent<PlayerController>();
                 var health = hit.collider.GetComponentInParent<Health>();
+                // HP before/after drives hit/kill feedback: spawn
+                // protection (no HP change) gives no tick, and the
+                // kill confirm fires once on the dead transition
+                // even with shotgun pellets (audio/haptics throttle
+                // the repeated hit ticks).
+                int hpBefore = health != null ? health.CurrentHealth : 0;
                 if (pc != null)
                 {
                     // Route through TakeHit so armour absorbs and the
                     // HUD refreshes (direct Health damage bypassed both).
                     pc.TakeHit(Current.damage, gameObject.name);
-                    if (CompareTag("Player")) AntiCheat.Instance?.NotifyShotHit();
+                    if (isPlayer) AntiCheat.Instance?.NotifyShotHit();
                 }
                 else if (health != null)
                 {
                     health.TakeDamage(Current.damage, gameObject.name);
                     // Anti-cheat hook: a hit landed (aimbot / accuracy checks).
-                    if (CompareTag("Player")) AntiCheat.Instance?.NotifyShotHit();
+                    if (isPlayer) AntiCheat.Instance?.NotifyShotHit();
+                }
+                if (isPlayer && health != null && health.CurrentHealth < hpBefore)
+                {
+                    if (health.IsDead) { NZoneAudio.PlayKill(); NZoneHaptics.Kill(); }
+                    else { NZoneAudio.PlayHit(); NZoneHaptics.Hit(); }
                 }
                 break; // first solid thing stops the bullet
             }
@@ -114,6 +135,64 @@ public class WeaponSystem : MonoBehaviour
         if (IsReloading || AmmoInMag == Current.magazineSize || ReserveAmmo <= 0) return;
         IsReloading = true;
         reloadEndTime = Time.time + Current.reloadTime;
+        if (CompareTag("Player")) NZoneAudio.PlayReload();
+    }
+
+    // ---- mobile aim assist (player only, called from TryFire) ----
+    // Snap assist, not auto-aim: only bends the shot when a living,
+    // unprotected bot is already within maxAngleDeg of the aim
+    // direction, inside weapon range, with clear line of sight to
+    // its chest (cover blocks it — no wall-hack). Because the player
+    // must already be aiming within a few degrees, hit accuracy
+    // stays human-plausible and anti-cheat accuracy checks are not
+    // tripped by assist alone. Returns dir unchanged when no bot
+    // qualifies. Public + static so the play test can verify it.
+    static BotAI[] cachedBots;
+    static float botsCachedAt = -10f;
+
+    public static Vector3 ApplyAimAssist(Vector3 origin, Vector3 dir,
+                                         float range, float maxAngleDeg)
+    {
+        if (dir.sqrMagnitude < 0.0001f) return dir;
+        dir = dir.normalized;
+        if (cachedBots == null || Time.time - botsCachedAt > 2f)
+        {
+            cachedBots = FindObjectsOfType<BotAI>();
+            botsCachedAt = Time.time;
+        }
+        Vector3 bestDir = dir;
+        float bestAngle = maxAngleDeg;
+        foreach (var bot in cachedBots)
+        {
+            if (bot == null) continue;
+            var health = bot.GetComponent<Health>();
+            if (health == null || health.IsDead || health.IsProtected) continue;
+            Vector3 chest = bot.transform.position + Vector3.up * 1.3f;
+            Vector3 toChest = chest - origin;
+            float dist = toChest.magnitude;
+            if (dist < 0.5f || dist > range) continue;
+            float angle = Vector3.Angle(dir, toChest);
+            if (angle > bestAngle) continue;
+            // Line of sight: the first thing on the way to the chest
+            // must be this bot (walls/ground/other cover block it).
+            var hits = Physics.RaycastAll(origin, toChest / dist, dist);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            bool clear = true;
+            foreach (var hit in hits)
+            {
+                if (hit.collider.transform.root == bot.transform.root) break;
+                // Ignore the shooter's own body (shots start at the
+                // camera behind the player model).
+                if (hit.collider.GetComponentInParent<PlayerController>() != null)
+                    continue;
+                clear = false;
+                break;
+            }
+            if (!clear) continue;
+            bestAngle = angle;
+            bestDir = toChest / dist;
+        }
+        return bestDir;
     }
 
     void Update()

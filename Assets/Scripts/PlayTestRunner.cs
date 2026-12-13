@@ -97,14 +97,14 @@ public class PlayTestRunner : MonoBehaviour
     {
         var cam = Camera.main;
         if (cam == null) return;
-        var rt = new RenderTexture(640, 360, 24);
+        var rt = new RenderTexture(960, 540, 24);
         var prevTarget = cam.targetTexture;
         var prevActive = RenderTexture.active;
         cam.targetTexture = rt;
         cam.Render();
         RenderTexture.active = rt;
-        var tex = new Texture2D(640, 360, TextureFormat.RGB24, false);
-        tex.ReadPixels(new Rect(0, 0, 640, 360), 0, 0);
+        var tex = new Texture2D(960, 540, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, 960, 540), 0, 0);
         tex.Apply();
         File.WriteAllBytes(path, tex.EncodeToPNG());
         cam.targetTexture = prevTarget;
@@ -310,6 +310,129 @@ public class PlayTestRunner : MonoBehaviour
                 Check(sky != null && sky.GetComponent<Renderer>() != null &&
                       sky.GetComponent<Renderer>().enabled,
                     "sky dome present and enabled");
+                // v1.2.0 realism assets: detailed clothing/gear and
+                // scenery/atmosphere textures must all ship.
+                string[] realismTextures =
+                {
+                    "cloud", "foliageCard", "palmBark", "groundPatch",
+                    "pathEdge", "shirtDetail", "pantsDetail", "vest",
+                    "boot", "gunMetal", "gunPolymer", "distantHill",
+                };
+                int realismFound = 0;
+                foreach (var texName in realismTextures)
+                    if (NZoneMaterials.Tex(texName) != null) realismFound++;
+                Check(realismFound == realismTextures.Length,
+                    $"v1.2.0 realism textures present ({realismFound}/{realismTextures.Length})");
+                int playerRenderers = player != null
+                    ? player.GetComponentsInChildren<Renderer>().Length : 0;
+                Check(playerRenderers >= 45,
+                    $"detailed character model parts ({playerRenderers} renderers)");
+                Check(enabledRenderers <= 220,
+                    $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
+                // Secret research tech: bot memory + AI Director.
+                var director = AIDirector.Instance;
+                Check(director != null,
+                    "AI Director present");
+                if (director != null)
+                {
+                    var struggling = director.EvaluateForTest(
+                        0.2f, 0, 11, 120f, Difficulty.Normal);
+                    var dominating = director.EvaluateForTest(
+                        1f, 5, 4, 120f, Difficulty.Normal);
+                    Check(struggling == DirectorState.EaseOff &&
+                          dominating == DirectorState.PushHard,
+                        $"AI Director eases off / pushes hard ({struggling}/{dominating})");
+                    Check(director.AccuracyMultiplier > 0f &&
+                          director.ReactionMultiplier > 0f &&
+                          director.AggressionMultiplier > 0f,
+                        "AI Director multipliers valid");
+                }
+                var memoryBot = FindBot(11)?.GetComponent<BotAI>();
+                if (memoryBot != null && player != null)
+                {
+                    Vector3 sighting = player.transform.position + new Vector3(3f, 0f, 4f);
+                    memoryBot.NoteSighting(sighting);
+                    Check(memoryBot.HasMemory &&
+                          Vector3.Distance(memoryBot.LastSeenPosition, sighting) < 0.1f,
+                        "bot memory records last-seen position");
+                    memoryBot.ClearMemory();
+                    Check(!memoryBot.HasMemory,
+                        "bot memory clears (forgets)");
+                }
+                else Check(false, "bot present for memory test");
+                // Secret research tech: seeded Phnom variation.
+                var planA = SeededVariation.GeneratePlan(12345);
+                var planB = SeededVariation.GeneratePlan(12345);
+                var planC = SeededVariation.GeneratePlan(54321);
+                Check(SeededVariation.PlanSignature(planA) ==
+                      SeededVariation.PlanSignature(planB),
+                    "same seed reproduces same variation");
+                Check(SeededVariation.PlanSignature(planA) !=
+                      SeededVariation.PlanSignature(planC),
+                    "different seed changes variation");
+                Check(planA.Loot.Count >= 36 && planA.BotSpawns.Count == 11,
+                    $"seeded loot/bot spawns planned ({planA.Loot.Count} loot, {planA.BotSpawns.Count} bots)");
+                var poisWithWeapon = new System.Collections.Generic.HashSet<string>();
+                foreach (var loot in planA.Loot)
+                    if (loot.Kind == LootKind.Weapon) poisWithWeapon.Add(loot.Poi);
+                Check(poisWithWeapon.Count >= 5,
+                    $"at least one weapon per POI area ({poisWithWeapon.Count} POIs)");
+                float minPlanBotDist = float.MaxValue;
+                foreach (var spawn in planA.BotSpawns)
+                    minPlanBotDist = Mathf.Min(minPlanBotDist,
+                        Vector3.Distance(spawn, new Vector3(-80f, 0f, -60f)));
+                Check(minPlanBotDist >= 65f,
+                    $"seeded bot spawns fair ({minPlanBotDist:0} m from player spawn)");
+                Check(planA.ZoneCentre.magnitude <= 65f,
+                    $"seeded zone centre bounded ({planA.ZoneCentre})");
+                Check(SeededVariation.CurrentPlan != null &&
+                      SeededVariation.CurrentSeed != 0,
+                    $"match seed active ({SeededVariation.CurrentSeed})");
+                int lootObjects = FindObjectsOfType<LootItem>().Length;
+                Check(lootObjects >= 30,
+                    $"seeded loot spawned in world ({lootObjects})");
+                var zoneMgr = FindObjectOfType<ZoneManager>();
+                Check(zoneMgr != null && SeededVariation.CurrentPlan != null &&
+                      Vector3.Distance(zoneMgr.Centre,
+                          SeededVariation.CurrentPlan.ZoneCentre) < 0.5f,
+                    "zone uses seeded centre");
+                // Secret research tech: spatial audio + haptics (safe headless).
+                NZoneAudio.EnsureStarted();
+                int playedBefore = NZoneAudio.PlayedCount;
+                if (player != null)
+                {
+                    NZoneAudio.PlayFootstep(player.transform.position, true);
+                    NZoneAudio.PlayPickup(player.transform.position);
+                    NZoneAudio.PlayGunshot(WeaponType.AR,
+                        player.transform.position, true);
+                }
+                Check(NZoneAudio.IsStarted && NZoneAudio.ClipCount >= 10 &&
+                      NZoneAudio.SourceCount >= 8 &&
+                      NZoneAudio.PlayedCount > playedBefore,
+                    $"spatial audio started ({NZoneAudio.ClipCount} clips, {NZoneAudio.SourceCount} sources, played {NZoneAudio.PlayedCount})");
+                int hapticBefore = NZoneHaptics.CallCount;
+                NZoneHaptics.Shoot(false);
+                NZoneHaptics.Hit();
+                NZoneHaptics.Pickup();
+                Check(NZoneHaptics.CallCount >= hapticBefore + 3 &&
+                      !string.IsNullOrEmpty(NZoneHaptics.LastPatternName),
+                    $"haptics calls safe ({NZoneHaptics.LastPatternName})");
+                // Research tech: adaptive performance + aim assist.
+                var governor = PerformanceGovernor.Instance;
+                Check(governor != null &&
+                      Mathf.Approximately(governor.EvaluateForTest(60f), 1f) &&
+                      governor.EvaluateForTest(30f) <= 0.82f &&
+                      governor.EvaluateForTest(30f) >= 0.75f,
+                    $"performance governor render scale ({(governor != null ? governor.EvaluateForTest(30f) : -1f):0.00} at 30 fps)");
+                if (player != null)
+                {
+                    Vector3 origin = player.transform.position + Vector3.up * 1.5f;
+                    Vector3 assisted = WeaponSystem.ApplyAimAssist(
+                        origin, player.transform.forward, 80f, 7f);
+                    Check(assisted.sqrMagnitude > 0.5f &&
+                          Vector3.Angle(player.transform.forward, assisted) <= 7.5f,
+                        "aim assist bounded to 7 degrees");
+                }
                 var cam = Camera.main;
                 if (cam != null) camStart = cam.transform.position;
                 Check(cam != null && cam.transform.position.y > 1.5f,
@@ -368,7 +491,7 @@ public class PlayTestRunner : MonoBehaviour
             if (player != null && cc != null)
             {
                 Vector3 beforePos = player.transform.position;
-                cc.Move(player.transform.forward * 3f);
+                cc.Move(player.transform.forward * 4f);
                 float movedDist = Vector3.Distance(player.transform.position, beforePos);
                 Check(movedDist > 1f, $"player can move ({movedDist:0.0} m)");
                 Check(Mathf.Abs(player.transform.position.y - 1f) < 0.6f,
@@ -404,6 +527,28 @@ public class PlayTestRunner : MonoBehaviour
                             Quaternion.LookRotation(toVillage.normalized);
                     CaptureTo("/tmp/nzone-village.png");
                     player.transform.rotation = savedPlayerRot;
+                    // Extra v1.2.0 scenic views for visual inspection.
+                    // Temporarily unparent the camera, then restore the
+                    // exact follow transform before gameplay resumes.
+                    Transform savedParent = camT.parent;
+                    camT.SetParent(null, true);
+                    void Scenic(string file, Vector3 pos, Vector3 look)
+                    {
+                        camT.position = pos;
+                        camT.LookAt(look);
+                        CaptureTo(file);
+                    }
+                    Scenic("/tmp/nzone-market.png",
+                        new Vector3(0f, 4.5f, -88f), new Vector3(0f, 2f, -122f));
+                    Scenic("/tmp/nzone-hill.png",
+                        new Vector3(-18f, 6f, 52f), new Vector3(0f, 10f, 122f));
+                    Scenic("/tmp/nzone-beach.png",
+                        new Vector3(-92f, 16f, 42f), new Vector3(-168f, 1f, -14f));
+                    Scenic("/tmp/nzone-rice.png",
+                        new Vector3(82f, 6f, -18f), new Vector3(138f, 1f, 8f));
+                    camT.SetParent(savedParent, false);
+                    camT.localPosition = savedPos;
+                    camT.localRotation = savedRot;
                 }
             }
             phase = 3;

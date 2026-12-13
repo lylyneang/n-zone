@@ -66,6 +66,10 @@ public class MenuUI : MonoBehaviour
     Difficulty selectedDifficulty = Difficulty.Normal;
     int selectedCharIndex;
     Button langButton;
+    Button soundToggleButton;
+    Button vibrateToggleButton;
+    Text soundToggleLabel;
+    Text vibrateToggleLabel;
     readonly List<LocalizedLabel> labels = new List<LocalizedLabel>();
 
     // Unity 2022.3 removed Arial.ttf as a built-in font; the legacy
@@ -520,6 +524,9 @@ public class MenuUI : MonoBehaviour
     public void PressPlay()
     {
         if (menuCanvas == null || loading) return;
+        // Audio starts only now, on the Play tap — the menu stays
+        // silent and does no audio work on a weak phone.
+        NZoneAudio.EnsureStarted();
         loading = true;
         loadingErrorCount = 0;
         menuCanvas.SetActive(false);
@@ -586,6 +593,21 @@ public class MenuUI : MonoBehaviour
         // the scene instead of relying on the singleton.
         var hud = FindObjectOfType<HUD>();
         var mobile = FindObjectOfType<MobileControls>();
+
+        // Hurt vignette FIRST so it renders behind counters,
+        // joystick and buttons; raycast off so it never blocks
+        // touch. Alpha 0 until HUD.FlashHurt() / low HP.
+        var vignetteGO = new GameObject("HurtVignette");
+        vignetteGO.transform.SetParent(hudCanvas.transform, false);
+        var vrt = vignetteGO.AddComponent<RectTransform>();
+        vrt.anchorMin = Vector2.zero;
+        vrt.anchorMax = Vector2.one;
+        vrt.offsetMin = Vector2.zero;
+        vrt.offsetMax = Vector2.zero;
+        var vignette = vignetteGO.AddComponent<Image>();
+        vignette.color = new Color(0.8f, 0.05f, 0.05f, 0f);
+        vignette.raycastTarget = false;
+        if (hud != null) hud.hurtVignette = vignette;
 
         var hp = MakeCounter(hudCanvas, "HPCounter", "health", 26, 32f,
             new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(8f, -35f),
@@ -655,6 +677,17 @@ public class MenuUI : MonoBehaviour
         MakeLocalizedButton(pausePanel, "ResumeButton", "resume", 30, ButtonGreen,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(280f, 80f),
             () => GameManager.Instance?.TogglePause(false), 48f);
+        // Sound / vibrate toggles (English labels: no Khmer sprites
+        // exist for these and legacy Text cannot shape Khmer).
+        soundToggleButton = MakeButton(pausePanel, "SoundToggleButton", "SOUND: ON",
+            26, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(0f, -135f),
+            new Vector2(280f, 64f), ToggleSound);
+        soundToggleLabel = soundToggleButton.GetComponentInChildren<Text>();
+        vibrateToggleButton = MakeButton(pausePanel, "VibrateToggleButton",
+            "VIBRATE: ON", 26, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -220f), new Vector2(280f, 64f), ToggleVibrate);
+        vibrateToggleLabel = vibrateToggleButton.GetComponentInChildren<Text>();
+        RefreshToggleLabels();
         pausePanel.SetActive(false);
         if (hud != null) hud.pausePanel = pausePanel;
 
@@ -691,6 +724,41 @@ public class MenuUI : MonoBehaviour
             // menu button toggles via ToggleLanguage, so just hand it over.
             hud.languageButton = langButton;
             hud.RefreshLanguage();
+        }
+    }
+
+    void ToggleSound()
+    {
+        NZoneAudio.SetMuted(!NZoneAudio.IsMuted);
+        RefreshToggleLabels();
+        // Audible confirmation when turning sound back on.
+        if (!NZoneAudio.IsMuted)
+            NZoneAudio.PlayPickup(Camera.main != null
+                ? Camera.main.transform.position : Vector3.zero);
+    }
+
+    void ToggleVibrate()
+    {
+        NZoneHaptics.SetEnabled(!NZoneHaptics.IsEnabled);
+        RefreshToggleLabels();
+        if (NZoneHaptics.IsEnabled) NZoneHaptics.Pickup();
+    }
+
+    void RefreshToggleLabels()
+    {
+        if (soundToggleLabel != null)
+            soundToggleLabel.text = NZoneAudio.IsMuted ? "SOUND: OFF" : "SOUND: ON";
+        if (soundToggleButton != null)
+        {
+            var img = soundToggleButton.GetComponent<Image>();
+            if (img != null) img.color = NZoneAudio.IsMuted ? ButtonDark : ButtonGreen;
+        }
+        if (vibrateToggleLabel != null)
+            vibrateToggleLabel.text = NZoneHaptics.IsEnabled ? "VIBRATE: ON" : "VIBRATE: OFF";
+        if (vibrateToggleButton != null)
+        {
+            var img = vibrateToggleButton.GetComponent<Image>();
+            if (img != null) img.color = NZoneHaptics.IsEnabled ? ButtonGreen : ButtonDark;
         }
     }
 

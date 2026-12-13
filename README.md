@@ -28,7 +28,18 @@ Phnom map. Target: Android APK, landscape, phone-first, up to 250 MB.
   deployable cover wall, minimap, HUD (HP/ammo/alive/kills/zone timer),
   3 difficulties, pause, victory/defeat (`GameManager.cs`)
 - **Bots:** human-like AI, 4 personalities — Rusher, Sniper, Looter,
-  Flanker — loot, flank, retreat when low HP, heal (`BotAI.cs`)
+  Flanker — loot, flank, retreat when low HP, heal (`BotAI.cs`).
+  Secret research tech integrated (Lyly's standing rule: put everything
+  applicable in together, and keep integrating new findings continuously):
+  45 s last-seen bot memory with camping/rush adaptation (sightings only,
+  no wall-hack), AI Director difficulty governor (`AIDirector.cs`),
+  seeded per-match loot tiers/placement, bot spawns, zone centre and
+  airdrop (`SeededVariation.cs`), spatial 3D procedural audio
+  (`NZoneAudio.cs`), Android haptics (`NZoneHaptics.cs`), adaptive
+  render-scale performance governor (`PerformanceGovernor.cs`), and
+  modest aim assist. Items that cannot run on the target phone
+  (ray tracing, live LLM NPCs, WebXR-required, voice/gesture primary
+  input) stay out until hardware allows.
 - **UI language:** English + Khmer, switchable (`Localization.cs`)
 - **Controls:** mobile joystick + fire button + drag-to-aim
   (`MobileControls.cs`); desktop WASD + mouse for testing

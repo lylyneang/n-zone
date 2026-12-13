@@ -1,8 +1,17 @@
 // N Zone — MeshGen.cs
 // Small original procedural meshes (sphere with controlled UVs so a
-// face texture lands on the front, lathe limbs, tapered cylinders,
-// cones, roof prisms, quads). Low-poly, cached and shared — the
-// whole game reuses a handful of meshes. No external models.
+// face texture lands on the front, shaped head, hair cap with a real
+// hairline, lathe limbs with muscle profiles, soft/rounded boxes,
+// torus straps, curved magazine, cones, roof prisms, quads).
+// Low-poly, cached and shared — the whole game reuses a handful of
+// meshes, which keeps the weak target GPU (Vivo Y21) happy.
+// No external models.
+//
+// Winding convention (verified numerically): for the parametric
+// grids below u increases around Y from the back (-Z) through +X to
+// the front (+Z at u=0.5), v increases downward from the top, and
+// triangles (a,c,b)/(b,c,d) face outward. Lathe/Torus profiles run
+// bottom-to-top / around the tube and use (a,b,c)/(b,d,c).
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -20,36 +29,141 @@ public static class MeshGen
         return m;
     }
 
+    static string K(float v) => v.ToString("0.000");
+
     // Sphere, u=0.5 at +Z (front), v=1 at top — face textures are
     // drawn centred, so the face looks along +Z.
     public static Mesh Sphere(float r, int lon = 18, int lat = 12) =>
-        Cached($"sph{r:0.000}_{lon}_{lat}", () =>
-        {
-            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
-            var tris = new List<int>();
-            for (int j = 0; j <= lat; j++)
+        Cached($"sph{K(r)}_{lon}_{lat}", () =>
+            Grid(lon, lat, (u, v) =>
             {
-                float v = j / (float)lat;
                 float phi = v * Mathf.PI;               // 0 top .. PI bottom
-                float y = Mathf.Cos(phi) * r;
+                float th = (u - 0.5f) * Mathf.PI * 2f;  // u=0.5 -> +Z
                 float ring = Mathf.Sin(phi) * r;
-                for (int i = 0; i <= lon; i++)
+                return new Vector3(Mathf.Sin(th) * ring, Mathf.Cos(phi) * r,
+                                   Mathf.Cos(th) * ring);
+            }));
+
+    // Shaped human head, radius r, same UVs as Sphere (face texture
+    // centred at u=0.5, +Z front) but not a perfect ball: flatter
+    // forehead, slight brow shelf, cheekbones, a jaw that tapers to
+    // the chin (jaw 0 = narrow/pointed, 1 = strong/square), a small
+    // chin protrusion and a fuller back of the skull. cheek 0..1
+    // widens the cheekbones. Quantised so the roster shares meshes.
+    public static Mesh Head(float r, float jaw, float cheek) =>
+        Cached($"head{K(r)}_{K(jaw)}_{K(cheek)}", () =>
+            Grid(24, 18, (u, v) =>
+            {
+                float phi = v * Mathf.PI;
+                float th = (u - 0.5f) * Mathf.PI * 2f;
+                float dx = Mathf.Sin(th) * Mathf.Sin(phi);
+                float dy = Mathf.Cos(phi);              // 1 top .. -1 chin
+                float dz = Mathf.Cos(th) * Mathf.Sin(phi);
+                float front = Mathf.Max(0f, dz);
+                float side = Mathf.Abs(dx);
+
+                // Jaw taper below the cheek line, chin stays forward.
+                float xs = 1f, zs = 1f;
+                if (dy < -0.18f)
                 {
-                    float u = i / (float)lon;
-                    float th = (u - 0.5f) * Mathf.PI * 2f; // u=0.5 -> +Z
-                    verts.Add(new Vector3(Mathf.Sin(th) * ring, y, Mathf.Cos(th) * ring));
-                    uvs.Add(new Vector2(u, 1f - v));
+                    float t = Smooth01((-dy - 0.18f) / 0.82f);
+                    xs = Mathf.Lerp(1f, 0.58f + 0.30f * jaw, t);
+                    zs = Mathf.Lerp(1f, 0.80f + 0.10f * jaw, t);
                 }
+                // Cheekbones: widest just below eye level, at the sides.
+                xs *= 1f + (0.02f + 0.05f * cheek) *
+                      Mathf.Exp(-Mathf.Pow((dy + 0.02f) / 0.20f, 2f)) * side;
+                // Forehead flattens, brow shelf pushes out a touch.
+                if (dy > 0.30f) zs -= 0.055f * Smooth01((dy - 0.30f) / 0.7f) * front;
+                zs += 0.028f * Mathf.Exp(-Mathf.Pow((dy - 0.22f) / 0.10f, 2f)) * front;
+                // Eye sockets recess very slightly under the brow.
+                zs -= 0.018f * Mathf.Exp(-Mathf.Pow((dy - 0.06f) / 0.09f, 2f)) * front;
+                // Chin point.
+                zs += 0.10f * Mathf.Exp(-Mathf.Pow((dy + 0.88f) / 0.16f, 2f)) * front;
+                // Fuller occiput at the back, narrower crown front-back.
+                zs += 0.05f * Mathf.Max(0f, -dz) *
+                      Mathf.Exp(-Mathf.Pow((dy - 0.15f) / 0.45f, 2f));
+                // Slightly flattened sides above the ears.
+                xs *= 1f - 0.03f * Smooth01((dy - 0.1f) / 0.9f) * side;
+                return new Vector3(dx * xs * r, dy * r, dz * zs * r);
+            }));
+
+    // Hair cap: a shell over the skull whose lower edge is a real
+    // hairline — high on the forehead (frontPhi, radians from the
+    // crown), lower at the sides, lowest at the nape (backPhi) — so
+    // it never covers the eyes and does not read as a helmet. The
+    // shell bulges a little mid-way for hair volume and tucks in at
+    // the edge. Open underneath; the head fills the gap.
+    public static Mesh HairCap(float r, float frontPhi, float sidePhi, float backPhi) =>
+        Cached($"hair{K(r)}_{K(frontPhi)}_{K(sidePhi)}_{K(backPhi)}", () =>
+            Grid(24, 10, (u, v) =>
+            {
+                float th = (u - 0.5f) * Mathf.PI * 2f;
+                float c = Mathf.Cos(th);                // 1 front, -1 back
+                float phiMax = sidePhi
+                    + (frontPhi - sidePhi) * Mathf.Pow(Mathf.Max(0f, c), 1.4f)
+                    + (backPhi - sidePhi) * Mathf.Pow(Mathf.Max(0f, -c), 1.4f);
+                float phi = v * phiMax;
+                float bulge = 1f + 0.045f * Mathf.Sin(v * Mathf.PI)
+                                   - 0.03f * Smooth01((v - 0.85f) / 0.15f);
+                float ring = Mathf.Sin(phi) * r * bulge;
+                return new Vector3(Mathf.Sin(th) * ring,
+                                   Mathf.Cos(phi) * r * bulge,
+                                   Mathf.Cos(th) * ring);
+            }));
+
+    // Rounded box (superellipsoid): flat-ish faces with soft edges,
+    // for backpacks, vest panels, pouches, boots and gun parts.
+    // round 0 = ellipsoid, ~0.55 = nicely padded box. u wraps the
+    // sides with the front (+Z) centred at u=0.5, v=1 at the top.
+    public static Mesh SoftBox(float w, float h, float d, float round = 0.55f) =>
+        Cached($"sbox{K(w)}_{K(h)}_{K(d)}_{K(round)}", () =>
+            Grid(16, 10, (u, v) =>
+            {
+                float phi = v * Mathf.PI;
+                float th = (u - 0.5f) * Mathf.PI * 2f;
+                float e = 1f - round * 0.55f;           // exponent < 1 = boxier
+                float ring = PowSign(Mathf.Sin(phi), e);
+                return new Vector3(
+                    w * 0.5f * ring * PowSign(Mathf.Sin(th), e),
+                    h * 0.5f * PowSign(Mathf.Cos(phi), e),
+                    d * 0.5f * ring * PowSign(Mathf.Cos(th), e));
+            }));
+
+    // Parametric grid helper: pos(u, v), u 0..1 around, v 0..1 top
+    // to bottom. UV v is flipped so v=1 in the texture is the top.
+    static Mesh Grid(int lon, int lat, System.Func<float, float, Vector3> pos)
+    {
+        var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+        var tris = new List<int>();
+        for (int j = 0; j <= lat; j++)
+        {
+            float v = j / (float)lat;
+            for (int i = 0; i <= lon; i++)
+            {
+                float u = i / (float)lon;
+                verts.Add(pos(u, v));
+                uvs.Add(new Vector2(u, 1f - v));
             }
-            for (int j = 0; j < lat; j++)
-                for (int i = 0; i < lon; i++)
-                {
-                    int a = j * (lon + 1) + i, b = a + 1, c = a + lon + 1, d = c + 1;
-                    tris.Add(a); tris.Add(c); tris.Add(b);
-                    tris.Add(b); tris.Add(c); tris.Add(d);
-                }
-            return Build(verts, uvs, tris);
-        });
+        }
+        for (int j = 0; j < lat; j++)
+            for (int i = 0; i < lon; i++)
+            {
+                int a = j * (lon + 1) + i, b = a + 1, c = a + lon + 1, d = c + 1;
+                tris.Add(a); tris.Add(c); tris.Add(b);
+                tris.Add(b); tris.Add(c); tris.Add(d);
+            }
+        return Build(verts, uvs, tris);
+    }
+
+    static float Smooth01(float t)
+    {
+        t = Mathf.Clamp01(t);
+        return t * t * (3f - 2f * t);
+    }
+
+    static float PowSign(float x, float e) =>
+        Mathf.Sign(x) * Mathf.Pow(Mathf.Abs(x), e);
 
     // Lathe around Y from a (radius, y) profile, bottom to top.
     public static Mesh Lathe(string key, Vector2[] profile, int seg = 14) =>
@@ -79,26 +193,194 @@ public static class MeshGen
 
     // Rounded limb segment along Y, centred, total height h.
     public static Mesh Limb(float r, float h) =>
-        Lathe($"limb{r:0.000}_{h:0.000}", new[]
+        Lathe($"limb{K(r)}_{K(h)}", new[]
         {
             new Vector2(0.001f, -h / 2f), new Vector2(r * 0.75f, -h / 2f + r * 0.5f),
             new Vector2(r, -h / 2f + r), new Vector2(r, h / 2f - r),
             new Vector2(r * 0.75f, h / 2f - r * 0.5f), new Vector2(0.001f, h / 2f),
         }, 12);
 
+    // Muscle-shaped limb along Y, centred, height h. radii are the
+    // cross-section radius at t = 0, .25, .5, .75, 1 (bottom to top),
+    // so a forearm can bulge near the elbow and taper to the wrist,
+    // a thigh can taper to the knee, a calf can bulge high, etc.
+    // Ends round off to near-points hidden inside the next joint.
+    public static Mesh ProfileLimb(float h, float r0, float r1, float r2,
+                                   float r3, float r4, int seg = 12)
+    {
+        string key = $"plimb{K(h)}_{K(r0)}_{K(r1)}_{K(r2)}_{K(r3)}_{K(r4)}_{seg}";
+        float[] r = { r0, r1, r2, r3, r4 };
+        var profile = new List<Vector2> { new Vector2(0.001f, -h / 2f) };
+        for (int i = 0; i < r.Length; i++)
+        {
+            float t = i / (float)(r.Length - 1);
+            // Pull the end rings in a little so joints look rounded.
+            float inset = (i == 0 || i == r.Length - 1) ? r[i] * 0.55f : 0f;
+            float y = -h / 2f + t * h + (i == 0 ? inset : i == r.Length - 1 ? -inset : 0f);
+            profile.Add(new Vector2(r[i], y));
+        }
+        profile.Add(new Vector2(0.001f, h / 2f));
+        return Lathe(key, profile.ToArray(), seg);
+    }
+
+    // Hair strand clump along Y, centred: thick near the top,
+    // tapering to a soft point at the bottom. Flatten in Z and tilt
+    // when placing; layer several for strands instead of a helmet.
+    public static Mesh Clump(float r, float h) =>
+        Lathe($"clump{K(r)}_{K(h)}", new[]
+        {
+            new Vector2(0.001f, -h / 2f),
+            new Vector2(r * 0.38f, -h / 2f + h * 0.16f),
+            new Vector2(r * 0.78f, -h / 2f + h * 0.42f),
+            new Vector2(r, h / 2f - h * 0.22f),
+            new Vector2(r * 0.82f, h / 2f - h * 0.06f),
+            new Vector2(0.001f, h / 2f),
+        }, 10);
+
     public static Mesh TaperedCyl(float rBottom, float rTop, float h, int seg = 14) =>
-        Lathe($"cyl{rBottom:0.00}_{rTop:0.00}_{h:0.00}_{seg}", new[]
+        Lathe($"cyl{K(rBottom)}_{K(rTop)}_{K(h)}_{seg}", new[]
         {
             new Vector2(0.001f, -h / 2f), new Vector2(rBottom, -h / 2f),
             new Vector2(rTop, h / 2f), new Vector2(0.001f, h / 2f),
         }, seg);
 
     public static Mesh Cone(float r, float h, int seg = 14) =>
-        Lathe($"cone{r:0.00}_{h:0.00}_{seg}", new[]
+        Lathe($"cone{K(r)}_{K(h)}_{seg}", new[]
         {
             new Vector2(0.001f, -h / 2f), new Vector2(r, -h / 2f),
             new Vector2(0.001f, h / 2f),
         }, seg);
+
+    // Torus ring in the XZ plane (axis Y): collars, cuffs, wrist
+    // wraps, hair ties, boot tops, trigger guards. arcDeg < 360
+    // makes a partial strap starting at startDeg (0 = +Z front,
+    // increasing toward +X); open ends should hide inside the body.
+    public static Mesh Torus(float ringR, float tubeR,
+                             float arcDeg = 360f, float startDeg = 0f)
+    {
+        return Cached($"torus{K(ringR)}_{K(tubeR)}_{K(arcDeg)}_{K(startDeg)}", () =>
+        {
+            int seg = arcDeg >= 359f ? 20 : Mathf.Max(6, (int)(arcDeg / 18f));
+            int tube = 8;
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int i = 0; i <= seg; i++)
+            {
+                float u = i / (float)seg;
+                float th = (startDeg + u * arcDeg) * Mathf.Deg2Rad;
+                var centre = new Vector3(Mathf.Sin(th) * ringR, 0f,
+                                         Mathf.Cos(th) * ringR);
+                var radial = new Vector3(Mathf.Sin(th), 0f, Mathf.Cos(th));
+                for (int j = 0; j <= tube; j++)
+                {
+                    float v = j / (float)tube;
+                    float ph = v * Mathf.PI * 2f;
+                    verts.Add(centre + radial * (Mathf.Cos(ph) * tubeR)
+                                     + Vector3.up * (Mathf.Sin(ph) * tubeR));
+                    uvs.Add(new Vector2(u * 3f, v));
+                }
+            }
+            for (int i = 0; i < seg; i++)
+                for (int j = 0; j < tube; j++)
+                {
+                    int a = i * (tube + 1) + j, b = a + tube + 1;
+                    int c = a + 1, d = b + 1;
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
+                }
+            return Build(verts, uvs, tris);
+        });
+    }
+
+    // Curved rifle magazine: a rectangular section swept downward
+    // while bending forward (+Z), like a real curved box magazine.
+    // Origin at the top (magazine well), extends to y=-len.
+    public static Mesh CurvedMag(float w, float d, float len, float bend)
+    {
+        return Cached($"mag{K(w)}_{K(d)}_{K(len)}_{K(bend)}", () =>
+        {
+            int steps = 5;
+            var rings = new Vector3[steps + 1][];
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                // Centreline curves forward; tangent tilts with it.
+                float cy = -len * t;
+                float cz = bend * t * t;
+                float tilt = Mathf.Atan2(2f * bend * t, len); // from vertical
+                // Front normal in the YZ plane, perpendicular to tangent.
+                var n = new Vector3(0f, Mathf.Sin(tilt), Mathf.Cos(tilt));
+                var c = new Vector3(0f, cy, cz);
+                float taper = 1f - 0.12f * t;
+                rings[s] = new[]
+                {
+                    c + new Vector3(-w / 2f * taper, 0, 0) + n * (d / 2f * taper),
+                    c + new Vector3( w / 2f * taper, 0, 0) + n * (d / 2f * taper),
+                    c + new Vector3( w / 2f * taper, 0, 0) - n * (d / 2f * taper),
+                    c + new Vector3(-w / 2f * taper, 0, 0) - n * (d / 2f * taper),
+                };
+            }
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            // Quad with duplicated verts (flat shading). Corner order
+            // per ring: 0 front-left, 1 front-right, 2 back-right,
+            // 3 back-left. Orders below face outward (checked by
+            // signed volume / face-normal test).
+            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 e, float v0, float v1)
+            {
+                int s = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(e);
+                uvs.Add(new Vector2(0, v0)); uvs.Add(new Vector2(1, v0));
+                uvs.Add(new Vector2(1, v1)); uvs.Add(new Vector2(0, v1));
+                tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+                tris.Add(s); tris.Add(s + 2); tris.Add(s + 3);
+            }
+            for (int s = 0; s < steps; s++)
+            {
+                float v0 = 1f - s / (float)steps, v1 = 1f - (s + 1) / (float)steps;
+                var r0 = rings[s]; var r1 = rings[s + 1];
+                Quad(r0[0], r1[0], r1[1], r0[1], v0, v1); // front
+                Quad(r0[1], r1[1], r1[2], r0[2], v0, v1); // right
+                Quad(r0[2], r1[2], r1[3], r0[3], v0, v1); // back
+                Quad(r0[3], r1[3], r1[0], r0[0], v0, v1); // left
+            }
+            var top = rings[0]; var bot = rings[steps];
+            Quad(top[3], top[2], top[1], top[0], 0, 1);   // top cap
+            Quad(bot[0], bot[1], bot[2], bot[3], 0, 1);   // bottom cap
+            return Build(verts, uvs, tris);
+        });
+    }
+
+    // Flat-shaded box, centred, UV 0..1 per face. Replaces the Cube
+    // primitive for character parts (no collider class involved, so
+    // nothing for engine stripping to remove on Android).
+    public static Mesh Box(float w, float h, float d) =>
+        Cached($"box{K(w)}_{K(h)}_{K(d)}", () =>
+        {
+            float x = w / 2f, y = h / 2f, z = d / 2f;
+            // Each face: 4 corners counter-clockwise seen from outside.
+            var faces = new[]
+            {
+                new[] { new Vector3(-x,-y, z), new Vector3( x,-y, z), new Vector3( x, y, z), new Vector3(-x, y, z) }, // +Z
+                new[] { new Vector3( x,-y,-z), new Vector3(-x,-y,-z), new Vector3(-x, y,-z), new Vector3( x, y,-z) }, // -Z
+                new[] { new Vector3( x,-y, z), new Vector3( x,-y,-z), new Vector3( x, y,-z), new Vector3( x, y, z) }, // +X
+                new[] { new Vector3(-x,-y,-z), new Vector3(-x,-y, z), new Vector3(-x, y, z), new Vector3(-x, y,-z) }, // -X
+                new[] { new Vector3(-x, y, z), new Vector3( x, y, z), new Vector3( x, y,-z), new Vector3(-x, y,-z) }, // +Y
+                new[] { new Vector3(-x,-y,-z), new Vector3( x,-y,-z), new Vector3( x,-y, z), new Vector3(-x,-y, z) }, // -Y
+            };
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            foreach (var f in faces)
+            {
+                int s = verts.Count;
+                verts.AddRange(f);
+                uvs.Add(new Vector2(0, 0)); uvs.Add(new Vector2(1, 0));
+                uvs.Add(new Vector2(1, 1)); uvs.Add(new Vector2(0, 1));
+                tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+                tris.Add(s); tris.Add(s + 2); tris.Add(s + 3);
+            }
+            return Build(verts, uvs, tris);
+        });
 
     // Triangular prism: ridge along Z, width w (x), height h, depth d.
     public static Mesh Prism(float w, float h, float d) =>

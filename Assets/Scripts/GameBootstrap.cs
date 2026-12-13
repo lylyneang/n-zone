@@ -97,6 +97,18 @@ public class GameBootstrap : MonoBehaviour
         QualitySettings.shadows = ShadowQuality.Disable;
         QualitySettings.shadowDistance = 0f;
         QualitySettings.pixelLightCount = 1;
+        // v1.2.0 photographic tuning inside the Very Low budget:
+        // full-resolution textures, per-texture anisotropic filtering
+        // honoured (NZoneMaterials sets aniso up to 4; Enable, not
+        // ForceEnable, so sky/blob textures can stay at 1), and the
+        // expensive extras explicitly off.
+        QualitySettings.globalTextureMipmapLimit = 0;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+        QualitySettings.antiAliasing = 0;
+        QualitySettings.softParticles = false;
+        QualitySettings.realtimeReflectionProbes = false;
+        QualitySettings.lodBias = 1f;
+        QualitySettings.vSyncCount = 0; // targetFrameRate governs
         // Make sure no shader LOD limit can ever cull the game's
         // LOD-100 shader (QualitySettings.maximumLODLevel is for
         // LODGroups; shader passes use Shader.globalMaximumLOD).
@@ -104,10 +116,14 @@ public class GameBootstrap : MonoBehaviour
         Application.targetFrameRate = 60;
 
         // No fog, no skybox shader dependency, bright flat ambient.
+        // (Fog/ambient for the game itself live inside the NZone
+        // shaders; these settings only keep any fallback-shader
+        // material bright and consistent with the shader sun.)
         RenderSettings.fog = false;
         RenderSettings.skybox = null;
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.6f, 0.62f, 0.65f);
+        // Matches the shaders' hemisphere sky ambient.
+        RenderSettings.ambientLight = new Color(0.40f, 0.50f, 0.64f);
         RenderSettings.ambientIntensity = 1f;
 
         foreach (var light in FindObjectsOfType<Light>())
@@ -117,10 +133,12 @@ public class GameBootstrap : MonoBehaviour
             light.cullingMask = ~0;
             if (light.type == LightType.Directional)
             {
-                light.intensity = 1.2f;
-                light.color = new Color(1f, 0.96f, 0.88f);
+                light.intensity = 1.25f;
+                // Warm sun, aligned with the fixed shader sun
+                // direction (0.458, 0.814, 0.356) toward the sun.
+                light.color = new Color(1f, 0.94f, 0.82f);
                 light.renderMode = LightRenderMode.ForcePixel;
-                light.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
+                light.transform.rotation = Quaternion.Euler(55f, -128f, 0f);
             }
         }
     }
@@ -147,10 +165,18 @@ public class GameBootstrap : MonoBehaviour
         cam.usePhysicalProperties = false;
         cam.ResetProjectionMatrix();
         cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = new Color(0.53f, 0.81f, 0.92f, 1f);
+        // Horizon colour: matches shader fog + sky-dome horizon, so
+        // anything past the dome/map edge blends seamlessly.
+        cam.backgroundColor = new Color(0.74f, 0.85f, 0.92f, 1f);
         cam.nearClipPlane = 0.3f;
-        cam.farClipPlane = 600f;
-        cam.fieldOfView = 60f;
+        // Sky dome radius is 480 m centred on the origin; from the
+        // map edge its far side is ~660 m away, so 600 clipped the
+        // sky when looking across the map. 720 covers it with
+        // negligible depth-precision cost at near=0.3.
+        cam.farClipPlane = 720f;
+        // 63 (was 60): slightly wider, deeper third-person framing;
+        // camera offset/pitch and centre-screen aiming unchanged.
+        cam.fieldOfView = 63f;
         cam.cullingMask = ~0;
         cam.renderingPath = RenderingPath.Forward;
         cam.allowHDR = false;
@@ -193,14 +219,31 @@ public class GameBootstrap : MonoBehaviour
         yield return null;
         yield return null;
 
-        // Map, spread across frames (0.02 -> 0.50).
+        // Seeded variation (secret research tech): pick this match's
+        // seed + plan first, so loot/bots/zone/airdrop all follow it.
+        // A forced test seed (SeededVariation.SetSeedForTest) is
+        // consumed here; otherwise every match rolls a fresh seed.
+        RunSync(() => SeededVariation.BeginMatch(), "seed", errors);
+
+        // Map, spread across frames (0.02 -> 0.48).
         var map = GameObject.Find("Map");
         var builder = map != null ? map.GetComponent<MapBuilder>() : null;
         if (builder != null && !builder.Built)
             yield return RunStep(
-                builder.BuildRoutine(p => Progress(0.02f + p * 0.48f, "map")),
+                builder.BuildRoutine(p => Progress(0.02f + p * 0.46f, "map")),
                 "map", errors);
-        Progress(0.50f, "map");
+        Progress(0.48f, "map");
+
+        // Seeded loot + airdrop on the finished map (0.48 -> 0.52).
+        // SpawnLoot clears any previous seeded objects first, so a
+        // retry after a loading error never duplicates loot.
+        RunSync(() =>
+        {
+            SeededVariation.SpawnLoot(SeededVariation.CurrentPlan);
+            SeededVariation.SpawnAirdrop(SeededVariation.CurrentPlan);
+        }, "loot", errors);
+        Progress(0.52f, "loot");
+        yield return null;
 
         // Player character (0.50 -> 0.55).
         charactersBuilt = true;
@@ -328,11 +371,20 @@ public class GameBootstrap : MonoBehaviour
             var health = player.GetComponent<Health>();
             if (health != null) health.ProtectFor(8f);
         }
+        // Seeded zone centre for this match (full radius/timer reset).
+        var plan = SeededVariation.CurrentPlan;
+        var zone = FindObjectOfType<ZoneManager>();
+        if (zone != null)
+            zone.ResetForMatch(plan != null ? plan.ZoneCentre : Vector3.zero);
         BotPersonality[] cycle = { BotPersonality.Rusher, BotPersonality.Sniper, BotPersonality.Looter, BotPersonality.Flanker };
         WeaponType[] weapons = { WeaponType.SMG, WeaponType.Sniper, WeaponType.AR, WeaponType.Shotgun };
         for (int i = 0; i < bots.Count; i++)
         {
-            var pos = bots[i].transform.position;
+            // Seeded spawn point when a plan exists; the >=65 m push
+            // below still guards fairness whatever the plan says.
+            var pos = plan != null && i < plan.BotSpawns.Count
+                ? plan.BotSpawns[i]
+                : bots[i].transform.position;
             pos.y = 0f;
             if (player != null)
             {

@@ -12,7 +12,15 @@ used, and no other game's assets were copied or traced.
 Textures covered: grass, dirt, sand, rice, water, wood, woodDark, thatch,
 roofTile, wallPlaster, stone, rock, leaf, fabric, denim, skin, hair, stripes,
 crate, metal, glass, frond, grassTuft, bush, blobShadow, sunGlow, sky,
-face_f1–face_f3, face_m1–face_m3 (all `.png`).
+face_f1–face_f3, face_m1–face_m3, cloud, cloudShadow, foliageCard, palmBark,
+groundPatch, pathEdge, distantHill, shirtDetail, pantsDetail, vest, boot,
+gunMetal, gunPolymer (all `.png`).
+
+All in-game sounds are likewise **original procedural synthesis**: 16 clips
+(gunshots, footsteps, pickup, hit/kill, hurt, zone warning, heartbeat,
+win/lose stingers, reload, cover wall) generated at runtime in
+`Assets/Scripts/NZoneAudio.cs` with `AudioClip.Create` and computed samples.
+No audio samples, recordings, or third-party sound files are used.
 
 These original assets belong to the N Zone project owner and may be used,
 modified, and shipped commercially (including Google Play / App Store) without

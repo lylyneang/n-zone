@@ -51,11 +51,73 @@ public static class NZoneMaterials
         if (tex != null)
         {
             tex.wrapMode = TextureWrapMode.Repeat;
-            tex.filterMode = FilterMode.Bilinear;
-            tex.anisoLevel = 2;
+            ConfigureTexture(name, tex);
         }
         texCache[name] = tex;
         return tex;
+    }
+
+    // Per-texture sampling (v1.2.0): ground/scenery seen at grazing
+    // angles gets aniso 4 + trilinear (kills mip banding shimmer on
+    // the grass/dirt the player stares across; textures are small
+    // 256-512 and cache-friendly, and GameBootstrap enables
+    // anisotropic filtering so these levels are honoured). Faces,
+    // skin and hair are trilinear so close-ups stay smooth.
+    // Alpha-cutout foliage stays bilinear (trilinear blends alpha
+    // across mips and thins leaves) with a small negative mip bias
+    // so leaf coverage survives minification. Sky/blob/glow are
+    // screen-space-ish: bilinear, aniso 1.
+    static void ConfigureTexture(string name, Texture2D tex)
+    {
+        string n = name.ToLowerInvariant();
+        if (n == "sky" || n == "blobshadow" || n == "sunglow")
+        {
+            tex.filterMode = FilterMode.Bilinear;
+            tex.anisoLevel = 1;
+        }
+        else if (n == "frond" || n == "leaf" || n == "bush" || n == "grasstuft")
+        {
+            tex.filterMode = FilterMode.Bilinear;
+            tex.anisoLevel = 4;
+            tex.mipMapBias = -0.4f;
+        }
+        else if (n.StartsWith("face") || n == "skin" || n == "hair")
+        {
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 4;
+        }
+        else
+        {
+            // Ground, paths, buildings, water, clothes, props.
+            tex.filterMode = FilterMode.Trilinear;
+            tex.anisoLevel = 4;
+        }
+    }
+
+    // Sun-glint strength/sharpness per texture (v1.2.0 shader
+    // _Specular/_Gloss). Water/glass/metal glint hard, hair and
+    // waxy leaves sheen softly, skin barely, matte cloth/ground
+    // almost not at all. Deterministic from (texName, kind), and
+    // also folded into the material cache key below.
+    static void SurfaceFor(string texName, NZMatKind kind,
+                           out float specular, out float gloss)
+    {
+        string n = (texName ?? "").ToLowerInvariant();
+        if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
+        { specular = 0f; gloss = 8f; }
+        else if (n == "water") { specular = 0.90f; gloss = 64f; }
+        else if (n == "glass") { specular = 0.85f; gloss = 48f; }
+        else if (n == "metal") { specular = 0.75f; gloss = 40f; }
+        else if (n == "hair") { specular = 0.35f; gloss = 28f; }
+        else if (n == "leaf" || n == "frond" || n == "bush" || n == "grasstuft")
+        { specular = 0.28f; gloss = 24f; }
+        else if (n == "rooftile") { specular = 0.30f; gloss = 30f; }
+        else if (n.StartsWith("face") || n == "skin")
+        { specular = 0.18f; gloss = 20f; }
+        else if (n == "wood" || n == "wooddark") { specular = 0.15f; gloss = 18f; }
+        else if (n == "stone" || n == "rock") { specular = 0.12f; gloss = 16f; }
+        else if (kind == NZMatKind.Cutout) { specular = 0.22f; gloss = 22f; }
+        else { specular = 0.10f; gloss = 18f; }
     }
 
     // One shared material per (kind, texture, colour, tiling) — the
@@ -74,10 +136,12 @@ public static class NZoneMaterials
                       Mathf.Round(c.b * 20f) / 20f, Mathf.Round(c.a * 20f) / 20f);
         tiling = new Vector2(Mathf.Max(0.5f, Mathf.Round(tiling.x * 2f) / 2f),
                              Mathf.Max(0.5f, Mathf.Round(tiling.y * 2f) / 2f));
+        SurfaceFor(texName, kind, out float specular, out float gloss);
         string key = kind + "|" + texName + "|" + c.r.ToString("0.00") + "," +
                      c.g.ToString("0.00") + "," + c.b.ToString("0.00") + "," +
                      c.a.ToString("0.00") + "|" + tiling.x.ToString("0.0") + "x" +
-                     tiling.y.ToString("0.0");
+                     tiling.y.ToString("0.0") + "|s" + specular.ToString("0.00") +
+                     "g" + gloss.ToString("0");
         if (cache.TryGetValue(key, out var cached)) return cached;
         var t = Template(kind);
         if (t == null) return null;
@@ -88,6 +152,12 @@ public static class NZoneMaterials
             mat.mainTexture = tex;
             mat.mainTextureScale = tiling;
         }
+        // Guarded: transparent/sky shaders (and any fallback shader)
+        // have no _Specular/_Gloss; template materials in Resources
+        // predate the properties and simply take the shader defaults
+        // until this sets them per texture.
+        if (mat.HasProperty("_Specular")) mat.SetFloat("_Specular", specular);
+        if (mat.HasProperty("_Gloss")) mat.SetFloat("_Gloss", gloss);
         cache[key] = mat;
         return mat;
     }

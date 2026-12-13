@@ -3,16 +3,41 @@
 // plus an AI Director feel — loot, flank, retreat when low HP, heal,
 // and remember the player's last seen position. 11 bots per match.
 //
+// Memory + pattern adaptation (v1.2.0, secret research team tech):
+//   * A bot remembers the player's last SEEN position for 45 s,
+//     investigates it after losing sight, and searches around it.
+//   * Repeated camping (seen again in the same ~6 m area after a
+//     loss of sight) -> the bot flanks the spot, keeps its preferred
+//     distance, and pre-aims at the last seen point while searching.
+//   * Repeated rushing (player closing fast toward the bot on two
+//     separate approaches) -> the bot backpedals/strafes while
+//     fighting and reacts a little faster (never below the floor).
+//   * FAIRNESS / NO WALL-HACK: memory and adaptation come ONLY from
+//     actual sightings (range + line of sight). When the player is
+//     not visible, every decision uses the last seen position —
+//     never the player's current position. The only uses of the
+//     live player position are the perception check itself (range +
+//     LOS raycast) and aiming/facing while the player IS visible.
+//   * AIDirector multipliers nudge accuracy/reaction/aggression;
+//     reaction time has a 0.45 s floor and miss chance a 0.05 floor,
+//     so bots always remain beatable.
+//
 // Movement is simple steering, NOT NavMesh: the map is built
 // procedurally at runtime, and baking a NavMesh at startup blocked the
 // main thread for a very long time on weak phones (Vivo Y21 / Helio
 // P35) — the game sat on a black screen before the menu ever appeared.
 // Steering needs no bake: walk toward a target point, raycast ahead
 // and steer around obstacles, stay inside the map bounds.
+//
+// MULTIPLAYER NOTE (design only): perception/memory/adaptation are
+// per-bot local state and would run on the server (or host) with
+// the bots; the AIDirector multipliers would be server-authoritative
+// (see AIDirector.cs). Never trust a client's reported HP/kills.
 using UnityEngine;
 
 public enum BotPersonality { Rusher, Sniper, Looter, Flanker }
 public enum BotState { Looting, Hunting, Fighting, Retreating, Healing }
+public enum PatternAdaptation { None, Camper, Rusher, CamperAndRusher }
 
 [RequireComponent(typeof(Health))]
 public class BotAI : MonoBehaviour
@@ -22,11 +47,22 @@ public class BotAI : MonoBehaviour
     public float sightRange = 40f;
     public float attackRange = 25f;
 
+    // ---------- memory / adaptation tuning ----------
+    public const float MemoryDuration = 45f;   // remember last seen pos
+    const float PatternMemory = 60f;           // forget pattern after this
+    const float CampAreaRadius = 6f;           // "same area" for camping
+    const float EpisodeGap = 0.5f;             // sight loss that ends an episode
+    const float CampContinuousTime = 6f;       // seen camping this long counts too
+    const float RushCloseDistance = 7f;        // metres closed toward bot...
+    const float RushWindow = 1.6f;             // ...within this many seconds
+    const float ReactionFloor = 0.45f;         // never react faster than this
+    const float MissFloor = 0.05f;             // bots always miss sometimes
+
     Health health;
     WeaponSystem weapon;
     BotState state = BotState.Looting;
     Transform player;
-    Vector3 lastSeenPlayerPos;
+    AIDirector director;
     float stateTimer;
     float healTimer;
     float seenTimer; // how long the player has been continuously visible
@@ -41,14 +77,232 @@ public class BotAI : MonoBehaviour
     float stuckTimer;
     float sidestepTimer;
     Vector3 sidestepDir;
+    float footstepTimer;
     const float MapBound = 185f; // map is 400x400, keep bots inside
+
+    // Memory state (sightings only — see fairness note above).
+    Vector3 lastSeenPlayerPos;
+    float lastSeenTime = -1000f;
+    bool hasMemory;
+    bool searching;
+    float searchTimer;
+
+    // Pattern adaptation state.
+    int campCount;
+    Vector3 campAnchor;
+    float lastCampTime = -1000f;
+    int rushCount;
+    float lastRushTime = -1000f;
+    bool episodeActive;
+    Vector3 episodeAnchor;
+    float sameAreaSince;
+    bool countedContinuousCamp;
+    bool simulatedLoss;          // ClearMemory() between sightings
+    float lastNoteTime = -1000f;
+    Vector3 rushWindowStartPos;
+    float rushWindowStartTime = -1000f;
+    bool rushArmed = true;
+    float rushEndDist;
+
+    // ---------- public test / integration API ----------
+
+    public BotState CurrentState => state;
+    public bool IsSearching => searching;
+
+    public bool HasMemory =>
+        hasMemory && Time.time - lastSeenTime <= MemoryDuration;
+
+    public Vector3 LastSeenPosition => lastSeenPlayerPos;
+
+    // Seconds since the last sighting, or -1 when there is no memory.
+    public float MemoryAgeSeconds =>
+        HasMemory ? Time.time - lastSeenTime : -1f;
+
+    public bool AdaptedToCamper =>
+        campCount >= 2 && Time.time - lastCampTime <= PatternMemory;
+
+    public bool AdaptedToRusher =>
+        rushCount >= 2 && Time.time - lastRushTime <= PatternMemory;
+
+    public int CampSightingCount => campCount;
+    public int RushSightingCount => rushCount;
+
+    public PatternAdaptation Adaptation =>
+        AdaptedToCamper && AdaptedToRusher ? PatternAdaptation.CamperAndRusher
+        : AdaptedToCamper ? PatternAdaptation.Camper
+        : AdaptedToRusher ? PatternAdaptation.Rusher
+        : PatternAdaptation.None;
+
+    // Record an actual sighting. Gameplay calls this ONLY when the
+    // player is inside sight range with line of sight; tests may
+    // call it directly to simulate sightings.
+    public void NoteSighting(Vector3 pos)
+    {
+        float now = Time.time;
+        // A new sighting episode starts after a real loss of sight
+        // (>= EpisodeGap), after ClearMemory() (simulated loss), or
+        // on a repeated call at the identical timestamp — gameplay
+        // notes at most one sighting per frame, so that can only be
+        // an external re-sighting. This makes camping testable
+        // without waiting out the 45 s memory.
+        bool lossEpisode = !episodeActive
+            || now - lastSeenTime >= EpisodeGap
+            || simulatedLoss;
+        // Camping treats a same-frame re-note as a fresh sighting of
+        // the area; rushing must instead see it as closing movement
+        // within the current approach, so it only resets on a loss.
+        DetectCamping(pos, now, lossEpisode || now == lastNoteTime);
+        DetectRushing(pos, now, lossEpisode);
+
+        lastSeenPlayerPos = pos;
+        lastSeenTime = now;
+        lastNoteTime = now;
+        hasMemory = true;
+        episodeActive = true;
+        simulatedLoss = false;
+    }
+
+    // Forget the last seen position (HasMemory becomes false).
+    // Pattern learning is longer-term and is kept: a camper/rusher
+    // read survives one lost trail, expiring after PatternMemory.
+    // Init and death clear everything (ClearMemoryAndPattern).
+    public void ClearMemory()
+    {
+        hasMemory = false;
+        searching = false;
+        episodeActive = false;
+        simulatedLoss = true;
+        seenTimer = 0f;
+    }
+
+    void ClearMemoryAndPattern()
+    {
+        hasMemory = false;
+        searching = false;
+        episodeActive = false;
+        simulatedLoss = false;
+        seenTimer = 0f;
+        campCount = 0;
+        rushCount = 0;
+        lastCampTime = -1000f;
+        lastRushTime = -1000f;
+        rushArmed = true;
+        rushWindowStartTime = -1000f;
+        lastSeenTime = -1000f;
+        lastNoteTime = -1000f;
+    }
+
+    // ---------- pattern detection (sightings only) ----------
+
+    void DetectCamping(Vector3 pos, float now, bool newEpisode)
+    {
+        if (campCount > 0 && now - lastCampTime > PatternMemory) campCount = 0;
+
+        if (newEpisode)
+        {
+            episodeAnchor = pos;
+            sameAreaSince = now;
+            countedContinuousCamp = false;
+            CountCampSighting(pos, now);
+        }
+        else if (HorizontalDistance(pos, episodeAnchor) > CampAreaRadius)
+        {
+            // Player moved to a new area while watched: restart the
+            // same-area clock (not a camp sighting by itself).
+            episodeAnchor = pos;
+            sameAreaSince = now;
+            countedContinuousCamp = false;
+        }
+        else if (!countedContinuousCamp && now - sameAreaSince >= CampContinuousTime)
+        {
+            // Watched sitting in one area for a long stretch.
+            countedContinuousCamp = true;
+            CountCampSighting(pos, now);
+        }
+    }
+
+    void CountCampSighting(Vector3 pos, float now)
+    {
+        if (campCount == 0 || HorizontalDistance(pos, campAnchor) > CampAreaRadius)
+        {
+            campAnchor = pos;
+            campCount = 1;
+        }
+        else
+        {
+            campCount++;
+            campAnchor = (campAnchor + pos) * 0.5f;
+        }
+        lastCampTime = now;
+    }
+
+    void DetectRushing(Vector3 pos, float now, bool newEpisode)
+    {
+        if (rushCount > 0 && now - lastRushTime > PatternMemory) rushCount = 0;
+
+        float dist = HorizontalDistance(transform.position, pos);
+        if (newEpisode)
+        {
+            // A fresh approach after losing sight is a separate rush.
+            rushArmed = true;
+            rushWindowStartPos = pos;
+            rushWindowStartTime = now;
+            return;
+        }
+        // Re-arm once the player has backed off well past where the
+        // last rush ended, so one long charge counts only once.
+        if (!rushArmed && dist > rushEndDist + 10f)
+        {
+            rushArmed = true;
+            rushWindowStartPos = pos;
+            rushWindowStartTime = now;
+            return;
+        }
+        if (!rushArmed) return;
+
+        // Displacement of the PLAYER toward the bot since the window
+        // opened. Using player displacement (not shrinking distance)
+        // means the bot's own approach never counts as a rush.
+        Vector3 toBot = transform.position - rushWindowStartPos;
+        toBot.y = 0f;
+        float toward = toBot.sqrMagnitude > 0.01f
+            ? Vector3.Dot(pos - rushWindowStartPos, toBot.normalized)
+            : 0f;
+
+        if (now - rushWindowStartTime > RushWindow || toward < -2f)
+        {
+            rushWindowStartPos = pos;      // window expired / retreating
+            rushWindowStartTime = now;
+        }
+        else if (toward >= RushCloseDistance)
+        {
+            rushCount++;
+            lastRushTime = now;
+            rushArmed = false;
+            rushEndDist = dist;
+            rushWindowStartPos = pos;
+            rushWindowStartTime = now;
+        }
+    }
+
+    static float HorizontalDistance(Vector3 a, Vector3 b)
+    {
+        float dx = a.x - b.x, dz = a.z - b.z;
+        return Mathf.Sqrt(dx * dx + dz * dz);
+    }
+
+    // ---------- lifecycle ----------
 
     void Awake()
     {
         health = GetComponent<Health>();
         weapon = gameObject.AddComponent<WeaponSystem>();
         weapon.Equip(weaponType);
-        health.onDeath += _ => GameManager.Instance?.RegisterDeath(false);
+        health.onDeath += _ =>
+        {
+            ClearMemoryAndPattern();
+            GameManager.Instance?.RegisterDeath(false);
+        };
         lastPos = transform.position;
     }
 
@@ -63,17 +317,57 @@ public class BotAI : MonoBehaviour
         hasTarget = false;
         state = BotState.Looting;
         stateTimer = 0f;
+        healTimer = 0f;
+        footstepTimer = 0f;
+        ClearMemoryAndPattern();
+        // Director self-creates here if scene-load creation was
+        // missed; registering the player gives it the Health to poll.
+        director = AIDirector.EnsureExists(playerTransform);
     }
+
+    // Director multipliers, neutral if the director is unavailable.
+    float AccuracyMult => director != null ? director.AccuracyMultiplier : 1f;
+    float ReactionMult => director != null ? director.ReactionMultiplier : 1f;
+    float AggressionMult => director != null ? director.AggressionMultiplier : 1f;
+
+    // Aggression nudges are modest: speed within ±15%, attack range
+    // within about ±7%, so EaseOff/PushHard never feel like a
+    // different game and spawn safety distances are untouched.
+    float EffectiveSpeed => speed * Mathf.Clamp(AggressionMult, 0.85f, 1.15f);
+    float EffectiveAttackRange =>
+        attackRange * (1f + (Mathf.Clamp(AggressionMult, 0.85f, 1.15f) - 1f) * 0.5f);
 
     void Update()
     {
         if (GameManager.Instance != null && GameManager.Instance.State != MatchState.Playing) return;
         if (health.IsDead || player == null) return;
+        if (director == null) director = AIDirector.Instance;
 
+        // Perception: the ONLY place the live player position is
+        // read for decisions, and only to test range + line of sight.
         float distToPlayer = Vector3.Distance(transform.position, player.position);
         bool canSee = distToPlayer < sightRange && HasLineOfSight();
-        if (canSee) { lastSeenPlayerPos = player.position; seenTimer += Time.deltaTime; }
-        else seenTimer = 0f;
+        if (canSee)
+        {
+            NoteSighting(player.position);
+            seenTimer += Time.deltaTime;
+        }
+        else
+        {
+            seenTimer = 0f;
+            if (Time.time - lastSeenTime >= EpisodeGap) episodeActive = false;
+        }
+
+        // Memory expiry: forget the trail after MemoryDuration.
+        if (hasMemory && !HasMemory)
+        {
+            hasMemory = false;
+            searching = false;
+            if (state == BotState.Hunting) { state = BotState.Looting; hasTarget = false; }
+        }
+        // Pattern expiry.
+        if (campCount > 0 && Time.time - lastCampTime > PatternMemory) campCount = 0;
+        if (rushCount > 0 && Time.time - lastRushTime > PatternMemory) rushCount = 0;
 
         // Low HP: retreat and heal, like a real player would.
         if (health.CurrentHealth < 30 && state != BotState.Retreating && state != BotState.Healing)
@@ -81,31 +375,47 @@ public class BotAI : MonoBehaviour
             state = BotState.Retreating;
             stateTimer = 0f;
             hasTarget = false;
+            searching = false;
         }
 
         stateTimer += Time.deltaTime;
         switch (state)
         {
             case BotState.Looting:
-                WanderToLoot();
-                if (canSee) { state = BotState.Hunting; stateTimer = 0f; }
+                if (canSee || HasMemory) { state = BotState.Hunting; stateTimer = 0f; }
+                else WanderToLoot();
                 break;
             case BotState.Hunting:
-                SetTarget(lastSeenPlayerPos);
-                MoveTowardTarget(2f);
-                if (distToPlayer < attackRange && canSee) { state = BotState.Fighting; stateTimer = 0f; }
-                else if (!canSee && stateTimer > 8f) { state = BotState.Looting; stateTimer = 0f; hasTarget = false; }
+                if (canSee && distToPlayer < EffectiveAttackRange)
+                {
+                    state = BotState.Fighting; stateTimer = 0f; searching = false;
+                }
+                else if (HasMemory) InvestigateLastSeen(canSee);
+                else { state = BotState.Looting; stateTimer = 0f; hasTarget = false; }
                 break;
             case BotState.Fighting:
-                FacePlayer();
-                if (distToPlayer > attackRange * 1.5f) { state = BotState.Hunting; stateTimer = 0f; }
-                else if (!canSee) { state = BotState.Hunting; stateTimer = 0f; }
-                else if (personality == BotPersonality.Flanker && stateTimer > 4f) Flank();
-                else FireAtPlayer(distToPlayer);
+                if (!canSee)
+                {
+                    // Lost sight: hunt the memory, never the live pos.
+                    state = HasMemory ? BotState.Hunting : BotState.Looting;
+                    stateTimer = 0f;
+                }
+                else if (distToPlayer > EffectiveAttackRange * 1.5f)
+                {
+                    state = BotState.Hunting; stateTimer = 0f;
+                }
+                else FightVisiblePlayer(distToPlayer);
                 break;
             case BotState.Retreating:
-                Vector3 away = transform.position + (transform.position - player.position).normalized * 20f;
-                SetTarget(away);
+                // Flee from the last SEEN threat position; with no
+                // memory, flee opposite the way we are facing.
+                Vector3 threat = HasMemory
+                    ? lastSeenPlayerPos
+                    : transform.position - transform.forward * 10f;
+                Vector3 awayDir = transform.position - threat;
+                awayDir.y = 0f;
+                if (awayDir.sqrMagnitude < 0.01f) awayDir = -transform.forward;
+                SetTarget(transform.position + awayDir.normalized * 20f);
                 MoveTowardTarget(1f);
                 if (stateTimer > 3f) { state = BotState.Healing; stateTimer = 0f; hasTarget = false; }
                 break;
@@ -115,6 +425,99 @@ public class BotAI : MonoBehaviour
                 if (health.CurrentHealth >= 70 || stateTimer > 6f) { state = BotState.Looting; stateTimer = 0f; hasTarget = false; }
                 break;
         }
+    }
+
+    // Move to the last seen position (from a flank offset against a
+    // known camper), then search around it until memory expires.
+    void InvestigateLastSeen(bool canSee)
+    {
+        Vector3 investigate = lastSeenPlayerPos;
+        if (AdaptedToCamper && !canSee
+            && HorizontalDistance(transform.position, lastSeenPlayerPos) > 14f)
+        {
+            // Approach the camp spot from the side, not head-on into
+            // the camper's pre-aimed angle.
+            Vector3 toSpot = lastSeenPlayerPos - transform.position;
+            toSpot.y = 0f;
+            Vector3 side = Vector3.Cross(Vector3.up, toSpot.normalized);
+            if ((GetInstanceID() & 1) == 0) side = -side;
+            investigate = lastSeenPlayerPos + side * 9f;
+        }
+
+        float distToSpot = HorizontalDistance(transform.position, investigate);
+        float distToLastSeen = HorizontalDistance(transform.position, lastSeenPlayerPos);
+        if (!canSee && distToSpot < 2.5f && distToLastSeen < 10f)
+        {
+            SearchAroundLastSeen();
+            return;
+        }
+
+        searching = false;
+        SetTarget(investigate);
+        MoveTowardTarget(1.5f);
+    }
+
+    void SearchAroundLastSeen()
+    {
+        searching = true;
+        searchTimer -= Time.deltaTime;
+        // Search radius grows slightly when the director pushes.
+        float radius = 7f * Mathf.Clamp(AggressionMult, 0.85f, 1.15f);
+        if (!hasTarget || searchTimer <= 0f)
+        {
+            float angle = Random.Range(0f, Mathf.PI * 2f);
+            float r = Random.Range(3f, radius);
+            SetTarget(lastSeenPlayerPos + new Vector3(
+                Mathf.Cos(angle) * r, 0f, Mathf.Sin(angle) * r));
+            searchTimer = 2.2f;
+        }
+        // Between search points, pre-aim at the last seen spot —
+        // exactly where a camper would reappear.
+        if (MoveTowardTarget(1.2f)) FacePoint(lastSeenPlayerPos);
+    }
+
+    // Player is visible: face, keep adapted spacing, and fire.
+    void FightVisiblePlayer(float distToPlayer)
+    {
+        FacePlayer();
+        bool repositioned = false;
+
+        if (AdaptedToRusher && distToPlayer < 15f)
+        {
+            // Give ground and strafe so the rusher cannot simply
+            // run the bot down; keep facing (and firing) throughout.
+            Vector3 back = transform.position - lastSeenPlayerPos;
+            back.y = 0f;
+            Vector3 strafe = Vector3.Cross(Vector3.up, back.normalized)
+                * Mathf.Sin(Time.time * 1.7f + GetInstanceID());
+            Step((back.normalized + strafe * 0.8f).normalized, faceMovement: false);
+            repositioned = true;
+        }
+        else if (AdaptedToCamper)
+        {
+            // Hold the range this personality fights best at instead
+            // of walking into the camper's angle.
+            float preferred = personality == BotPersonality.Sniper ? 30f : 16f;
+            if (distToPlayer < preferred - 3f)
+            {
+                Vector3 back = transform.position - lastSeenPlayerPos;
+                back.y = 0f;
+                Step(back.normalized, faceMovement: false);
+                repositioned = true;
+            }
+            else if (distToPlayer > preferred + 6f
+                     && distToPlayer > EffectiveAttackRange)
+            {
+                SetTarget(lastSeenPlayerPos);
+                MoveTowardTarget(preferred);
+                repositioned = true;
+            }
+        }
+
+        if (personality == BotPersonality.Flanker && stateTimer > 4f && !repositioned)
+            Flank();
+        else
+            FireAtPlayer(distToPlayer);
     }
 
     // ---------- steering ----------
@@ -133,13 +536,20 @@ public class BotAI : MonoBehaviour
     bool MoveTowardTarget(float stopDistance)
     {
         if (!hasTarget) return true;
-        Vector3 pos = transform.position;
-        Vector3 to = moveTarget - pos;
+        Vector3 to = moveTarget - transform.position;
         to.y = 0f;
         float dist = to.magnitude;
         if (dist < stopDistance) { hasTarget = false; return true; }
+        Step(to / dist, faceMovement: true);
+        return false;
+    }
 
-        Vector3 dir = to / dist;
+    // One frame of steering movement in a desired direction.
+    void Step(Vector3 dir, bool faceMovement)
+    {
+        if (dir.sqrMagnitude < 0.001f) return;
+        dir.y = 0f;
+        dir.Normalize();
 
         // Sidestepping out of a stuck spot takes priority briefly.
         if (sidestepTimer > 0f)
@@ -152,15 +562,26 @@ public class BotAI : MonoBehaviour
             dir = AvoidObstacles(dir);
         }
 
-        pos += dir * speed * Time.deltaTime;
+        Vector3 pos = transform.position;
+        pos += dir * EffectiveSpeed * Time.deltaTime;
         pos.y = 0f; // flat ground everywhere on the Phnom map
         pos.x = Mathf.Clamp(pos.x, -MapBound, MapBound);
         pos.z = Mathf.Clamp(pos.z, -MapBound, MapBound);
         transform.position = pos;
 
-        if (dir != Vector3.zero)
+        if (faceMovement && dir != Vector3.zero)
             transform.rotation = Quaternion.Slerp(transform.rotation,
                 Quaternion.LookRotation(dir), Time.deltaTime * 6f);
+
+        // Footsteps at stride intervals (~0.38 s at base run speed,
+        // faster stride when moving faster). Audio throttles and
+        // spatialises internally.
+        footstepTimer -= Time.deltaTime;
+        if (footstepTimer <= 0f)
+        {
+            NZoneAudio.PlayFootstep(transform.position, false);
+            footstepTimer = Mathf.Clamp(0.38f * 5f / EffectiveSpeed, 0.28f, 0.5f);
+        }
 
         // Stuck detection: trying to move but barely progressing means
         // we are grinding on a wall — sidestep for a moment.
@@ -177,7 +598,6 @@ public class BotAI : MonoBehaviour
             lastPos = pos;
             stuckTimer = 0f;
         }
-        return false;
     }
 
     // If something solid is right ahead, bend the direction around it.
@@ -225,18 +645,28 @@ public class BotAI : MonoBehaviour
         return hit.collider.transform.root == player;
     }
 
+    // Only called while the player is visible.
     void FacePlayer()
     {
-        Vector3 dir = (player.position - transform.position).normalized;
+        FacePoint(player.position);
+    }
+
+    void FacePoint(Vector3 point)
+    {
+        Vector3 dir = point - transform.position;
         dir.y = 0f;
-        if (dir != Vector3.zero) transform.rotation = Quaternion.Slerp(
-            transform.rotation, Quaternion.LookRotation(dir), Time.deltaTime * 5f);
+        if (dir.sqrMagnitude > 0.001f) transform.rotation = Quaternion.Slerp(
+            transform.rotation, Quaternion.LookRotation(dir.normalized),
+            Time.deltaTime * 5f);
     }
 
     void Flank()
     {
-        Vector3 side = Vector3.Cross(Vector3.up, (player.position - transform.position).normalized);
-        SetTarget(player.position + side * 15f);
+        // Flank the last seen position (== current position while
+        // visible, since sightings update it every frame).
+        Vector3 side = Vector3.Cross(Vector3.up,
+            (lastSeenPlayerPos - transform.position).normalized);
+        SetTarget(lastSeenPlayerPos + side * 15f);
         MoveTowardTarget(2f);
         stateTimer = 0f;
     }
@@ -245,11 +675,20 @@ public class BotAI : MonoBehaviour
     {
         // Reaction delay: a bot that just spotted the player does not
         // fire instantly (v1.0.3: snipers killed the player at 0:02).
-        // Harder difficulty reacts faster, never instantly.
+        // Harder difficulty reacts faster, the director nudges it,
+        // and a known rusher is anticipated slightly — but never
+        // below the reaction floor.
         float reaction = skillLevel == 1 ? 1.6f : skillLevel == 2 ? 1.1f : 0.7f;
+        reaction *= ReactionMult;
+        if (AdaptedToRusher) reaction *= 0.85f;
+        reaction = Mathf.Max(ReactionFloor, reaction);
         if (seenTimer < reaction) return;
-        // Accuracy scales with difficulty: bots miss more on Easy.
+        // Accuracy scales with difficulty and the director: bots miss
+        // more on Easy / EaseOff, less on Hard / PushHard — but the
+        // miss floor means they always miss sometimes.
         float missChance = skillLevel == 1 ? 0.55f : skillLevel == 2 ? 0.35f : 0.15f;
+        missChance = Mathf.Clamp(missChance / Mathf.Max(0.1f, AccuracyMult),
+            MissFloor, 0.90f);
         if (Random.value > missChance)
         {
             Vector3 origin = transform.position + Vector3.up * 1.5f;

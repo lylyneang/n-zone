@@ -29,6 +29,10 @@ public class HUD : MonoBehaviour
     public Image wallLabel;
     public GameObject pausePanel;
     public GameObject endPanel;
+    // Full-screen red hurt vignette (built by MenuUI as the HUD
+    // canvas's first child, raycastTarget off so it never blocks
+    // joystick/buttons). Alpha 0 when idle.
+    public Image hurtVignette;
     public Text endTitleText;
     public Image endTitleImage;
     public Text endStatsText;
@@ -43,6 +47,9 @@ public class HUD : MonoBehaviour
     int lastWalls = 2;
     float endTime;
     string endTitleKey; // "victory" / "defeat" once the match ends
+    float hurtAlpha;    // decaying flash from FlashHurt()
+    float shownVignetteAlpha = -1f;
+    public float HurtVignetteAlpha => shownVignetteAlpha < 0f ? 0f : shownVignetteAlpha;
 
     static bool Khmer => Localization.Current == Language.Khmer;
 
@@ -144,6 +151,24 @@ public class HUD : MonoBehaviour
     }
 
     public void ShowPause(bool show) { if (pausePanel != null) pausePanel.SetActive(show); }
+
+    // Red flash when the player takes damage (visual pair for the
+    // hurt sound/buzz). Decays in Update; under 30 HP a gentle
+    // pulse stays on as a low-HP warning.
+    public void FlashHurt() { hurtAlpha = 0.45f; }
+
+    void Update()
+    {
+        if (hurtVignette == null) return;
+        hurtAlpha = Mathf.Max(0f, hurtAlpha - Time.unscaledDeltaTime * 1.2f);
+        float pulse = lastHp > 0 && lastHp < 30
+            ? 0.10f + 0.07f * Mathf.Sin(Time.unscaledTime * 4f)
+            : 0f;
+        float alpha = Mathf.Max(hurtAlpha, pulse);
+        if (Mathf.Abs(alpha - shownVignetteAlpha) < 0.002f) return;
+        shownVignetteAlpha = alpha;
+        hurtVignette.color = new Color(0.8f, 0.05f, 0.05f, alpha);
+    }
 
     public void ShowEndScreen(bool victory, int kills, float time)
     {

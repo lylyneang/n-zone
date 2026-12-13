@@ -8,7 +8,9 @@
 // dirt paths, wood, thatch, tile, plaster, stone, water), detailed
 // houses (pitched roofs, windows, doors, stilts, stairs), palm and
 // broadleaf trees, rocks, bushes, grass tufts, sky dome + sun,
-// blob shadows. Static geometry is merged per material at the end
+// blob shadows. v1.2.0: ground patches/path edges, foliage cards,
+// house porches/props, distant hills + clouds, richer market/beach/
+// rice/pond detail. Static geometry is merged per material at the end
 // of the build so draw calls stay low on the Vivo Y21.
 // The map is built deferred behind the loading screen (BuildRoutine),
 // spread across frames — never before the first frame.
@@ -26,6 +28,17 @@ public class MapBuilder : MonoBehaviour
         new List<(Mesh, Matrix4x4, Material, Renderer)>();
     readonly List<Material> waterMats = new List<Material>();
     float waterScroll;
+    int houseCounter;
+    Mesh unitCube;
+    // Small fixed palettes: material cache keys on colour+tiling, so
+    // reusing a few tints keeps merged draw calls low.
+    static readonly Color[] LeafTints = { new Color(0.85f, 1f, 0.85f),
+        new Color(1f, 1.05f, 0.9f), new Color(0.7f, 0.9f, 0.7f) };
+    static readonly Color[] FabricTints = { new Color(0.9f, 0.35f, 0.3f),
+        new Color(0.25f, 0.55f, 0.85f), new Color(0.95f, 0.75f, 0.25f),
+        new Color(0.35f, 0.75f, 0.45f), new Color(0.95f, 0.9f, 0.85f) };
+    static readonly Color[] PatchTints = { new Color(1f, 0.92f, 0.7f, 0.26f),
+        new Color(0.75f, 0.62f, 0.45f, 0.24f), new Color(0.45f, 0.65f, 0.35f, 0.22f) };
 
     void Update()
     {
@@ -43,7 +56,8 @@ public class MapBuilder : MonoBehaviour
         if (Built) return;
         Built = true;
         UnityEngine.Random.InitState(20261213);
-        BuildSky(); BuildGround(); BuildPaths(); BuildPhnomHill();
+        BuildSky(); BuildHorizon(); BuildGround(); BuildPaths();
+        BuildGroundDetail(); BuildPhnomHill();
         BuildMarket(); BuildRiceFields(); BuildBeach();
         BuildVillage(0, 8); BuildVegetation(0, 4); MergeStatic();
     }
@@ -53,12 +67,14 @@ public class MapBuilder : MonoBehaviour
         if (Built) { progress?.Invoke(1f); yield break; }
         Built = true;
         UnityEngine.Random.InitState(20261213);
-        const int units = 16;
+        const int units = 16; // = number of Report() calls below
         int done = 0;
         void Report() => progress?.Invoke(++done / (float)units);
 
-        BuildSky(); BuildGround(); Report(); yield return null;
-        BuildPaths(); Report(); yield return null;
+        BuildSky(); Report(); yield return null;
+        BuildHorizon(); Report(); yield return null;
+        BuildGround(); BuildPaths(); Report(); yield return null;
+        BuildGroundDetail(); Report(); yield return null;
         BuildPhnomHill(); Report(); yield return null;
         BuildMarket(); Report(); yield return null;
         BuildRiceFields(); Report(); yield return null;
@@ -143,6 +159,214 @@ public class MapBuilder : MonoBehaviour
              NZMatKind.Transparent, parent, true, Quaternion.Euler(90f, 0, 0));
     }
 
+    // New v1.2 textures with safe fallbacks if one is missing.
+    static string TexOr(string name, string fallback) =>
+        NZoneMaterials.Tex(name) != null ? name : fallback;
+
+    Mesh UnitCube()
+    {
+        if (unitCube == null)
+        {
+            var t = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            unitCube = t.GetComponent<MeshFilter>().sharedMesh;
+            Destroy(t);
+        }
+        return unitCube;
+    }
+
+    // Decorative box with FIXED tiling so props share materials
+    // (Box() tiles by size, which would explode the material count).
+    GameObject PropBox(string name, Vector3 pos, Vector3 size, string tex,
+                       Color c, Transform parent = null, Quaternion? rot = null,
+                       bool collider = false)
+    {
+        var go = Part(name, UnitCube(), pos, size, tex, c, Vector2.one,
+                      NZMatKind.Diffuse, parent, true, rot);
+        if (collider) EnsureCollider<BoxCollider>(go);
+        return go;
+    }
+
+    // Flat ground decal quad (alpha patch / path edge / foam).
+    GameObject Flat(string name, Vector3 pos, float w, float d, string tex,
+                    Color c, float yaw = 0f,
+                    NZMatKind kind = NZMatKind.Transparent,
+                    Transform parent = null)
+    {
+        w = Mathf.Max(0.5f, Mathf.Round(w * 2f) / 2f);
+        d = Mathf.Max(0.5f, Mathf.Round(d * 2f) / 2f);
+        return Part(name, MeshGen.Quad(w, d), pos, Vector3.one, tex, c,
+                    Vector2.one, kind, parent, true,
+                    Quaternion.Euler(0, yaw, 0) * Quaternion.Euler(90f, 0, 0));
+    }
+
+    // Tapered beam between two points (branches, rails, braces, lines).
+    void Beam(Vector3 a, Vector3 b, float r, string tex, Color c,
+              Transform parent = null)
+    {
+        Vector3 d = b - a;
+        float len = d.magnitude;
+        if (len < 0.01f) return;
+        float q = Mathf.Max(0.25f, Mathf.Round(len * 4f) / 4f);
+        Part("Beam", MeshGen.TaperedCyl(r, r * 0.82f, q, 7), (a + b) / 2f,
+             new Vector3(1f, len / q, 1f), tex, c, new Vector2(1f, 2f),
+             NZMatKind.Diffuse, parent, true,
+             Quaternion.FromToRotation(Vector3.up, d.normalized));
+    }
+
+    void Jar(Vector3 pos, float s, Transform parent = null)
+    {
+        Color clay = new Color(0.72f, 0.45f, 0.32f);
+        Part("ClayJar", MeshGen.Sphere(0.32f, 10, 8), pos + Vector3.up * 0.3f * s,
+             new Vector3(s, s * 1.05f, s), "fabric", clay, Vector2.one,
+             NZMatKind.Diffuse, parent);
+        Part("JarNeck", MeshGen.TaperedCyl(0.15f, 0.19f, 0.22f, 10),
+             pos + Vector3.up * 0.66f * s, Vector3.one * s, "fabric", clay,
+             Vector2.one, NZMatKind.Diffuse, parent);
+    }
+
+    void Basket(Vector3 pos, float s, Transform parent = null)
+    {
+        Part("Basket", MeshGen.TaperedCyl(0.3f, 0.42f, 0.45f, 11),
+             pos + Vector3.up * 0.22f * s, Vector3.one * s, "thatch",
+             new Color(0.95f, 0.85f, 0.65f), new Vector2(3f, 1f),
+             NZMatKind.Diffuse, parent);
+    }
+
+    void Lantern(Vector3 pos, float s, Transform parent = null)
+    {
+        Part("LanternCap", MeshGen.Cone(0.2f, 0.16f, 10),
+             pos + Vector3.up * 0.24f * s, Vector3.one * s, "woodDark",
+             Color.white, Vector2.one, NZMatKind.Diffuse, parent);
+        Part("LanternGlow", MeshGen.Sphere(0.19f, 10, 8), pos,
+             new Vector3(s, s * 1.15f, s), "fabric",
+             new Color(1f, 0.78f, 0.4f), Vector2.one,
+             NZMatKind.Diffuse, parent);
+    }
+
+    void SignPost(Vector3 pos, float yaw, Transform parent = null)
+    {
+        var g = new GameObject("SignPost");
+        g.transform.SetParent(parent ? parent : transform, false);
+        g.transform.localPosition = pos;
+        g.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+        PropBox("SignPole", new Vector3(0, 0.9f, 0), new Vector3(0.12f, 1.8f, 0.12f),
+                "woodDark", Color.white, g.transform);
+        PropBox("SignBoard", new Vector3(0.45f, 1.55f, 0), new Vector3(1.15f, 0.42f, 0.07f),
+                "wood", new Color(0.9f, 0.8f, 0.65f), g.transform);
+        PropBox("SignStripe", new Vector3(0.45f, 1.55f, 0.05f), new Vector3(0.95f, 0.14f, 0.03f),
+                "fabric", FabricTints[1], g.transform);
+    }
+
+    // Alpha foliage cards clustered on a canopy surface.
+    void FoliageCards(Vector3 centre, float radius, int count, float s,
+                      Transform parent = null)
+    {
+        string tex = TexOr("foliageCard", "bush");
+        for (int i = 0; i < count; i++)
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float e = UnityEngine.Random.Range(-0.35f, 0.75f);
+            Vector3 off = new Vector3(Mathf.Cos(a) * Mathf.Cos(e), Mathf.Sin(e),
+                                      Mathf.Sin(a) * Mathf.Cos(e)) * radius;
+            var card = Part("FoliageCard", MeshGen.Quad(2.3f, 1.7f),
+                 centre + off, Vector3.one * s, tex,
+                 LeafTints[UnityEngine.Random.Range(0, LeafTints.Length)],
+                 Vector2.one, NZMatKind.Cutout, parent);
+            card.transform.localRotation = Quaternion.Euler(
+                UnityEngine.Random.Range(-25f, 25f),
+                UnityEngine.Random.Range(0f, 360f),
+                UnityEngine.Random.Range(-20f, 20f));
+            RefreshMerge(card);
+        }
+    }
+
+    void BananaPlant(Vector3 pos, float s, Transform parent = null)
+    {
+        var g = new GameObject("BananaPlant");
+        g.transform.SetParent(parent ? parent : transform, false);
+        g.transform.localPosition = pos;
+        g.transform.localRotation =
+            Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
+        Part("BananaTrunk", MeshGen.TaperedCyl(0.22f, 0.15f, 1.7f, 9),
+             new Vector3(0, 0.85f * s, 0), Vector3.one * s, "fabric",
+             new Color(0.55f, 0.7f, 0.4f), new Vector2(2f, 2f),
+             NZMatKind.Diffuse, g.transform);
+        Vector3 crown = new Vector3(0, 1.85f * s, 0);
+        for (int i = 0; i < 7; i++)
+        {
+            float a = i / 7f * 360f + UnityEngine.Random.Range(-14f, 14f);
+            float droop = UnityEngine.Random.Range(18f, 42f);
+            var leaf = Part("BananaLeaf", MeshGen.Quad(2.9f, 1.05f), crown,
+                 Vector3.one * s, "frond", new Color(0.85f, 1.1f, 0.8f),
+                 Vector2.one, NZMatKind.Cutout, g.transform);
+            leaf.transform.localPosition = crown +
+                Quaternion.Euler(0, a, 0) * new Vector3(1.25f * s, 0.22f, 0);
+            leaf.transform.localRotation = Quaternion.Euler(0, a, 0) *
+                Quaternion.Euler(0, 0, -droop) * Quaternion.Euler(38f, 0, 0);
+            RefreshMerge(leaf);
+        }
+        Blob(Vector3.zero, 3f * s, 0.26f, g.transform);
+    }
+
+    void FlowerPatch(Vector3 pos, float s)
+    {
+        GrassTuft(pos, s, true);
+        for (int i = 0; i < 5; i++)
+            Part("Flower", MeshGen.Sphere(0.09f, 8, 6),
+                 pos + new Vector3(UnityEngine.Random.Range(-0.45f, 0.45f),
+                                   0.42f * s,
+                                   UnityEngine.Random.Range(-0.45f, 0.45f)),
+                 Vector3.one, "fabric",
+                 FabricTints[UnityEngine.Random.Range(0, 4)], Vector2.one);
+    }
+
+    void ReedCluster(Vector3 pos, float s)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            Vector3 baseP = pos + new Vector3(
+                UnityEngine.Random.Range(-0.35f, 0.35f), 0,
+                UnityEngine.Random.Range(-0.35f, 0.35f));
+            Vector3 tip = baseP + new Vector3(
+                UnityEngine.Random.Range(-0.22f, 0.22f),
+                UnityEngine.Random.Range(1.1f, 1.6f) * s,
+                UnityEngine.Random.Range(-0.22f, 0.22f));
+            Beam(baseP, tip, 0.035f, "fabric", new Color(0.4f, 0.65f, 0.35f));
+            Part("ReedTip", MeshGen.TaperedCyl(0.06f, 0.045f, 0.34f, 7),
+                 tip, Vector3.one, "fabric", new Color(0.5f, 0.38f, 0.25f),
+                 Vector2.one);
+        }
+    }
+
+    static float SegDist(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+        return Vector2.Distance(p, a + ab * t);
+    }
+
+    static bool NearPath(float x, float z, float clearance)
+    {
+        var p = new Vector2(x, z);
+        return SegDist(p, new Vector2(-80, -60), new Vector2(-10, -12)) < clearance
+            || SegDist(p, new Vector2(0, -14), new Vector2(0, -112)) < clearance
+            || SegDist(p, new Vector2(0, 14), new Vector2(0, 86)) < clearance
+            || SegDist(p, new Vector2(14, 0), new Vector2(104, 0)) < clearance
+            || SegDist(p, new Vector2(-14, 0), new Vector2(-108, 0)) < clearance;
+    }
+
+    static bool NearHouse(float x, float z)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * Mathf.PI * 2f / 8f + 0.39f;
+            if (Vector2.Distance(new Vector2(x, z),
+                    new Vector2(Mathf.Cos(a) * 46f, Mathf.Sin(a) * 46f)) < 7f)
+                return true;
+        }
+        return false;
+    }
+
     // Merge all static parts sharing a material into one mesh each.
     // Original renderers are disabled; colliders stay where they are.
     void MergeStatic()
@@ -183,11 +407,106 @@ public class MapBuilder : MonoBehaviour
              null, false);
         sky.GetComponent<Renderer>().enabled = true;
         // Sun glow billboard-ish quad high in the sun direction.
-        var sun = Part("SunGlow", MeshGen.Quad(90f, 90f),
+        var sun = Part("SunGlow", MeshGen.Quad(115f, 115f),
              new Vector3(190f, 330f, 150f), Vector3.one, "sunGlow",
              new Color(1f, 0.95f, 0.8f, 0.95f), Vector2.one,
              NZMatKind.Transparent, null, false);
         sun.transform.LookAt(Vector3.zero);
+        // Cloud billboards inside the dome (merged, 3 shared tints).
+        string cloudTex = TexOr("cloud", "blobShadow");
+        Color[] cloudTints = { new Color(1f, 1f, 1f, 0.34f),
+            new Color(1f, 0.98f, 0.94f, 0.46f), new Color(0.94f, 0.96f, 1f, 0.58f) };
+        for (int i = 0; i < 26; i++)
+        {
+            float a = i / 26f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.12f, 0.12f);
+            float rad = UnityEngine.Random.Range(300f, 430f);
+            float y = UnityEngine.Random.Range(140f, 240f);
+            float w = Mathf.Round(UnityEngine.Random.Range(70f, 145f) / 5f) * 5f;
+            var pos = new Vector3(Mathf.Cos(a) * rad, y, Mathf.Sin(a) * rad);
+            var cloud = Part("Cloud", MeshGen.Quad(w, w * 0.32f), pos,
+                 Vector3.one, cloudTex, cloudTints[i % 3], Vector2.one,
+                 NZMatKind.Transparent);
+            cloud.transform.LookAt(new Vector3(0, y * 0.62f, 0));
+            RefreshMerge(cloud);
+        }
+        // Distant birds: tiny dark V wings.
+        for (int i = 0; i < 9; i++)
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float rad = UnityEngine.Random.Range(120f, 230f);
+            var bp = new Vector3(Mathf.Cos(a) * rad,
+                                 UnityEngine.Random.Range(58f, 92f),
+                                 Mathf.Sin(a) * rad);
+            float yaw = UnityEngine.Random.Range(0f, 360f);
+            for (int side = -1; side <= 1; side += 2)
+                PropBox("BirdWing", bp + Quaternion.Euler(0, yaw, 0) *
+                        new Vector3(side * 0.85f, 0.18f, 0),
+                        new Vector3(1.8f, 0.07f, 0.42f), "fabric",
+                        new Color(0.16f, 0.16f, 0.2f), null,
+                        Quaternion.Euler(0, yaw, side * 26f));
+        }
+    }
+
+    // Distant tree-covered hills + tree line beyond the play area.
+    // Decorative only: no colliders, merged into a few draw calls.
+    void BuildHorizon()
+    {
+        string hillTex = TexOr("distantHill", "leaf");
+        Color[] haze = { new Color(0.55f, 0.68f, 0.62f),
+            new Color(0.45f, 0.62f, 0.58f), new Color(0.65f, 0.75f, 0.68f) };
+        for (int i = 0; i < 12; i++)
+        {
+            float a = i / 12f * Mathf.PI * 2f + 0.18f;
+            if (Mathf.Cos(a) < -0.55f) continue; // open sea horizon west
+            float rad = 335f + (i % 3) * 38f;
+            float h = 30f + (i * 37) % 34;
+            float r = 82f + (i * 53) % 62;
+            // Flattened irregular dome, not a perfect cone: two
+            // overlapping squashed spheres read as a hazy ridge.
+            Part("DistantHill", MeshGen.Sphere(1f, 18, 10),
+                 new Vector3(Mathf.Cos(a) * rad, -h * 0.28f, Mathf.Sin(a) * rad),
+                 new Vector3(r, h, r * (0.62f + (i % 4) * 0.09f)),
+                 hillTex, haze[i % 3], new Vector2(6f, 2f),
+                 NZMatKind.Diffuse, null, true,
+                 Quaternion.Euler(0, i * 37f, 0));
+            Part("DistantHill", MeshGen.Sphere(1f, 16, 9),
+                 new Vector3(Mathf.Cos(a) * rad - Mathf.Sin(a) * r * 0.45f,
+                             -h * 0.34f,
+                             Mathf.Sin(a) * rad + Mathf.Cos(a) * r * 0.45f),
+                 new Vector3(r * 0.62f, h * 0.72f, r * 0.5f),
+                 hillTex, haze[(i + 1) % 3], new Vector2(5f, 2f),
+                 NZMatKind.Diffuse, null, true,
+                 Quaternion.Euler(0, i * 53f + 20f, 0));
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i / 8f * Mathf.PI * 2f + 0.42f;
+            if (Mathf.Cos(a) < -0.62f) continue; // keep the sea horizon open
+            float h = 24f + (i * 29) % 16;
+            Part("DistantRidge", MeshGen.Prism(175f, h, 46f),
+                 new Vector3(Mathf.Cos(a) * 288f, -4f, Mathf.Sin(a) * 288f),
+                 Vector3.one, hillTex, haze[(i + 1) % 3], new Vector2(8f, 2f),
+                 NZMatKind.Diffuse, null, true,
+                 Quaternion.Euler(0, a * Mathf.Rad2Deg, 0));
+        }
+        // Near tree line just outside the ground edge (not over the sea).
+        for (int i = 0; i < 46; i++)
+        {
+            float a = i / 46f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.04f, 0.04f);
+            if (Mathf.Cos(a) < -0.52f) continue;
+            float rad = UnityEngine.Random.Range(216f, 240f);
+            float h = UnityEngine.Random.Range(9f, 15f);
+            var tp = new Vector3(Mathf.Cos(a) * rad, 0f, Mathf.Sin(a) * rad);
+            Part("TreeLineTrunk", MeshGen.TaperedCyl(0.35f, 0.55f, h * 0.45f, 7),
+                 tp + Vector3.up * (h * 0.22f - 2f), Vector3.one, "woodDark",
+                 new Color(0.8f, 0.75f, 0.7f), Vector2.one);
+            Part("TreeLine", MeshGen.Sphere(1f, 12, 8),
+                 tp + Vector3.up * (h * 0.62f - 2f),
+                 new Vector3(UnityEngine.Random.Range(4.5f, 7f), h * 0.42f,
+                             UnityEngine.Random.Range(4.5f, 7f)),
+                 "leaf", new Color(0.55f, 0.72f, 0.55f),
+                 new Vector2(3f, 2f));
+        }
     }
 
     void BuildGround()
@@ -232,6 +551,145 @@ public class MapBuilder : MonoBehaviour
         if (rend.sharedMaterial != null)
             mergeable.Add((go.GetComponent<MeshFilter>().sharedMesh,
                            go.transform.localToWorldMatrix, rend.sharedMaterial, rend));
+        // v1.2: worn centre, soft irregular edges, stones + tufts.
+        Vector3 dir = (b - a).normalized;
+        Vector3 perp = new Vector3(-dir.z, 0, dir.x);
+        float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+        string edgeTex = TexOr("pathEdge", "blobShadow");
+        string patchTex = TexOr("groundPatch", "blobShadow");
+        int segs = Mathf.Max(2, (int)(len / 7f));
+        for (int i = 0; i < segs; i++)
+        {
+            Vector3 c = Vector3.Lerp(a, b, (i + 0.5f) / segs)
+                        + perp * (Mathf.Sin(i * 2.7f + len) * 0.32f);
+            Flat("PathWorn", c + Vector3.up * 0.05f, width * 1.15f, 7.6f,
+                 TexOr("cloudShadow", patchTex),
+                 new Color(0.62f, 0.48f, 0.32f, 0.30f), yaw);
+            for (int side = -1; side <= 1; side += 2)
+                // pathEdge tiles along u: length along u, dirt at v=0
+                // toward the path, feathered grass at v=1 outward.
+                Flat("PathEdge", c + perp * (side * (width / 2f + 0.55f))
+                     + Vector3.up * 0.04f, 7.6f, 1.8f, edgeTex,
+                     new Color(1f, 0.95f, 0.85f, 0.62f),
+                     yaw + (side > 0 ? -90f : 90f));
+            if (i % 2 == 0)
+            {
+                int side = i % 4 == 0 ? 1 : -1;
+                Vector3 sp = c + perp * (side * (width / 2f + 1.05f));
+                Part("PathStone", MeshGen.Sphere(0.3f, 8, 6),
+                     sp + Vector3.up * 0.1f, new Vector3(1f, 0.55f, 0.8f),
+                     "rock", Color.white, Vector2.one);
+                Part("PathPebble", MeshGen.Sphere(0.17f, 8, 6),
+                     sp + dir * 0.55f + Vector3.up * 0.06f,
+                     new Vector3(1f, 0.55f, 0.85f), "rock",
+                     new Color(0.9f, 0.88f, 0.85f), Vector2.one);
+            }
+            if (i % 3 == 1)
+                GrassTuft(c + perp * ((i % 2 == 0 ? 1 : -1) * (width / 2f + 1.25f)),
+                          UnityEngine.Random.Range(0.85f, 1.25f), true);
+        }
+    }
+
+    // Scattered ground variation + plaza ring + spawn dressing.
+    void BuildGroundDetail()
+    {
+        string patchTex = TexOr("groundPatch", "blobShadow");
+        float[] heights = { 0.06f, 0.075f, 0.09f };
+        int n = 0;
+        void Patch(Vector3 p, float size)
+        {
+            Flat("GroundPatch", p + Vector3.up * heights[n % 3], size,
+                 size * UnityEngine.Random.Range(0.65f, 1f), patchTex,
+                 PatchTints[n % 3], UnityEngine.Random.Range(0f, 360f));
+            n++;
+        }
+        // Along the paths (offset to the verges).
+        Vector3[][] routes =
+        {
+            new[] { new Vector3(-80, 0, -60), new Vector3(-10, 0, -12) },
+            new[] { new Vector3(0, 0, -14), new Vector3(0, 0, -112) },
+            new[] { new Vector3(0, 0, 14), new Vector3(0, 0, 86) },
+            new[] { new Vector3(14, 0, 0), new Vector3(104, 0, 0) },
+            new[] { new Vector3(-14, 0, 0), new Vector3(-108, 0, 0) },
+        };
+        foreach (var route in routes)
+            for (int i = 0; i < 11; i++)
+            {
+                Vector3 c = Vector3.Lerp(route[0], route[1],
+                                         UnityEngine.Random.value);
+                Vector3 d = (route[1] - route[0]).normalized;
+                Vector3 perp = new Vector3(-d.z, 0, d.x);
+                Patch(c + perp * UnityEngine.Random.Range(3.2f, 9f)
+                      * (UnityEngine.Random.value < 0.5f ? 1 : -1),
+                      UnityEngine.Random.Range(4.5f, 10f));
+            }
+        for (int i = 0; i < 38; i++) // village ring
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(23f, 64f);
+            float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+            if (!NearPath(x, z, 4f))
+                Patch(new Vector3(x, 0, z), UnityEngine.Random.Range(4f, 9f));
+        }
+        for (int i = 0; i < 14; i++) // spawn clearing
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(4f, 17f);
+            Patch(new Vector3(-80 + Mathf.Cos(a) * r, 0, -60 + Mathf.Sin(a) * r),
+                  UnityEngine.Random.Range(3.5f, 8f));
+        }
+        for (int i = 0; i < 12; i++) // market front
+            Patch(new Vector3(UnityEngine.Random.Range(-42f, 42f), 0,
+                              UnityEngine.Random.Range(-106f, -94f)),
+                  UnityEngine.Random.Range(4f, 9f));
+        for (int i = 0; i < 42; i++) // general meadow
+        {
+            float x = UnityEngine.Random.Range(-108f, 100f);
+            float z = UnityEngine.Random.Range(-170f, 170f);
+            if (Mathf.Sqrt(x * x + z * z) < 24f || NearPath(x, z, 4f)) continue;
+            if (Mathf.Abs(z - 120f) < 44f && Mathf.Abs(x) < 44f) continue;
+            Patch(new Vector3(x, 0, z), UnityEngine.Random.Range(5f, 11f));
+        }
+        // Soft cloud shadows drifting over the meadow (static, subtle).
+        if (NZoneMaterials.Tex("cloudShadow") != null)
+            for (int i = 0; i < 6; i++)
+                Flat("CloudShadow",
+                     new Vector3(UnityEngine.Random.Range(-110f, 110f), 0.1f,
+                                 UnityEngine.Random.Range(-140f, 140f)),
+                     UnityEngine.Random.Range(42f, 68f),
+                     UnityEngine.Random.Range(26f, 40f), "cloudShadow",
+                     new Color(0.25f, 0.35f, 0.45f, 0.16f),
+                     UnityEngine.Random.Range(0f, 360f));
+        // Plaza edge ring of flat stones + inner worn ring.
+        for (int i = 0; i < 30; i++)
+        {
+            float a = i / 30f * Mathf.PI * 2f;
+            PropBox("PlazaStone",
+                    new Vector3(Mathf.Cos(a) * 20.6f, 0.07f, Mathf.Sin(a) * 20.6f),
+                    new Vector3(2.3f, 0.14f, 0.95f), "stone",
+                    i % 2 == 0 ? Color.white : new Color(0.88f, 0.86f, 0.82f),
+                    null, Quaternion.Euler(0, -a * Mathf.Rad2Deg + 90f, 0));
+        }
+        for (int i = 0; i < 16; i++)
+        {
+            float a = i / 16f * Mathf.PI * 2f;
+            Flat("PlazaWear", new Vector3(Mathf.Cos(a) * 15.2f, 0.065f,
+                                          Mathf.Sin(a) * 15.2f),
+                 4.5f, 3f, patchTex, PatchTints[1], -a * Mathf.Rad2Deg);
+        }
+        // Spawn dressing at the clearing edge (centre stays clear).
+        SignPost(new Vector3(-72.5f, 0, -52.5f), 35f);
+        PropBox("SpawnCrate", new Vector3(-71.5f, 0.4f, -55f),
+                new Vector3(0.85f, 0.8f, 0.85f), "crate", Color.white, null,
+                Quaternion.Euler(0, 18f, 0), true);
+        Jar(new Vector3(-70.6f, 0, -54.2f), 1.1f);
+        Basket(new Vector3(-72.3f, 0, -53.6f), 1.1f);
+        for (int i = 0; i < 10; i++)
+        {
+            float a = i / 10f * Mathf.PI * 2f + 0.3f;
+            GrassTuft(new Vector3(-80 + Mathf.Cos(a) * 8.5f, 0,
+                                  -60 + Mathf.Sin(a) * 8.5f), 1.2f, true);
+        }
     }
 
     void BuildPhnomHill()
@@ -267,6 +725,97 @@ public class MapBuilder : MonoBehaviour
             Rock(new Vector3(UnityEngine.Random.Range(-34f, 34f), 0.4f,
                              120 + UnityEngine.Random.Range(-34f, 34f)),
                  UnityEngine.Random.Range(0.8f, 2.2f));
+        // v1.2 hill detail: switchback worn path, stair edging,
+        // lookout railing + flag, pines, slope bushes/tufts/outcrops.
+        string patchTex = TexOr("groundPatch", "blobShadow");
+        for (int i = 0; i < 7; i++)
+        {
+            float x = (i % 2 == 0 ? -13f : 13f) * (1f - i * 0.07f);
+            float z = 92f + i * 4.4f;
+            Flat("HillSwitchback", new Vector3(x, HillY(x, z) + 0.22f, z),
+                 17f, 2.4f, patchTex, new Color(0.78f, 0.66f, 0.5f, 0.65f),
+                 i % 2 == 0 ? 68f : -68f);
+        }
+        for (int i = 0; i < 16; i++)
+            for (int side = -1; side <= 1; side += 2)
+                PropBox("StairEdge",
+                        new Vector3(side * 2.55f, 0.55f + i * 0.92f, 84f + i * 2.2f),
+                        new Vector3(0.5f, 0.55f, 1.5f), "stone",
+                        new Color(0.9f, 0.88f, 0.84f));
+        // Lookout railing (gap at the stair entry, south centre).
+        Vector3[] railPts = { new Vector3(-5.2f, 0, -4.2f), new Vector3(-5.2f, 0, 4.2f),
+            new Vector3(5.2f, 0, 4.2f), new Vector3(5.2f, 0, -4.2f),
+            new Vector3(1.6f, 0, -4.2f) };
+        for (int i = 0; i < railPts.Length; i++)
+        {
+            Vector3 a = railPts[i] + new Vector3(0, 15.95f, 120);
+            Vector3 b = railPts[(i + 1) % railPts.Length] + new Vector3(0, 15.95f, 120);
+            if (i == railPts.Length - 1) b = new Vector3(-1.6f, 15.95f, 115.8f);
+            Beam(a + Vector3.up * 0.95f, b + Vector3.up * 0.95f, 0.06f,
+                 "woodDark", Color.white);
+            Beam(a + Vector3.up * 0.5f, b + Vector3.up * 0.5f, 0.045f,
+                 "woodDark", Color.white);
+            PropBox("RailPost", a + Vector3.up * 0.48f,
+                    new Vector3(0.13f, 0.96f, 0.13f), "woodDark", Color.white);
+        }
+        PropBox("FlagPole", new Vector3(3.8f, 18.4f, 123.5f),
+                new Vector3(0.12f, 5f, 0.12f), "woodDark", Color.white);
+        PropBox("Flag", new Vector3(4.75f, 20.35f, 123.5f),
+                new Vector3(1.8f, 1.05f, 0.05f), "fabric", FabricTints[1], null,
+                Quaternion.Euler(0, 0, -4f));
+        Lantern(new Vector3(-4.6f, 16.9f, 116.2f), 1.15f);
+        Lantern(new Vector3(4.6f, 16.9f, 116.2f), 1.15f);
+        SignPost(new Vector3(4.2f, 0, 81.5f), -25f);
+        for (int i = 0; i < 7; i++) // pines for silhouette variety
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(21f, 32f);
+            float x = Mathf.Cos(a) * r, z = 120 + Mathf.Sin(a) * r;
+            if (Mathf.Abs(x) < 5f && z < 120f) continue;
+            float y = HillY(x, z);
+            Part("PineTrunk", MeshGen.TaperedCyl(0.2f, 0.13f, 1.6f, 8),
+                 new Vector3(x, y + 0.8f, z), Vector3.one, "woodDark",
+                 Color.white, new Vector2(2f, 1f));
+            Part("PineCone", MeshGen.Cone(1.7f, 4.6f, 11),
+                 new Vector3(x, y + 3.6f, z), Vector3.one, "leaf",
+                 LeafTints[2], new Vector2(3f, 2f));
+            Blob(new Vector3(x, y + 0.05f, z), 4f, 0.3f);
+        }
+        for (int i = 0; i < 26; i++)
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(17f, 36f);
+            float x = Mathf.Cos(a) * r, z = 120 + Mathf.Sin(a) * r;
+            if (Mathf.Abs(x) < 4.5f && z < 122f) continue; // keep stairs clear
+            float y = HillY(x, z);
+            if (i % 3 == 0) Bush(new Vector3(x, y, z),
+                                 UnityEngine.Random.Range(0.9f, 1.4f));
+            else GrassTuft(new Vector3(x, y, z),
+                           UnityEngine.Random.Range(0.9f, 1.4f), true);
+        }
+        for (int i = 0; i < 8; i++) // embedded rock outcrops
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(24f, 35f);
+            float x = Mathf.Cos(a) * r, z = 120 + Mathf.Sin(a) * r;
+            var outcrop = Part("Outcrop", MeshGen.Sphere(1.5f, 10, 8),
+                 new Vector3(x, HillY(x, z) + 0.25f, z),
+                 new Vector3(1.25f, 0.62f, 0.95f), "rock", Color.white,
+                 new Vector2(2f, 1f));
+            outcrop.transform.localRotation =
+                Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
+            RefreshMerge(outcrop);
+        }
+    }
+
+    // Approximate hill surface height for decorative placement.
+    static float HillY(float x, float z)
+    {
+        float r = Mathf.Sqrt(x * x + (z - 120f) * (z - 120f));
+        if (r >= 38f) return 0f;
+        if (r > 26f) return (38f - r) / 12f * 9f;
+        if (r > 15f) return 9f + (26f - r) / 11f * 6.5f;
+        return 15.5f;
     }
 
     void BuildMarket()
@@ -301,10 +850,60 @@ public class MapBuilder : MonoBehaviour
             for (int g = 0; g < 5; g++)
                 Part("Goods", MeshGen.Sphere(0.16f, 10, 8),
                      new Vector3(0.4f + (g % 3) * 0.34f, 1.28f + (g / 3) * 0.22f, -0.2f),
-                     Vector3.one, "fabric",
-                     new Color(UnityEngine.Random.Range(0.6f, 1f),
-                               UnityEngine.Random.Range(0.3f, 0.8f), 0.2f),
+                     Vector3.one, "fabric", FabricTints[(i + g) % 4],
                      Vector2.one, NZMatKind.Diffuse, stall.transform);
+            // v1.2 stall dressing: awning flap, blank sign, baskets,
+            // sacks, stool, hanging lanterns, stall-specific goods.
+            PropBox("AwningFlap", new Vector3(0, 2.52f, 2.02f),
+                    new Vector3(5.6f, 0.07f, 1.25f), "stripes", canopy[i],
+                    stall.transform, Quaternion.Euler(34f, 0, 0));
+            PropBox("StallSign", new Vector3(0, 2.32f, 1.66f),
+                    new Vector3(2.3f, 0.55f, 0.08f), "wood",
+                    new Color(0.92f, 0.82f, 0.66f), stall.transform);
+            PropBox("StallSignStripe", new Vector3(0, 2.32f, 1.71f),
+                    new Vector3(2f, 0.16f, 0.03f), "fabric", canopy[i],
+                    stall.transform);
+            Basket(new Vector3(-2.1f, 0, 1.7f), 1.25f, stall.transform);
+            Basket(new Vector3(2.2f, 0, 1.55f), 1f, stall.transform);
+            Jar(new Vector3(-2.75f, 0, 0.9f), 1.15f, stall.transform);
+            for (int sk = 0; sk < 2; sk++)
+                Part("Sack", MeshGen.Sphere(0.42f, 10, 8),
+                     new Vector3(2.65f, 0.34f, -0.5f + sk * 0.85f),
+                     new Vector3(1f, 0.82f, 1f), "fabric",
+                     new Color(0.82f, 0.74f, 0.6f), Vector2.one,
+                     NZMatKind.Diffuse, stall.transform);
+            PropBox("Stool", new Vector3(-1.7f, 0.24f, 2.15f),
+                    new Vector3(0.55f, 0.48f, 0.55f), "wood", Color.white,
+                    stall.transform);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Beam(new Vector3(side * 2.4f, 2.85f, 1.5f),
+                     new Vector3(side * 2.4f, 2.45f, 1.62f), 0.025f,
+                     "woodDark", Color.white, stall.transform);
+                Lantern(new Vector3(side * 2.4f, 2.28f, 1.64f), 0.95f,
+                        stall.transform);
+            }
+            if (i == 3) // clothes stall: hanging garments
+                for (int cl = 0; cl < 4; cl++)
+                    PropBox("Garment", new Vector3(-1.65f + cl * 1.1f, 1.72f, 1.28f),
+                            new Vector3(0.72f, 1.05f, 0.05f), "fabric",
+                            FabricTints[cl % 5], stall.transform,
+                            Quaternion.Euler(0, cl * 7f - 10f, cl % 2 == 0 ? 3f : -3f));
+            if (i == 2) // fish stall: wet sheen tray
+                PropBox("FishTray", new Vector3(-0.9f, 1.16f, 0.25f),
+                        new Vector3(1.7f, 0.09f, 1.1f), "glass",
+                        new Color(0.75f, 0.88f, 0.95f), stall.transform);
+            if (i == 1) // fruit stall: extra baskets of produce
+                for (int fb = 0; fb < 3; fb++)
+                {
+                    Basket(new Vector3(-1.5f + fb * 1.45f, 1.1f, 0.55f), 0.85f,
+                           stall.transform);
+                    Part("FruitPile", MeshGen.Sphere(0.3f, 10, 8),
+                         new Vector3(-1.5f + fb * 1.45f, 1.52f, 0.55f),
+                         new Vector3(1f, 0.62f, 1f), "fabric",
+                         FabricTints[(fb + 2) % 4], Vector2.one,
+                         NZMatKind.Diffuse, stall.transform);
+                }
             Blob(new Vector3(0, 0, 0), 7f, 0.3f, stall.transform);
         }
         // Market sign posts + barrels.
@@ -312,6 +911,66 @@ public class MapBuilder : MonoBehaviour
             Part("Barrel", MeshGen.TaperedCyl(0.42f, 0.38f, 0.95f, 12),
                  new Vector3(-32f + i * 13f, 0.48f, -113f), Vector3.one,
                  "woodDark", Color.white, new Vector2(3f, 1f));
+        // Lantern string across the market front + carts + bananas.
+        PropBox("LanternPoleL", new Vector3(-35f, 2.1f, -108f),
+                new Vector3(0.16f, 4.2f, 0.16f), "woodDark", Color.white);
+        PropBox("LanternPoleR", new Vector3(35f, 2.1f, -108f),
+                new Vector3(0.16f, 4.2f, 0.16f), "woodDark", Color.white);
+        Vector3 prev = new Vector3(-35f, 4.15f, -108f);
+        for (int i = 1; i <= 14; i++)
+        {
+            float t = i / 14f;
+            var pt = new Vector3(Mathf.Lerp(-35f, 35f, t),
+                                 4.15f - Mathf.Sin(t * Mathf.PI) * 0.85f, -108f);
+            Beam(prev, pt, 0.028f, "woodDark", Color.white);
+            if (i < 14)
+                Lantern(pt + Vector3.down * 0.34f, 1f);
+            prev = pt;
+        }
+        Cart(new Vector3(-39f, 0, -106f), 24f);
+        Cart(new Vector3(39.5f, 0, -111f), -38f);
+        SignPost(new Vector3(6.5f, 0, -104f), 180f);
+        for (int i = 0; i < 4; i++)
+            BananaPlant(new Vector3(-30f + i * 20f, 0, -128f), 1.15f);
+        for (int i = 0; i < 5; i++)
+            PropBox("MarketCrateStack",
+                    new Vector3(-36f + i * 18f, 0.42f, -116.5f),
+                    new Vector3(0.9f, 0.84f, 0.9f), "crate", Color.white, null,
+                    Quaternion.Euler(0, i * 23f, 0), true);
+    }
+
+    void Cart(Vector3 pos, float yaw)
+    {
+        var g = new GameObject("Cart");
+        g.transform.SetParent(transform, false);
+        g.transform.localPosition = pos;
+        g.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+        PropBox("CartBed", new Vector3(0, 0.85f, 0), new Vector3(1.7f, 0.14f, 2.5f),
+                "wood", Color.white, g.transform, null, true);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            PropBox("CartRail", new Vector3(side * 0.82f, 1.18f, 0),
+                    new Vector3(0.08f, 0.55f, 2.5f), "wood", Color.white,
+                    g.transform);
+            var wheel = Part("CartWheel", MeshGen.TaperedCyl(0.52f, 0.52f, 0.12f, 14),
+                 new Vector3(side * 0.95f, 0.52f, -0.35f), Vector3.one,
+                 "woodDark", Color.white, new Vector2(3f, 1f),
+                 NZMatKind.Diffuse, g.transform);
+            wheel.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+            RefreshMerge(wheel);
+            Beam(new Vector3(side * 0.55f, 0.8f, 1.2f),
+                 new Vector3(side * 0.55f, 0.25f, 2.5f), 0.055f,
+                 "woodDark", Color.white, g.transform);
+        }
+        PropBox("CartCrate", new Vector3(-0.35f, 1.3f, -0.5f),
+                new Vector3(0.85f, 0.75f, 0.85f), "crate", Color.white,
+                g.transform, Quaternion.Euler(0, 12f, 0));
+        Basket(new Vector3(0.45f, 0.92f, 0.55f), 1.1f, g.transform);
+        Part("CartSack", MeshGen.Sphere(0.45f, 10, 8),
+             new Vector3(0.3f, 1.25f, -0.75f), new Vector3(1f, 0.8f, 1f),
+             "fabric", new Color(0.82f, 0.74f, 0.6f), Vector2.one,
+             NZMatKind.Diffuse, g.transform);
+        Blob(Vector3.zero, 4.2f, 0.28f, g.transform);
     }
 
     void BuildRiceFields()
@@ -321,7 +980,8 @@ public class MapBuilder : MonoBehaviour
             {
                 var plot = Box($"RiceField_{r}_{c}",
                     new Vector3(112 + c * 23f, 0.12f, -42 + r * 26f),
-                    new Vector3(19, 0.24f, 22), "rice", Color.white, 0.35f,
+                    new Vector3(19, 0.24f, 22), "rice",
+                    new Color(0.70f, 0.84f, 0.60f), 0.35f,
                     null, false);
                 plot.GetComponent<Renderer>().enabled = true;
             }
@@ -335,6 +995,45 @@ public class MapBuilder : MonoBehaviour
             "woodDark", Color.white, 1f, null, false);
         Part("ScarecrowHat", MeshGen.Cone(0.42f, 0.3f, 12),
              new Vector3(124, 2.15f, 6), Vector3.one, "thatch", Color.white, Vector2.one);
+        // v1.2: raised bunds around every plot + water sheen.
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 3; c++)
+            {
+                float cx = 112 + c * 23f, cz = -42 + r * 26f;
+                Color bund = new Color(0.62f, 0.72f, 0.48f);
+                Box("Bund", new Vector3(cx, 0.2f, cz - 11.2f),
+                        new Vector3(19.8f, 0.42f, 0.85f), "grass", bund, 0.5f, null, false);
+                Box("Bund", new Vector3(cx, 0.2f, cz + 11.2f),
+                        new Vector3(19.8f, 0.42f, 0.85f), "grass", bund, 0.5f, null, false);
+                Box("Bund", new Vector3(cx - 9.7f, 0.2f, cz),
+                        new Vector3(0.85f, 0.42f, 22.4f), "grass", bund, 0.5f, null, false);
+                Box("Bund", new Vector3(cx + 9.7f, 0.2f, cz),
+                        new Vector3(0.85f, 0.42f, 22.4f), "grass", bund, 0.5f, null, false);
+                if ((r + c) % 2 == 0)
+                    Flat("RiceSheen", new Vector3(cx, 0.28f, cz), 13f, 7f,
+                         TexOr("groundPatch", "blobShadow"),
+                         new Color(0.85f, 0.93f, 1f, 0.2f),
+                         UnityEngine.Random.Range(0f, 360f));
+                GrassTuft(new Vector3(cx - 9.7f, 0.35f, cz - 11.2f), 1.05f, true);
+                GrassTuft(new Vector3(cx + 9.7f, 0.35f, cz + 11.2f), 1.05f, true);
+            }
+        for (int i = 0; i < 9; i++)
+        {
+            ReedCluster(new Vector3(109.2f, 0, -48f + i * 12f), 0.95f);
+            ReedCluster(new Vector3(138.2f, 0, -42f + i * 12f), 0.95f);
+        }
+        PropBox("ScarecrowShirt", new Vector3(124, 1.42f, 6),
+                new Vector3(0.62f, 0.78f, 0.34f), "fabric", FabricTints[0]);
+        for (int i = 0; i < 3; i++) // ducks on the channel
+        {
+            Vector3 dp = new Vector3(135 + (i - 1) * 0.9f, 0.24f, -18 + i * 15f);
+            Part("Duck", MeshGen.Sphere(0.3f, 10, 8), dp,
+                 new Vector3(0.85f, 0.7f, 1.15f), "fabric",
+                 new Color(0.96f, 0.95f, 0.9f), Vector2.one);
+            Part("DuckHead", MeshGen.Sphere(0.16f, 8, 6),
+                 dp + new Vector3(0, 0.3f, 0.3f), Vector3.one, "fabric",
+                 new Color(0.96f, 0.95f, 0.9f), Vector2.one);
+        }
         for (int i = 0; i < 5; i++)
         {
             var bale = Part("HayBale", MeshGen.TaperedCyl(0.7f, 0.7f, 1.1f, 14),
@@ -390,12 +1089,62 @@ public class MapBuilder : MonoBehaviour
             RefreshMerge(hull);
             Box("BoatBench", new Vector3(0, 0.55f, 0), new Vector3(1.3f, 0.1f, 0.4f),
                 "woodDark", Color.white, 1f, boat.transform, false);
+            Beam(new Vector3(0, 0.8f, 0.6f), new Vector3(0, 3.4f, 0.6f),
+                 0.07f, "woodDark", Color.white, boat.transform);
+            PropBox("FurledSail", new Vector3(0, 2.5f, 0.72f),
+                    new Vector3(0.16f, 1.7f, 0.3f), "fabric",
+                    new Color(0.92f, 0.88f, 0.78f), boat.transform);
+            Basket(new Vector3(0.2f, 0.62f, -1.5f), 1f, boat.transform);
+            Lantern(new Vector3(0, 1.25f, 2.45f), 0.9f, boat.transform);
             Blob(new Vector3(0, -0.25f, 0), 6f, 0.3f, boat.transform);
         }
         for (int i = 0; i < 8; i++)
             Palm(new Vector3(UnityEngine.Random.Range(-165f, -118f), 0,
                              UnityEngine.Random.Range(-95f, 95f)),
                  UnityEngine.Random.Range(0.9f, 1.25f));
+        // v1.2: wet-sand band, foam edges, shells, driftwood, dune
+        // grass, drying-net frames. Water itself stays unmerged.
+        Box("WetSand", new Vector3(-167, 0.17f, 0), new Vector3(15, 0.06f, 210),
+            "sand", new Color(0.8f, 0.7f, 0.56f), 0.25f, null, false);
+        string foamTex = TexOr("groundPatch", "blobShadow");
+        for (int i = 0; i < 15; i++)
+        {
+            float z = -98f + i * 14f;
+            Flat("FoamEdge", new Vector3(-173.5f, 0.22f, z), 3.5f, 13.5f,
+                 foamTex, new Color(1f, 1f, 1f, 0.5f), 0f);
+            Flat("FoamLine", new Vector3(-180.5f, 0.14f, z + 7f), 2.5f, 13.5f,
+                 foamTex, new Color(1f, 1f, 1f, 0.34f), 0f);
+        }
+        for (int i = 0; i < 30; i++)
+            Part("Shell", MeshGen.Sphere(0.14f, 8, 6),
+                 new Vector3(UnityEngine.Random.Range(-168f, -122f), 0.2f,
+                             UnityEngine.Random.Range(-98f, 98f)),
+                 new Vector3(1f, 0.45f, 0.8f), "fabric",
+                 i % 3 == 0 ? new Color(0.95f, 0.85f, 0.8f)
+                            : new Color(0.9f, 0.88f, 0.84f), Vector2.one);
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 a = new Vector3(UnityEngine.Random.Range(-158f, -130f), 0.28f,
+                                    UnityEngine.Random.Range(-85f, 85f));
+            Beam(a, a + new Vector3(UnityEngine.Random.Range(-1f, 1f), 0.12f,
+                                    UnityEngine.Random.Range(2.2f, 3.6f)),
+                 0.17f, "wood", new Color(0.78f, 0.72f, 0.64f));
+        }
+        for (int i = 0; i < 24; i++)
+            GrassTuft(new Vector3(UnityEngine.Random.Range(-121f, -112f), 0.1f,
+                                  UnityEngine.Random.Range(-100f, 100f)),
+                      UnityEngine.Random.Range(0.9f, 1.35f), true);
+        for (int i = 0; i < 3; i++) // net-drying frames near the huts
+        {
+            float z = -42f + i * 55f;
+            PropBox("NetPost", new Vector3(-128f, 1f, z - 1.8f),
+                    new Vector3(0.13f, 2f, 0.13f), "woodDark", Color.white);
+            PropBox("NetPost", new Vector3(-128f, 1f, z + 1.8f),
+                    new Vector3(0.13f, 2f, 0.13f), "woodDark", Color.white);
+            PropBox("DryingNet", new Vector3(-128f, 1.25f, z),
+                    new Vector3(0.05f, 1.35f, 3.5f), "fabric",
+                    new Color(0.72f, 0.78f, 0.72f));
+        }
     }
 
     void BuildVillage(int startHouse, int houseCount)
@@ -428,12 +1177,90 @@ public class MapBuilder : MonoBehaviour
             for (int i = 0; i < 26; i++)
             {
                 float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-                GrassTuft(new Vector3(Mathf.Cos(a) * 11.8f, 0, Mathf.Sin(a) * 11.8f), 1.3f);
+                GrassTuft(new Vector3(Mathf.Cos(a) * 11.8f, 0, Mathf.Sin(a) * 11.8f), 1.3f, true);
             }
+            // v1.2 pond: foam rim, bank rocks, reeds, lily pads, dock.
+            string foamTex = TexOr("groundPatch", "blobShadow");
+            for (int i = 0; i < 20; i++)
+            {
+                float a = i / 20f * Mathf.PI * 2f;
+                Flat("PondFoam", new Vector3(Mathf.Cos(a) * 10.55f, 0.17f,
+                                             Mathf.Sin(a) * 10.55f),
+                     3.4f, 1.1f, foamTex, new Color(1f, 1f, 1f, 0.38f),
+                     -a * Mathf.Rad2Deg + 90f);
+            }
+            for (int i = 0; i < 18; i++)
+            {
+                float a = i / 18f * Mathf.PI * 2f + 0.17f;
+                if (Mathf.Abs(Mathf.Sin(a)) < 0.14f && Mathf.Cos(a) > 0) continue; // dock gap
+                Part("PondRock", MeshGen.Sphere(0.42f, 9, 7),
+                     new Vector3(Mathf.Cos(a) * 11.55f, 0.14f,
+                                 Mathf.Sin(a) * 11.55f),
+                     new Vector3(1.15f, 0.6f, 0.9f), "rock", Color.white,
+                     Vector2.one);
+            }
+            for (int i = 0; i < 10; i++)
+            {
+                float a = i / 10f * Mathf.PI * 2f + 0.45f;
+                ReedCluster(new Vector3(Mathf.Cos(a) * 11.1f, 0.05f,
+                                        Mathf.Sin(a) * 11.1f), 1.05f);
+            }
+            for (int i = 0; i < 8; i++)
+            {
+                float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float r = UnityEngine.Random.Range(2.5f, 8.5f);
+                var padPos = new Vector3(Mathf.Cos(a) * r, 0.16f,
+                                         Mathf.Sin(a) * r);
+                Part("LilyPad", MeshGen.TaperedCyl(0.55f, 0.55f, 0.05f, 12),
+                     padPos, Vector3.one, "leaf", LeafTints[2], Vector2.one);
+                if (i % 3 == 0)
+                    Part("LilyFlower", MeshGen.Sphere(0.17f, 8, 6),
+                         padPos + Vector3.up * 0.14f, Vector3.one, "fabric",
+                         new Color(0.95f, 0.62f, 0.78f), Vector2.one);
+            }
+            for (int i = 0; i < 6; i++) // east dock planks + posts
+                PropBox("DockPlank", new Vector3(8.6f + i * 1.05f, 0.34f, 0),
+                        new Vector3(0.95f, 0.11f, 2.1f), "wood", Color.white);
+            for (int i = 0; i < 3; i++)
+                for (int side = -1; side <= 1; side += 2)
+                    PropBox("DockPost",
+                            new Vector3(9f + i * 2.2f, 0.15f, side * 0.95f),
+                            new Vector3(0.16f, 0.65f, 0.16f), "woodDark",
+                            Color.white);
+            Jar(new Vector3(14.6f, 0, 1.6f), 1.1f);
+            Basket(new Vector3(14.6f, 0, -1.7f), 1.1f);
             // Well + fence ring segments.
             Part("Well", MeshGen.TaperedCyl(0.8f, 0.85f, 0.9f, 14),
                  new Vector3(16, 0.45f, -14), Vector3.one, "stone", Color.white,
                  new Vector2(4f, 1f));
+            for (int side = -1; side <= 1; side += 2)
+                PropBox("WellPost", new Vector3(16 + side * 0.95f, 1.05f, -14),
+                        new Vector3(0.14f, 2.1f, 0.14f), "woodDark", Color.white);
+            Part("WellRoof", MeshGen.Prism(2.7f, 0.75f, 2.1f),
+                 new Vector3(16, 2.1f, -14), Vector3.one, "thatch", Color.white,
+                 new Vector2(3f, 1f));
+            Beam(new Vector3(16, 2.05f, -14), new Vector3(16, 1.25f, -14),
+                 0.03f, "woodDark", Color.white);
+            Part("WellBucket", MeshGen.TaperedCyl(0.2f, 0.26f, 0.36f, 10),
+                 new Vector3(16, 1.05f, -14), Vector3.one, "woodDark",
+                 Color.white, new Vector2(2f, 1f));
+            Jar(new Vector3(17.4f, 0, -13.2f), 1.15f);
+            // Lantern poles at plaza diagonals (off the paths).
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI / 2f + Mathf.PI / 4f;
+                var lp = new Vector3(Mathf.Cos(a) * 24.5f, 0, Mathf.Sin(a) * 24.5f);
+                PropBox("LanternPole", lp + Vector3.up * 1.7f,
+                        new Vector3(0.15f, 3.4f, 0.15f), "woodDark", Color.white,
+                        null, null, true);
+                Beam(lp + Vector3.up * 3.35f,
+                     lp + new Vector3(-Mathf.Cos(a) * 1.1f, 3.35f,
+                                      -Mathf.Sin(a) * 1.1f),
+                     0.06f, "woodDark", Color.white);
+                Lantern(lp + new Vector3(-Mathf.Cos(a) * 1.1f, 2.95f,
+                                         -Mathf.Sin(a) * 1.1f), 1.2f);
+                Blob(lp, 2.6f, 0.26f);
+            }
             for (int i = 0; i < 18; i++)
             {
                 float a = i / 18f * Mathf.PI * 2f;
@@ -454,6 +1281,7 @@ public class MapBuilder : MonoBehaviour
     void House(Transform parent, float w, float d, string wallTex, Color wallTint,
                string roofTex, Color roofTint, bool stilts)
     {
+        int idx = houseCounter++;
         float floorY = stilts ? 1.6f : 0.25f;
         if (stilts)
             for (int sx = -1; sx <= 1; sx += 2)
@@ -461,6 +1289,16 @@ public class MapBuilder : MonoBehaviour
                     Box("Stilt", new Vector3(sx * (w / 2f - 0.4f), floorY / 2f,
                         sz * (d / 2f - 0.4f)), new Vector3(0.28f, floorY, 0.28f),
                         "woodDark", Color.white, 1f, parent);
+        if (stilts) // diagonal braces between the stilts
+            for (int sz = -1; sz <= 1; sz += 2)
+            {
+                Beam(new Vector3(-w / 2f + 0.4f, 0.15f, sz * (d / 2f - 0.4f)),
+                     new Vector3(w / 2f - 0.4f, floorY - 0.1f, sz * (d / 2f - 0.4f)),
+                     0.07f, "woodDark", Color.white, parent);
+                Beam(new Vector3(w / 2f - 0.4f, 0.15f, sz * (d / 2f - 0.4f)),
+                     new Vector3(-w / 2f + 0.4f, floorY - 0.1f, sz * (d / 2f - 0.4f)),
+                     0.07f, "woodDark", Color.white, parent);
+            }
         Box("HouseBody", new Vector3(0, floorY + 1.35f, 0),
             new Vector3(w, 2.7f, d), wallTex, wallTint, 0.45f, parent);
         var roof = Part("HouseRoof", MeshGen.Prism(w + 1.4f, 1.9f, d + 1.4f),
@@ -470,20 +1308,146 @@ public class MapBuilder : MonoBehaviour
         // Door + windows on the front face.
         Box("Door", new Vector3(0, floorY + 1.05f, d / 2f + 0.04f),
             new Vector3(0.95f, 2.1f, 0.08f), "woodDark", Color.white, 1f, parent, false);
+        Color glassTint = idx % 3 == 0 ? new Color(1f, 0.85f, 0.55f) : Color.white;
         for (int s = -1; s <= 1; s += 2)
         {
             Box("WindowFrame", new Vector3(s * w * 0.3f, floorY + 1.7f, d / 2f + 0.03f),
                 new Vector3(1.05f, 1.15f, 0.07f), "woodDark", Color.white, 1f, parent, false);
             Box("Window", new Vector3(s * w * 0.3f, floorY + 1.7f, d / 2f + 0.07f),
-                new Vector3(0.9f, 1f, 0.05f), "glass", Color.white, 1f, parent, false);
+                new Vector3(0.9f, 1f, 0.05f), "glass", glassTint, 1f, parent, false);
+            // Curtain half + open shutters.
+            PropBox("Curtain", new Vector3(s * w * 0.3f - 0.22f, floorY + 1.72f,
+                    d / 2f + 0.11f), new Vector3(0.42f, 0.96f, 0.03f),
+                    "fabric", FabricTints[idx % 5], parent);
+            for (int sh = -1; sh <= 1; sh += 2)
+                PropBox("Shutter", new Vector3(s * w * 0.3f + sh * 0.72f,
+                        floorY + 1.7f, d / 2f + 0.16f),
+                        new Vector3(0.42f, 1.08f, 0.05f), "wood",
+                        FabricTints[(idx + 2) % 5], parent,
+                        Quaternion.Euler(0, sh * 28f, 0));
             Box("SideWindow", new Vector3(s * (w / 2f + 0.04f), floorY + 1.7f, 0),
-                new Vector3(0.07f, 1f, 0.95f), "glass", Color.white, 1f, parent, false);
+                new Vector3(0.07f, 1f, 0.95f), "glass", glassTint, 1f, parent, false);
         }
+        // v1.2 house detail: gable infill, ridge/eave trim, wall-base
+        // and under-eave shadow strips, porch with railing + lanterns.
+        for (int gz = -1; gz <= 1; gz += 2)
+            Part("Gable", MeshGen.Prism(w - 0.1f, 1.78f, 0.16f),
+                 new Vector3(0, floorY + 2.68f, gz * (d / 2f + 0.72f)), // inset panel on roof gable end
+                 Vector3.one, wallTex, wallTint, new Vector2(3f, 1f),
+                 NZMatKind.Diffuse, parent);
+        PropBox("RidgeBeam", new Vector3(0, floorY + 4.62f, 0),
+                new Vector3(0.2f, 0.2f, d + 1.65f), "woodDark", Color.white, parent);
+        for (int s = -1; s <= 1; s += 2)
+            PropBox("EaveTrim", new Vector3(s * (w / 2f + 0.68f), floorY + 2.66f, 0),
+                    new Vector3(0.13f, 0.26f, d + 1.45f), "woodDark",
+                    Color.white, parent);
+        PropBox("WallBaseAO", new Vector3(0, floorY + 0.2f, 0),
+                new Vector3(w + 0.08f, 0.4f, d + 0.08f), "woodDark",
+                new Color(0.42f, 0.36f, 0.3f), parent);
+        PropBox("EaveShadow", new Vector3(0, floorY + 2.52f, 0),
+                new Vector3(w + 0.08f, 0.3f, d + 0.08f), "woodDark",
+                new Color(0.5f, 0.44f, 0.38f), parent);
+        // Porch deck, posts, sloped porch roof, railing (gap at stairs).
+        PropBox("PorchDeck", new Vector3(0, floorY - 0.04f, d / 2f + 0.85f),
+                new Vector3(w * 0.86f, 0.16f, 1.8f), "wood", Color.white,
+                parent, null, true);
+        for (int s = -1; s <= 1; s += 2)
+        {
+            PropBox("PorchPost", new Vector3(s * (w * 0.4f), floorY / 2f + 1.21f,
+                    d / 2f + 1.62f), new Vector3(0.16f, floorY + 2.42f, 0.16f),
+                    "woodDark", Color.white, parent);
+            Beam(new Vector3(s * 0.85f, floorY + 0.92f, d / 2f + 1.68f),
+                 new Vector3(s * w * 0.4f, floorY + 0.92f, d / 2f + 1.68f),
+                 0.055f, "woodDark", Color.white, parent);
+            for (int bal = 0; bal < 3; bal++)
+                PropBox("Baluster",
+                        new Vector3(s * (1.25f + bal * 0.75f), floorY + 0.48f,
+                                    d / 2f + 1.68f),
+                        new Vector3(0.08f, 0.88f, 0.08f), "wood", Color.white,
+                        parent);
+            Beam(new Vector3(s * w * 0.4f, floorY + 2.32f, d / 2f + 1.62f),
+                 new Vector3(s * w * 0.4f, floorY + 2.02f, d / 2f + 1.62f),
+                 0.025f, "woodDark", Color.white, parent);
+            Lantern(new Vector3(s * w * 0.4f, floorY + 1.88f, d / 2f + 1.62f),
+                    0.95f, parent);
+        }
+        var porchRoof = Part("PorchRoof", MeshGen.Prism(w * 0.94f, 0.55f, 2.15f),
+             new Vector3(0, floorY + 2.42f, d / 2f + 0.82f), Vector3.one,
+             roofTex, roofTint, new Vector2(4f, 1f), NZMatKind.Diffuse, parent);
+        EnsureCollider<BoxCollider>(porchRoof);
         if (stilts)
+        {
             for (int i = 0; i < 5; i++)
                 Box("HouseStair", new Vector3(0, floorY - 0.16f - i * 0.32f,
                     d / 2f + 0.5f + i * 0.42f), new Vector3(1.3f, 0.12f, 0.45f),
                     "wood", Color.white, 1f, parent, i == 4);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Beam(new Vector3(s * 0.68f, floorY + 0.05f, d / 2f + 0.35f),
+                     new Vector3(s * 0.68f, 0.12f, d / 2f + 2.45f),
+                     0.07f, "woodDark", Color.white, parent); // stringer
+                Beam(new Vector3(s * 0.72f, floorY + 0.95f, d / 2f + 0.4f),
+                     new Vector3(s * 0.72f, 0.95f, d / 2f + 2.4f),
+                     0.05f, "woodDark", Color.white, parent); // handrail
+            }
+        }
+        else
+            PropBox("DoorStep", new Vector3(0, 0.14f, d / 2f + 0.55f),
+                    new Vector3(1.4f, 0.28f, 0.8f), "stone", Color.white,
+                    parent, null, true);
+        // Yard props (varied by house): jars, baskets, crates,
+        // firewood, banana plant, fence with gate, clothesline.
+        Jar(new Vector3(-w / 2f + 0.7f, 0, d / 2f + 2.3f), 1.2f, parent);
+        Jar(new Vector3(-w / 2f + 1.45f, 0, d / 2f + 2.55f), 0.9f, parent);
+        Basket(new Vector3(w / 2f - 0.8f, 0, d / 2f + 2.4f), 1.2f, parent);
+        PropBox("YardCrate", new Vector3(w / 2f + 0.75f, 0.42f, d / 2f + 1.1f),
+                new Vector3(0.88f, 0.84f, 0.88f), "crate", Color.white, parent,
+                Quaternion.Euler(0, idx * 19f, 0), true);
+        if (idx % 2 == 0) // firewood stack
+            for (int log = 0; log < 6; log++)
+            {
+                var logGo = Part("Firewood",
+                     MeshGen.TaperedCyl(0.13f, 0.13f, 1.05f, 8),
+                     new Vector3(-w / 2f - 0.85f, 0.16f + (log / 3) * 0.27f,
+                                 -0.7f + (log % 3) * 0.3f),
+                     Vector3.one, "woodDark", Color.white, new Vector2(2f, 1f),
+                     NZMatKind.Diffuse, parent);
+                logGo.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+                RefreshMerge(logGo);
+            }
+        BananaPlant(new Vector3(-w / 2f - 2.3f, 0, d / 2f - 0.8f), 1.1f, parent);
+        if (stilts) // front fence with a gate gap at the stairs
+        {
+            for (int s = -1; s <= 1; s += 2)
+            {
+                PropBox("YardFence", new Vector3(s * (w / 4f + 1.05f), 0.48f,
+                        d / 2f + 4.3f), new Vector3(w / 2f - 0.4f, 0.72f, 0.09f),
+                        "wood", new Color(0.92f, 0.86f, 0.76f), parent);
+                PropBox("GatePost", new Vector3(s * 0.95f, 0.62f, d / 2f + 4.3f),
+                        new Vector3(0.16f, 1.24f, 0.16f), "woodDark",
+                        Color.white, parent);
+                Lantern(new Vector3(s * 0.95f, 1.42f, d / 2f + 4.3f), 0.85f,
+                        parent);
+            }
+        }
+        if (idx % 2 == 1) // clothesline to a yard pole
+        {
+            Vector3 poleTop = new Vector3(w / 2f + 3.1f, 2.25f, d / 2f + 3.2f);
+            PropBox("ClothesPole", new Vector3(poleTop.x, 1.12f, poleTop.z),
+                    new Vector3(0.13f, 2.25f, 0.13f), "woodDark", Color.white,
+                    parent);
+            Vector3 anchor = new Vector3(w * 0.4f, floorY + 2.25f, d / 2f + 1.62f);
+            Beam(anchor, poleTop, 0.025f, "woodDark", Color.white, parent);
+            for (int cl = 0; cl < 3; cl++)
+            {
+                Vector3 cp = Vector3.Lerp(anchor, poleTop, 0.3f + cl * 0.22f);
+                PropBox("Cloth", cp + Vector3.down * 0.48f,
+                        new Vector3(0.74f, 0.92f, 0.045f), "fabric",
+                        FabricTints[(idx + cl) % 5], parent,
+                        Quaternion.Euler(0, -32f, cl % 2 == 0 ? 3f : -3f));
+            }
+        }
+        SignPost(new Vector3(1.9f, 0, d / 2f + 3.4f), idx * 13f, parent);
         Blob(Vector3.zero, Mathf.Max(w, d) + 3.5f, 0.32f, parent);
     }
 
@@ -506,12 +1470,51 @@ public class MapBuilder : MonoBehaviour
             else Bush(new Vector3(x, 0, z), UnityEngine.Random.Range(0.9f, 1.6f));
             placed++;
         }
-        for (int i = 0; i < 55; i++)
+        for (int i = 0; i < 42; i++)
         {
             float x = UnityEngine.Random.Range(-175f, 175f);
             float z = UnityEngine.Random.Range(-175f, 175f);
             if (ScatterOk(x, z)) GrassTuft(new Vector3(x, 0, z),
                                            UnityEngine.Random.Range(0.8f, 1.5f));
+        }
+        // v1.2 density where the camera actually is: village ring,
+        // spawn clearing and market front (off paths/houses/plaza).
+        for (int i = 0; i < 20; i++)
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(23f, 62f);
+            float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+            if (NearPath(x, z, 3.4f) || NearHouse(x, z)) continue;
+            if (i % 6 == 5) FlowerPatch(new Vector3(x, 0, z), 1.15f);
+            else if (i % 7 == 6) Bush(new Vector3(x, 0, z),
+                                      UnityEngine.Random.Range(0.9f, 1.4f));
+            else GrassTuft(new Vector3(x, 0, z),
+                           UnityEngine.Random.Range(0.95f, 1.5f), true);
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(6.5f, 16f);
+            float x = -80 + Mathf.Cos(a) * r, z = -60 + Mathf.Sin(a) * r;
+            if (NearPath(x, z, 3.2f)) continue;
+            if (i % 4 == 3) FlowerPatch(new Vector3(x, 0, z), 1.1f);
+            else GrassTuft(new Vector3(x, 0, z), 1.2f, true);
+        }
+        for (int i = 0; i < 7; i++)
+        {
+            float x = UnityEngine.Random.Range(-42f, 42f);
+            float z = UnityEngine.Random.Range(-106f, -95f);
+            if (NearPath(x, z, 3.2f)) continue;
+            if (i % 3 == 2) Bush(new Vector3(x, 0, z), 1.1f);
+            else GrassTuft(new Vector3(x, 0, z), 1.15f, true);
+        }
+        if (batch % 2 == 0) // banana clump on the village outskirts
+        {
+            float a = batch * 1.7f + 0.8f;
+            BananaPlant(new Vector3(Mathf.Cos(a) * 60f, 0, Mathf.Sin(a) * 60f),
+                        1.25f);
+            BananaPlant(new Vector3(Mathf.Cos(a) * 62.5f, 0,
+                                    Mathf.Sin(a) * 62.5f + 1.5f), 1f);
         }
     }
 
@@ -536,25 +1539,50 @@ public class MapBuilder : MonoBehaviour
             Quaternion.Euler(UnityEngine.Random.Range(-4f, 4f),
                              UnityEngine.Random.Range(0f, 360f), 0);
         float lean = UnityEngine.Random.Range(-0.06f, 0.06f);
+        string barkTex = TexOr("palmBark", "woodDark");
         Vector3 top = Vector3.zero;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
         {
-            top = new Vector3(lean * i * i, 2.1f + i * 2f, 0);
-            var seg = Part("Trunk", MeshGen.TaperedCyl(0.24f - i * 0.04f,
-                 0.20f - i * 0.04f, 2.2f, 9), top, Vector3.one * s,
-                 "woodDark", new Color(0.85f, 0.78f, 0.7f), new Vector2(2f, 2f),
+            top = new Vector3(lean * i * i, 1.15f + i * 1.72f, 0);
+            var seg = Part("Trunk", MeshGen.TaperedCyl(0.25f - i * 0.035f,
+                 0.215f - i * 0.035f, 1.85f, 9), top, Vector3.one * s,
+                 barkTex, new Color(0.88f, 0.8f, 0.72f), new Vector2(2f, 2f),
                  NZMatKind.Diffuse, palm.transform);
             seg.transform.localRotation = Quaternion.Euler(0, 0, lean * -40f);
             RefreshMerge(seg);
+            if (i > 0) // trunk ring at each joint
+                Part("TrunkRing", MeshGen.TaperedCyl(0.27f - i * 0.035f,
+                     0.27f - i * 0.035f, 0.14f, 9),
+                     new Vector3(lean * i * i, (0.32f + i * 1.72f) * s, 0),
+                     Vector3.one * s, barkTex, new Color(0.72f, 0.64f, 0.56f),
+                     new Vector2(2f, 1f), NZMatKind.Diffuse, palm.transform);
         }
-        Vector3 crown = new Vector3(lean * 6f, 7.3f * s, 0);
-        Part("Coconuts", MeshGen.Sphere(0.34f, 10, 8), crown + Vector3.down * 0.25f,
-             Vector3.one, "fabric", new Color(0.45f, 0.55f, 0.25f), Vector2.one,
+        Part("PalmBase", MeshGen.TaperedCyl(0.42f, 0.28f, 0.55f, 10),
+             new Vector3(0, 0.26f * s, 0), Vector3.one * s, barkTex,
+             new Color(0.8f, 0.72f, 0.64f), new Vector2(2f, 1f),
              NZMatKind.Diffuse, palm.transform);
-        for (int i = 0; i < 8; i++)
+        Vector3 crown = new Vector3(lean * 10f, 6.6f + 0.7f * s, 0); // sits on trunk top at any scale
+        for (int i = 0; i < 4; i++) // coconut cluster
         {
-            float a = i / 8f * 360f + UnityEngine.Random.Range(-12f, 12f);
-            float droop = UnityEngine.Random.Range(12f, 30f);
+            float ca = i / 4f * Mathf.PI * 2f + 0.4f;
+            Part("Coconut", MeshGen.Sphere(0.21f, 9, 7),
+                 crown + new Vector3(Mathf.Cos(ca) * 0.3f, -0.32f,
+                                     Mathf.Sin(ca) * 0.3f),
+                 Vector3.one, "fabric", new Color(0.45f, 0.55f, 0.25f),
+                 Vector2.one, NZMatKind.Diffuse, palm.transform);
+        }
+        // Dry frond skirt under the crown.
+        Part("FrondSkirt", MeshGen.Cone(0.95f, 1.15f, 11),
+             crown + Vector3.down * 0.62f, Vector3.one * s, "thatch",
+             new Color(0.82f, 0.72f, 0.5f), new Vector2(4f, 1f),
+             NZMatKind.Diffuse, palm.transform, true,
+             Quaternion.Euler(180f, 0, 0));
+        for (int i = 0; i < 11; i++)
+        {
+            float a = i / 11f * 360f + UnityEngine.Random.Range(-12f, 12f);
+            // Two layers: upright young fronds + drooping old ones.
+            float droop = i % 3 == 0 ? UnityEngine.Random.Range(2f, 14f)
+                                     : UnityEngine.Random.Range(18f, 42f);
             // Two angled quads per frond (V cross-section) so the
             // crown reads as foliage from every angle, not a disc.
             for (int side = -1; side <= 1; side += 2)
@@ -588,8 +1616,23 @@ public class MapBuilder : MonoBehaviour
         Part("Trunk", MeshGen.TaperedCyl(0.30f, 0.18f, 3.2f, 10),
              new Vector3(0, 1.6f * s, 0), Vector3.one * s, "woodDark",
              Color.white, new Vector2(2f, 2f), NZMatKind.Diffuse, tree.transform);
-        Color leafTint = new Color(UnityEngine.Random.Range(0.8f, 1.05f),
-                                   UnityEngine.Random.Range(0.95f, 1.1f), 0.85f);
+        Part("RootFlare", MeshGen.TaperedCyl(0.52f, 0.3f, 0.6f, 10),
+             new Vector3(0, 0.28f * s, 0), Vector3.one * s, "woodDark",
+             new Color(0.85f, 0.8f, 0.75f), new Vector2(2f, 1f),
+             NZMatKind.Diffuse, tree.transform);
+        Color leafTint = LeafTints[UnityEngine.Random.Range(0, LeafTints.Length)];
+        // Branches reaching into the canopy blobs.
+        Beam(new Vector3(0, 2.7f * s, 0), new Vector3(1.05f * s, 3.9f * s, 0.35f * s),
+             0.11f, "woodDark", Color.white, tree.transform);
+        Beam(new Vector3(0, 2.85f * s, 0), new Vector3(-1f * s, 4.05f * s, -0.3f * s),
+             0.11f, "woodDark", Color.white, tree.transform);
+        Beam(new Vector3(0, 3f * s, 0), new Vector3(0.15f * s, 4.6f * s, -0.55f * s),
+             0.1f, "woodDark", Color.white, tree.transform);
+        // Darker inner canopy gives the crown depth.
+        Part("CanopyCore", MeshGen.Sphere(1.55f, 12, 9),
+             new Vector3(0, 4.05f * s, 0), new Vector3(s, s * 0.8f, s),
+             "leaf", new Color(0.55f, 0.72f, 0.52f), new Vector2(3f, 2f),
+             NZMatKind.Diffuse, tree.transform);
         Part("Canopy", MeshGen.Sphere(1.9f, 14, 10), new Vector3(0, 4.3f * s, 0),
              new Vector3(s, s * 0.85f, s), "leaf", leafTint, new Vector2(3f, 2f),
              NZMatKind.Diffuse, tree.transform);
@@ -599,6 +1642,19 @@ public class MapBuilder : MonoBehaviour
         Part("Canopy3", MeshGen.Sphere(1.15f, 12, 9),
              new Vector3(-1.05f * s, 3.8f * s, -0.3f * s), Vector3.one * s,
              "leaf", leafTint, new Vector2(2f, 2f), NZMatKind.Diffuse, tree.transform);
+        FoliageCards(new Vector3(0, 4.25f * s, 0), 1.95f * s, 6, s,
+                     tree.transform);
+        if (UnityEngine.Random.value < 0.45f) // fruit dots (mango-like)
+            for (int i = 0; i < 6; i++)
+            {
+                float fa = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                Part("Fruit", MeshGen.Sphere(0.13f, 8, 6),
+                     new Vector3(Mathf.Cos(fa) * 1.8f * s,
+                                 UnityEngine.Random.Range(3.4f, 4.6f) * s,
+                                 Mathf.Sin(fa) * 1.8f * s),
+                     Vector3.one, "fabric", new Color(0.95f, 0.65f, 0.2f),
+                     Vector2.one, NZMatKind.Diffuse, tree.transform);
+            }
         Blob(Vector3.zero, 5.5f * s, 0.32f, tree.transform);
         var col = Box("TreeCollider", new Vector3(0, 1.8f, 0),
             new Vector3(0.7f, 3.6f, 0.7f), "woodDark", Color.white, 1f, tree.transform);
@@ -615,11 +1671,19 @@ public class MapBuilder : MonoBehaviour
             Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
         RefreshMerge(rock);
         EnsureCollider<SphereCollider>(rock);
+        Part("RockSatellite", MeshGen.Sphere(0.42f, 9, 7),
+             pos + new Vector3(0.75f * s, -0.12f, 0.35f * s),
+             new Vector3(s, s * 0.55f, s * 0.8f), "rock",
+             new Color(0.92f, 0.9f, 0.88f), new Vector2(2f, 1f));
         Blob(pos, 2.2f * s, 0.3f);
     }
 
     void Bush(Vector3 pos, float s)
     {
+        Part("BushCore", MeshGen.Sphere(0.62f, 10, 8),
+             pos + Vector3.up * 0.5f * s, new Vector3(s, s * 0.75f, s),
+             "leaf", new Color(0.6f, 0.78f, 0.55f), new Vector2(2f, 1f));
+        FoliageCards(pos + Vector3.up * 0.62f * s, 0.72f * s, 3, s * 0.62f);
         for (int i = 0; i < 2; i++)
         {
             var quad = Part("Bush", MeshGen.Quad(1.7f, 1.15f),
@@ -632,14 +1696,16 @@ public class MapBuilder : MonoBehaviour
         Blob(pos, 2f * s, 0.28f);
     }
 
-    void GrassTuft(Vector3 pos, float s)
+    void GrassTuft(Vector3 pos, float s, bool lush = false)
     {
-        for (int i = 0; i < 2; i++)
+        Color tint = UnityEngine.Random.value < 0.5f
+            ? Color.white : new Color(0.88f, 1f, 0.82f);
+        for (int i = 0; i < (lush ? 3 : 2); i++)
         {
             var quad = Part("GrassTuft", MeshGen.Quad(0.85f, 0.6f),
                  pos + Vector3.up * 0.28f * s, Vector3.one * s, "grassTuft",
-                 Color.white, Vector2.one, NZMatKind.Cutout);
-            quad.transform.localRotation = Quaternion.Euler(0, i * 90f +
+                 tint, Vector2.one, NZMatKind.Cutout);
+            quad.transform.localRotation = Quaternion.Euler(0, i * 60f +
                 UnityEngine.Random.Range(0f, 40f), 0);
             RefreshMerge(quad);
         }

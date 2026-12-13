@@ -1,6 +1,9 @@
 // N Zone — ZoneManager.cs
 // Shrinking safe zone: a cylinder that contracts in phases.
 // Outside the zone, players and bots take damage over time.
+// v1.2.0: the centre is seeded per match (SeededVariation) via
+// ResetForMatch, and each shrink phase warns the player once with
+// sound + haptics.
 using UnityEngine;
 
 public class ZoneManager : MonoBehaviour
@@ -15,19 +18,53 @@ public class ZoneManager : MonoBehaviour
     public float CurrentRadius { get; private set; }
     public Vector3 Centre { get; private set; }
     public float TimeToNextPhase { get; private set; }
+    public bool IsShrinking => shrinking;
 
     float timer;
     float damageAccumulator;
     bool shrinking;
+    bool warnedThisPhase;
+    bool resetForMatch;
     Transform player;
 
     void Start()
     {
+        // ResetForMatch (seeded centre) may already have run during
+        // loading setup; never stomp it back to the origin.
+        if (!resetForMatch) ResetForMatch(Vector3.zero);
+        if (player == null)
+            player = GameObject.FindGameObjectWithTag("Player")?.transform;
+    }
+
+    // Moves the zone centre without touching radius/timers.
+    public void SetCentre(Vector3 centre)
+    {
+        Centre = new Vector3(centre.x, 0f, centre.z);
+    }
+
+    // Full per-match reset around the seeded centre: full radius,
+    // fresh wait timer, no shrinking, damage/warning state cleared.
+    public void ResetForMatch(Vector3 centre)
+    {
+        SetCentre(centre);
         CurrentRadius = startRadius;
-        Centre = Vector3.zero;
         timer = waitDuration;
         TimeToNextPhase = waitDuration;
-        player = GameObject.FindGameObjectWithTag("Player")?.transform;
+        shrinking = false;
+        warnedThisPhase = false;
+        damageAccumulator = 0f;
+        resetForMatch = true;
+        if (player == null)
+            player = GameObject.FindGameObjectWithTag("Player")?.transform;
+        if (HUD.Instance != null) HUD.Instance.RefreshZone(TimeToNextPhase, CurrentRadius);
+    }
+
+    void WarnOnce()
+    {
+        if (warnedThisPhase) return;
+        warnedThisPhase = true;
+        NZoneAudio.PlayZoneWarning();
+        NZoneHaptics.ZonePulse();
     }
 
     void Update()
@@ -35,10 +72,25 @@ public class ZoneManager : MonoBehaviour
         if (GameManager.Instance != null && GameManager.Instance.State != MatchState.Playing) return;
         timer -= Time.deltaTime;
         TimeToNextPhase = Mathf.Max(0f, timer);
+
+        // Warn once per phase: 5 s before a shrink starts, and again
+        // (next phase) the moment shrinking actually begins.
+        if (!shrinking && timer <= 5f) WarnOnce();
+
         if (timer <= 0f)
         {
-            if (!shrinking) { shrinking = true; timer = phaseDuration; }
-            else { shrinking = false; timer = waitDuration; }
+            if (!shrinking)
+            {
+                shrinking = true;
+                timer = phaseDuration;
+                WarnOnce(); // no-op if the 5 s warning already fired
+            }
+            else
+            {
+                shrinking = false;
+                timer = waitDuration;
+                warnedThisPhase = false;
+            }
         }
         if (shrinking && CurrentRadius > endRadius)
             CurrentRadius = Mathf.Max(endRadius, CurrentRadius - (startRadius - endRadius) / phaseDuration * Time.deltaTime * 0.2f);
@@ -47,7 +99,8 @@ public class ZoneManager : MonoBehaviour
 
         // Damage anyone outside the zone. Accumulate fractional
         // damage: CeilToInt(5 * dt) was 1 HP per FRAME (~60 dps).
-        if (player != null && Vector3.Distance(player.position, Centre) > CurrentRadius)
+        // Flat (XZ) distance so hill height never counts as "outside".
+        if (player != null && !IsInside(player.position))
         {
             var h = player.GetComponent<Health>();
             if (h != null && !h.IsDead)
@@ -64,5 +117,10 @@ public class ZoneManager : MonoBehaviour
         else damageAccumulator = 0f;
     }
 
-    public bool IsInside(Vector3 pos) => Vector3.Distance(pos, Centre) <= CurrentRadius;
+    public bool IsInside(Vector3 pos)
+    {
+        float dx = pos.x - Centre.x;
+        float dz = pos.z - Centre.z;
+        return dx * dx + dz * dz <= CurrentRadius * CurrentRadius;
+    }
 }

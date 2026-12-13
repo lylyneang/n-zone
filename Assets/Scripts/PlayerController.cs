@@ -23,12 +23,15 @@ public class PlayerController : MonoBehaviour
     Camera cam;
     float pitch;
     Vector3 velocity;
+    Vector3 lastPos;
+    float strideAccum;
 
     void Awake()
     {
         controller = GetComponent<CharacterController>();
         health = GetComponent<Health>();
         cam = Camera.main;
+        lastPos = transform.position;
         health.onDeath += _ => GameManager.Instance?.RegisterDeath(true);
         // HUD HP can never go stale, whatever damaged the player.
         health.onChanged += () =>
@@ -62,6 +65,20 @@ public class PlayerController : MonoBehaviour
         velocity.y -= 20f * Time.deltaTime;
         if (controller.isGrounded && Input.GetButtonDown("Jump")) velocity.y = jumpForce;
         controller.Move((move + new Vector3(0f, velocity.y, 0f)) * Time.deltaTime);
+        // Footsteps: distance-based stride while grounded and moving.
+        Vector3 delta = transform.position - lastPos;
+        lastPos = transform.position;
+        if (controller.isGrounded)
+        {
+            strideAccum += new Vector2(delta.x, delta.z).magnitude;
+            float stride = speed > walkSpeed ? 3.0f : 2.3f;
+            if (strideAccum >= stride)
+            {
+                strideAccum = 0f;
+                NZoneAudio.PlayFootstep(transform.position, true);
+            }
+        }
+        else strideAccum = 0f;
         // Anti-fall safety: if anything ever drops the player through
         // the world, put them back on the ground instead of dying.
         if (transform.position.y < -5f)
@@ -87,8 +104,18 @@ public class PlayerController : MonoBehaviour
     {
         int absorbed = Mathf.Min(armour, damage / 2);
         armour -= absorbed;
+        int hpBefore = health.CurrentHealth;
         health.TakeDamage(damage - absorbed, attacker);
         if (HUD.Instance != null) HUD.Instance.RefreshHealth(health.CurrentHealth, health.maxHealth, armour);
+        // Hurt feedback only when HP actually dropped (spawn
+        // protection silently absorbs hits): sound + buzz + red
+        // vignette flash, so damage reads even with sound off.
+        if (health.CurrentHealth < hpBefore)
+        {
+            NZoneAudio.PlayHurt();
+            NZoneHaptics.Hurt();
+            if (HUD.Instance != null) HUD.Instance.FlashHurt();
+        }
     }
 
     public void DeployWall()
@@ -97,6 +124,7 @@ public class PlayerController : MonoBehaviour
         coverWalls--;
         Vector3 pos = transform.position + transform.forward * 2f;
         CoverWall.Spawn(pos, transform.rotation);
+        NZoneAudio.PlayWall();
         if (HUD.Instance != null) HUD.Instance.RefreshWalls(coverWalls);
     }
 
