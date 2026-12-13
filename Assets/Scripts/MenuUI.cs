@@ -143,6 +143,7 @@ public class MenuUI : MonoBehaviour
     Text profileAvatarText;
     Text profileLevelText;
     Text profileCoinsText;
+    Text profileGemsText;
     LocalizedLabel profileHeroLabel;
     readonly Dictionary<string, GameObject> lobbyPanels =
         new Dictionary<string, GameObject>();
@@ -831,10 +832,14 @@ public class MenuUI : MonoBehaviour
 
     // ---------- main menu ----------
 
-    // Lyly's specified lobby layout (original N Zone design):
-    // TOP profile + shop + setting, CENTRE animated selected hero
-    // on the Phnom stage, BOTTOM invite friends + difficulty + PLAY.
-    // UI builds instantly; the 3D stage is deferred behind it.
+    // Lobby layout (Lyly reference style language, original
+    // N Zone design): TOP profile + coins/gems + N ZONE title +
+    // friends/mail/shop/settings/language icons, event banner
+    // top-left, CENTRE animated hero on the glowing-arch stage
+    // with cycling arrows + name pill, BOTTOM-LEFT wardrobe/
+    // preset/invite, BOTTOM-RIGHT missions + mode/difficulty
+    // card + big gold PLAY. UI builds instantly on the first
+    // frame; the 3D stage is deferred behind it.
     void BuildMenu()
     {
         menuCanvas = MakeCanvas("MenuCanvas", 20);
@@ -871,10 +876,10 @@ public class MenuUI : MonoBehaviour
             new Color(0.01f, 0.04f, 0.07f, 0.66f),
             new Color(1f, 0.80f, 0.42f, 0.35f));
 
-        // TOP-LEFT: profile card (avatar, name, level, coins).
+        // TOP-LEFT: profile card (avatar, name, level).
         profileButton = MakePanelButton(menuCanvas, "ProfileButton",
-            ButtonDark, new Vector2(0f, 1f), new Vector2(158f, -42f),
-            new Vector2(300f, 68f), () => OpenLobbyPanel("profile"));
+            ButtonDark, new Vector2(0f, 1f), new Vector2(148f, -42f),
+            new Vector2(280f, 68f), () => OpenLobbyPanel("profile"));
         StyleRounded(profileButton, SlateTop, SlateBottom, GoldTrim);
         var avatarFrame = MakePanel(profileButton.gameObject, "AvatarFrame",
             AccentGold, new Vector2(0f, 0.5f), new Vector2(42f, 0f),
@@ -898,103 +903,212 @@ public class MenuUI : MonoBehaviour
             17, AccentGold, new Vector2(0f, 0.5f), new Vector2(132f, -18f),
             new Vector2(104f, 30f), 23f);
         profileLevelText = MakeText(profileButton.gameObject, "ProfileLevel",
-            "Lv. 1", 20, Color.white, new Vector2(1f, 0.5f),
-            new Vector2(-42f, 16f), new Vector2(76f, 34f));
-        MakeCircle(profileButton.gameObject, "CoinDot", AccentGold,
-            new Vector2(1f, 0.5f), new Vector2(-74f, -18f),
-            new Vector2(17f, 17f));
-        profileCoinsText = MakeText(profileButton.gameObject, "ProfileCoins",
-            "0", 20, Color.white, new Vector2(1f, 0.5f),
-            new Vector2(-34f, -18f), new Vector2(56f, 34f),
+            "Lv. 1", 20, AccentGold, new Vector2(1f, 0.5f),
+            new Vector2(-40f, 0f), new Vector2(72f, 34f));
+
+        // Currency counters (display values; tap opens the shop).
+        var coinsBtn = MakePanelButton(menuCanvas, "CoinsButton",
+            ButtonDark, new Vector2(0f, 1f), new Vector2(368f, -42f),
+            new Vector2(144f, 52f), () => OpenLobbyPanel("shop"));
+        StyleRounded(coinsBtn, SlateTop, SlateBottom, GoldTrim);
+        MakeCircle(coinsBtn.gameObject, "CoinDot", AccentGold,
+            new Vector2(0f, 0.5f), new Vector2(26f, 0f),
+            new Vector2(26f, 26f)).GetComponent<Image>().raycastTarget = false;
+        MakeText(coinsBtn.gameObject, "CoinMark", "C", 17,
+            new Color(0.35f, 0.20f, 0.02f), new Vector2(0f, 0.5f),
+            new Vector2(26f, 0f), new Vector2(26f, 26f));
+        profileCoinsText = MakeText(coinsBtn.gameObject, "CoinsValue",
+            "0", 22, Color.white, new Vector2(0f, 0.5f),
+            new Vector2(78f, 0f), new Vector2(62f, 34f),
             TextAnchor.MiddleLeft);
+        MakeText(coinsBtn.gameObject, "CoinsPlus", "+", 24, AccentGold,
+            new Vector2(1f, 0.5f), new Vector2(-16f, 0f),
+            new Vector2(28f, 34f));
+        var gemsBtn = MakePanelButton(menuCanvas, "GemsButton",
+            ButtonDark, new Vector2(0f, 1f), new Vector2(516f, -42f),
+            new Vector2(132f, 52f), () => OpenLobbyPanel("shop"));
+        StyleRounded(gemsBtn, SlateTop, SlateBottom,
+            new Color(0.45f, 0.85f, 1f, 0.9f));
+        MakeText(gemsBtn.gameObject, "GemMark", "◆", 24,
+            new Color(0.35f, 0.80f, 1f), new Vector2(0f, 0.5f),
+            new Vector2(26f, 0f), new Vector2(30f, 34f));
+        profileGemsText = MakeText(gemsBtn.gameObject, "GemsValue",
+            "0", 22, Color.white, new Vector2(0f, 0.5f),
+            new Vector2(72f, 0f), new Vector2(56f, 34f),
+            TextAnchor.MiddleLeft);
+        MakeText(gemsBtn.gameObject, "GemsPlus", "+", 24,
+            new Color(0.45f, 0.85f, 1f), new Vector2(1f, 0.5f),
+            new Vector2(-16f, 0f), new Vector2(28f, 34f));
 
-        // Centre title.
-        MakeText(menuCanvas, "TitleShadow", "N ZONE", 44,
+        // N ZONE title, right of the counters (reference layout).
+        MakeText(menuCanvas, "TitleShadow", "N ZONE", 42,
             new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0.5f, 1f), new Vector2(3f, -31f), new Vector2(340f, 56f));
-        MakeText(menuCanvas, "TitleGlow", "N ZONE", 44,
+            new Vector2(0.5f, 1f), new Vector2(63f, -31f), new Vector2(300f, 54f));
+        MakeText(menuCanvas, "TitleGlow", "N ZONE", 42,
             new Color(0.98f, 0.62f, 0.18f, 0.45f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -25f), new Vector2(340f, 56f));
-        MakeText(menuCanvas, "Title", "N ZONE", 44,
+            new Vector2(0.5f, 1f), new Vector2(60f, -25f), new Vector2(300f, 54f));
+        MakeText(menuCanvas, "Title", "N ZONE", 42,
             new Color(1f, 0.96f, 0.88f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(340f, 56f));
-        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 17, AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(0f, -66f),
-            new Vector2(400f, 28f), 23f);
+            new Vector2(0.5f, 1f), new Vector2(60f, -28f), new Vector2(300f, 54f));
+        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 16, AccentGold,
+            new Vector2(0.5f, 1f), new Vector2(60f, -66f),
+            new Vector2(340f, 28f), 22f);
 
-        // TOP-RIGHT: shop, setting, language.
-        shopButton = MakeTopButton("ShopButton", "shop", "◆",
-            new Vector2(-300f, -42f), ShopBottom,
-            () => OpenLobbyPanel("shop"));
+        // TOP-RIGHT icon buttons: friends, mail, shop, settings,
+        // language. Mail/friends open the invite panel (honest
+        // Coming Soon inside); shop/settings open their panels.
+        var friendsBtn = MakeIconTopButton("FriendsButton", "friends", "☺",
+            -404f, () => OpenLobbyPanel("invite"));
+        StyleRounded(friendsBtn, TealTop, TealBottom, SoftTrim);
+        var mailBtn = MakeIconTopButton("MailButton", "mail", "✉",
+            -320f, () => OpenLobbyPanel("invite"));
+        StyleRounded(mailBtn, SlateTop, SlateBottom, SoftTrim);
+        MakeCircle(mailBtn.gameObject, "MailDot",
+            new Color(0.92f, 0.30f, 0.22f), new Vector2(1f, 1f),
+            new Vector2(-10f, -10f), new Vector2(16f, 16f))
+            .GetComponent<Image>().raycastTarget = false;
+        shopButton = MakeIconTopButton("ShopButton", "shop", "◆",
+            -236f, () => OpenLobbyPanel("shop"));
         StyleRounded(shopButton, ShopTop, ShopBottom, GoldTrim);
-        settingsButton = MakeTopButton("SettingsButton", "settings", "⚙",
-            new Vector2(-172f, -42f), ButtonDark,
-            () => OpenLobbyPanel("settings"));
+        settingsButton = MakeIconTopButton("SettingsButton", "settings", "⚙",
+            -152f, () => OpenLobbyPanel("settings"));
         StyleRounded(settingsButton, SlateTop, SlateBottom, SoftTrim);
         langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 20,
             ButtonDark, new Vector2(1f, 1f), new Vector2(-50f, -42f),
             new Vector2(92f, 64f), ToggleLanguage, 31f);
         StyleRounded(langButton, TealTop, TealBottom, SoftTrim);
 
+        // TOP-LEFT event banner (original N Zone welcome card).
+        var banner = MakePanelButton(menuCanvas, "EventBanner",
+            ButtonDark, new Vector2(0f, 1f), new Vector2(158f, -150f),
+            new Vector2(300f, 104f), () => OpenLobbyPanel("shop"));
+        StyleRounded(banner,
+            new Color(0.85f, 0.45f, 0.14f, 0.96f),
+            new Color(0.52f, 0.16f, 0.10f, 0.96f), GoldTrim);
+        MakeCircle(banner.gameObject, "BannerBadge", AccentGold,
+            new Vector2(0f, 0.5f), new Vector2(48f, 0f),
+            new Vector2(72f, 72f)).GetComponent<Image>().raycastTarget = false;
+        MakeText(banner.gameObject, "BannerStar", "★", 40,
+            new Color(0.45f, 0.22f, 0.02f), new Vector2(0f, 0.5f),
+            new Vector2(48f, 0f), new Vector2(72f, 72f));
+        MakeLocalizedLabel(banner.gameObject, "BannerTitle", "new_player",
+            27, Color.white, new Vector2(0f, 0.5f), new Vector2(196f, 20f),
+            new Vector2(196f, 44f), 38f);
+        MakeLocalizedLabel(banner.gameObject, "BannerBody", "subtitle",
+            15, new Color(1f, 0.90f, 0.72f), new Vector2(0f, 0.5f),
+            new Vector2(196f, -22f), new Vector2(196f, 34f), 21f);
+
         // CENTRE hero identity + cycling arrows flanking the hero.
         var heroPill = MakePanel(menuCanvas, "HeroNamePill",
             new Color(0.015f, 0.07f, 0.09f, 0.66f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 142f),
-            new Vector2(360f, 60f));
+            new Vector2(0.5f, 0f), new Vector2(0f, 118f),
+            new Vector2(350f, 58f));
         heroPill.GetComponent<Image>().raycastTarget = false;
         StyleRounded(heroPill.GetComponent<Image>(),
             new Color(0.06f, 0.16f, 0.20f, 0.78f),
             new Color(0.02f, 0.07f, 0.10f, 0.78f), GoldTrim);
-        MakeLocalizedLabel(menuCanvas, "CharLabel", "select", 16,
+        MakeLocalizedLabel(menuCanvas, "CharLabel", "select", 15,
             new Color(0.82f, 0.94f, 0.96f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 158f),
-            new Vector2(330f, 26f), 21f);
-        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 29,
-            AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 128f),
-            new Vector2(330f, 44f), 38f);
+            new Vector2(0.5f, 0f), new Vector2(0f, 134f),
+            new Vector2(330f, 24f), 20f);
+        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 28,
+            AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 104f),
+            new Vector2(330f, 42f), 37f);
         var prevBtn = MakeButton(menuCanvas, "CharPrev", "‹", 44, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(-252f, -18f),
-            new Vector2(58f, 80f), () => CycleCharacter(-1));
+            new Vector2(0.5f, 0.5f), new Vector2(-262f, -24f),
+            new Vector2(58f, 84f), () => CycleCharacter(-1));
         StyleRounded(prevBtn,
             new Color(0.10f, 0.22f, 0.28f, 0.82f),
             new Color(0.03f, 0.09f, 0.13f, 0.82f), GoldTrim);
         var nextBtn = MakeButton(menuCanvas, "CharNext", "›", 44, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(252f, -18f),
-            new Vector2(58f, 80f), () => CycleCharacter(1));
+            new Vector2(0.5f, 0.5f), new Vector2(262f, -24f),
+            new Vector2(58f, 84f), () => CycleCharacter(1));
         StyleRounded(nextBtn,
             new Color(0.10f, 0.22f, 0.28f, 0.82f),
             new Color(0.03f, 0.09f, 0.13f, 0.82f), GoldTrim);
 
-        // BOTTOM-LEFT: invite friends (prominent, per Lyly).
+        // BOTTOM-LEFT: wardrobe + preset shortcuts above invite.
+        var wardrobeBtn = MakeLocalizedButton(menuCanvas, "WardrobeButton",
+            "wardrobe", 21, ButtonDark, new Vector2(0f, 0f),
+            new Vector2(86f, 118f), new Vector2(156f, 56f),
+            () => OpenLobbyPanel("shop"), 34f);
+        StyleRounded(wardrobeBtn,
+            new Color(0.42f, 0.26f, 0.62f, 0.96f),
+            new Color(0.22f, 0.12f, 0.38f, 0.96f), GoldTrim);
+        var presetBtn = MakeLocalizedButton(menuCanvas, "PresetButton",
+            "preset", 21, ButtonDark, new Vector2(0f, 0f),
+            new Vector2(254f, 118f), new Vector2(156f, 56f),
+            () => OpenLobbyPanel("settings"), 34f);
+        StyleRounded(presetBtn, TealTop, TealBottom, SoftTrim);
         inviteButton = MakeLocalizedButton(menuCanvas, "InviteFriendsButton",
             "invite_friends", 25, InviteBottom,
             new Vector2(0f, 0f), new Vector2(164f, 48f),
-            new Vector2(300f, 72f), () => OpenLobbyPanel("invite"), 42f);
+            new Vector2(312f, 72f), () => OpenLobbyPanel("invite"), 42f);
         StyleRounded(inviteButton, InviteTop, InviteBottom, GoldTrim);
         MakeText(inviteButton.gameObject, "InviteIcon", "+", 38, Color.white,
             new Vector2(0f, 0.5f), new Vector2(30f, 2f),
             new Vector2(46f, 56f));
 
-        // BOTTOM-CENTRE: difficulty.
-        MakeLocalizedLabel(menuCanvas, "DiffLabel", "difficulty", 17,
-            Color.white, new Vector2(0.5f, 0f), new Vector2(-42f, 94f),
-            new Vector2(280f, 26f), 23f);
+        // BOTTOM-RIGHT stack: missions card, mode card, big PLAY.
+        var missions = MakePanelButton(menuCanvas, "MissionsCard",
+            ButtonDark, new Vector2(1f, 0f), new Vector2(-182f, 272f),
+            new Vector2(348f, 84f), () => OpenLobbyPanel("profile"));
+        StyleRounded(missions,
+            new Color(0.48f, 0.24f, 0.58f, 0.94f),
+            new Color(0.24f, 0.10f, 0.34f, 0.94f), GoldTrim);
+        MakeLocalizedLabel(missions.gameObject, "MissionsTitle", "missions",
+            19, AccentGold, new Vector2(0f, 1f), new Vector2(92f, -20f),
+            new Vector2(168f, 32f), 27f);
+        MakeLocalizedLabel(missions.gameObject, "MissionsBody", "mission_daily",
+            18, Color.white, new Vector2(0f, 0.5f), new Vector2(118f, -4f),
+            new Vector2(220f, 34f), 26f);
+        var missionBar = MakePanel(missions.gameObject, "MissionBar",
+            new Color(0f, 0f, 0f, 0.45f), new Vector2(0f, 0f),
+            new Vector2(118f, 16f), new Vector2(200f, 10f));
+        missionBar.GetComponent<Image>().raycastTarget = false;
+        var missionFill = MakePanel(missions.gameObject, "MissionFill",
+            AccentGold, new Vector2(0f, 0f), new Vector2(52f, 16f),
+            new Vector2(68f, 10f));
+        missionFill.GetComponent<Image>().raycastTarget = false;
+        MakeCircle(missions.gameObject, "MissionReward", AccentGold,
+            new Vector2(1f, 0.5f), new Vector2(-38f, 0f),
+            new Vector2(44f, 44f)).GetComponent<Image>().raycastTarget = false;
+        MakeText(missions.gameObject, "MissionRewardMark", "C", 22,
+            new Color(0.35f, 0.20f, 0.02f), new Vector2(1f, 0.5f),
+            new Vector2(-38f, 0f), new Vector2(44f, 44f));
+
+        var modeCard = MakePanel(menuCanvas, "ModeCard",
+            new Color(0.05f, 0.14f, 0.20f, 0.92f),
+            new Vector2(1f, 0f), new Vector2(-182f, 168f),
+            new Vector2(348f, 120f));
+        modeCard.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(modeCard.GetComponent<Image>(),
+            new Color(0.16f, 0.30f, 0.62f, 0.94f),
+            new Color(0.08f, 0.14f, 0.38f, 0.94f), GoldTrim);
+        MakeLocalizedLabel(modeCard, "ModeTitle", "mode_solo", 23,
+            Color.white, new Vector2(0.5f, 1f), new Vector2(-52f, -22f),
+            new Vector2(240f, 38f), 32f);
+        MakeText(modeCard, "ModeMap", "PHNOM", 19, AccentGold,
+            new Vector2(1f, 1f), new Vector2(-52f, -22f),
+            new Vector2(96f, 34f));
+        MakeLocalizedLabel(modeCard, "DifficultyLabel", "difficulty", 15,
+            new Color(0.85f, 0.90f, 1f), new Vector2(0f, 1f),
+            new Vector2(58f, -52f), new Vector2(104f, 26f), 21f);
         difficultyButtons = new Button[3];
-        difficultyButtons[0] = MakeLocalizedButton(menuCanvas, "DiffEasy", "easy",
-            21, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-150f, 48f),
-            new Vector2(104f, 54f), () => SelectDifficulty(Difficulty.Easy), 33f);
-        difficultyButtons[1] = MakeLocalizedButton(menuCanvas, "DiffNormal", "normal",
-            21, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-42f, 48f),
-            new Vector2(116f, 54f), () => SelectDifficulty(Difficulty.Normal), 33f);
-        difficultyButtons[2] = MakeLocalizedButton(menuCanvas, "DiffHard", "hard",
-            21, ButtonDark, new Vector2(0.5f, 0f), new Vector2(66f, 48f),
-            new Vector2(104f, 54f), () => SelectDifficulty(Difficulty.Hard), 33f);
+        difficultyButtons[0] = MakeLocalizedButton(modeCard, "DiffEasy", "easy",
+            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-112f, 30f),
+            new Vector2(104f, 46f), () => SelectDifficulty(Difficulty.Easy), 32f);
+        difficultyButtons[1] = MakeLocalizedButton(modeCard, "DiffNormal", "normal",
+            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(0f, 30f),
+            new Vector2(112f, 46f), () => SelectDifficulty(Difficulty.Normal), 32f);
+        difficultyButtons[2] = MakeLocalizedButton(modeCard, "DiffHard", "hard",
+            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(112f, 30f),
+            new Vector2(104f, 46f), () => SelectDifficulty(Difficulty.Hard), 32f);
         UpdateDifficultyButtons();
 
-        // BOTTOM-RIGHT: big PLAY.
-        var playBtn = MakeLocalizedButton(menuCanvas, "PlayButton", "play", 44,
-            PlayBottom, new Vector2(1f, 0f), new Vector2(-172f, 50f),
-            new Vector2(320f, 82f), PressPlay, 58f);
+        var playBtn = MakeLocalizedButton(menuCanvas, "PlayButton", "play", 48,
+            PlayBottom, new Vector2(1f, 0f), new Vector2(-182f, 52f),
+            new Vector2(348f, 88f), PressPlay, 62f);
         StyleRounded(playBtn, PlayTop, PlayBottom,
             new Color(1f, 0.92f, 0.62f, 1f));
         playLabel = labels[labels.Count - 1];
@@ -1031,6 +1145,23 @@ public class MenuUI : MonoBehaviour
         MakeLocalizedLabel(btn.gameObject, "Label", key, 18, Color.white,
             new Vector2(0.5f, 0f), new Vector2(0f, 16f),
             new Vector2(112f, 30f), 25f);
+        return btn;
+    }
+
+    // Compact top-right icon button: pictogram over a small
+    // bilingual label (reference lobby chrome, original design).
+    Button MakeIconTopButton(string name, string key, string icon,
+        float xFromRight, UnityAction onClick)
+    {
+        var btn = MakePanelButton(menuCanvas, name, ButtonDark,
+            new Vector2(1f, 1f), new Vector2(xFromRight, -42f),
+            new Vector2(76f, 64f), onClick);
+        MakeText(btn.gameObject, "Icon", icon, 25, Color.white,
+            new Vector2(0.5f, 1f), new Vector2(0f, -18f),
+            new Vector2(64f, 32f));
+        MakeLocalizedLabel(btn.gameObject, "Label", key, 14, Color.white,
+            new Vector2(0.5f, 0f), new Vector2(0f, 13f),
+            new Vector2(74f, 24f), 19f);
         return btn;
     }
 
@@ -1452,9 +1583,10 @@ public class MenuUI : MonoBehaviour
         var data = characterSelect.Selected;
         lobbyHero = HeroFactory.Build(data, "LobbyHero_" + data.characterName, true);
         lobbyHero.transform.SetParent(lobbyStage.transform, false);
-        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 1.92f);
+        // Hero large centre-stage in front of the glowing arch.
+        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 2.30f);
         lobbyHero.transform.localRotation = Quaternion.Euler(0f, 194f, 0f);
-        lobbyHero.transform.localScale = Vector3.one * 1.20f;
+        lobbyHero.transform.localScale = Vector3.one * 1.14f;
         // Golden-hour grade + stronger portrait fill on the lobby
         // hero only (cloned materials; gameplay heroes untouched).
         var warmMats = new Dictionary<Material, Material>();
@@ -1470,8 +1602,10 @@ public class MenuUI : MonoBehaviour
                     clone = new Material(mats[i]);
                     clone.SetFloat("_Warmth", 0.95f);
                     if (clone.HasProperty("_Fill"))
+                        // Stronger portrait fill = rim-light feel
+                        // against the arch glow (no real lights).
                         clone.SetFloat("_Fill",
-                            Mathf.Min(clone.GetFloat("_Fill") + 0.26f, 0.48f));
+                            Mathf.Min(clone.GetFloat("_Fill") + 0.34f, 0.54f));
                     warmMats[mats[i]] = clone;
                 }
                 mats[i] = clone;
@@ -1528,26 +1662,50 @@ public class MenuUI : MonoBehaviour
             new Vector3(0f, 0.015f, 8f), Vector3.one, "dirt",
             new Color(1.05f, 0.92f, 0.76f), NZMatKind.Diffuse,
             Quaternion.Euler(-90f, 0f, 0f), new Vector2(1f, 9f));
-        // Circular stone plaza under the hero with a warm glow disc
-        // and contact shadow so the hero is grounded in the light.
-        LobbyPart("LobbyPlaza", MeshGen.Disc(3.85f, 40),
+        // Reflective-look arena floor (fake gloss, no real-time
+        // reflection): deep slate-violet plaza discs so the arch
+        // glow and hero pop, concentric emissive-look rings, and
+        // elongated warm reflection streaks running from the arch
+        // toward the camera under the hero.
+        LobbyPart("LobbyPlaza", MeshGen.Disc(4.10f, 40),
             new Vector3(0f, 0.03f, 2.05f), Vector3.one, "stone",
-            new Color(0.94f, 0.86f, 0.78f), NZMatKind.Diffuse,
+            new Color(0.30f, 0.30f, 0.44f), NZMatKind.Diffuse,
             null, new Vector2(4.5f, 4.5f));
-        LobbyPart("LobbyPlazaRing", MeshGen.Torus(3.55f, 0.045f),
+        LobbyPart("LobbyPlazaRing", MeshGen.Torus(3.80f, 0.040f),
             new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
-            "fabric", new Color(1.12f, 0.82f, 0.38f));
-        LobbyPart("LobbyPlazaInner", MeshGen.Disc(1.55f, 36),
+            "fabric", new Color(1.20f, 0.78f, 0.36f));
+        LobbyPart("LobbyPlazaInner", MeshGen.Disc(1.85f, 36),
             new Vector3(0f, 0.04f, 2.05f), Vector3.one, "stone",
-            new Color(1.04f, 0.94f, 0.82f), NZMatKind.Diffuse,
+            new Color(0.42f, 0.42f, 0.58f), NZMatKind.Diffuse,
             null, new Vector2(2.2f, 2.2f));
+        LobbyPart("LobbyPlazaRingInner", MeshGen.Torus(1.80f, 0.028f),
+            new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
+            "fabric", new Color(1.15f, 0.70f, 0.40f));
         LobbyPart("LobbyGlow", MeshGen.Quad(4.6f, 4.6f),
             new Vector3(0f, 0.045f, 2.05f), Vector3.one, "sunGlow",
-            new Color(1f, 0.74f, 0.44f, 0.34f), NZMatKind.Transparent,
+            new Color(1f, 0.74f, 0.44f, 0.30f), NZMatKind.Transparent,
+            Quaternion.Euler(-90f, 0f, 0f));
+        // Reflection streaks: arch glow smeared toward camera.
+        LobbyPart("LobbyReflectCentre", MeshGen.Quad(1.15f, 4.6f),
+            new Vector3(0f, 0.050f, 2.35f), Vector3.one, "sunGlow",
+            new Color(1f, 0.72f, 0.42f, 0.42f), NZMatKind.Transparent,
+            Quaternion.Euler(-90f, 0f, 0f));
+        LobbyPart("LobbyReflectLeft", MeshGen.Quad(0.42f, 3.6f),
+            new Vector3(-1.55f, 0.050f, 2.55f), Vector3.one, "sunGlow",
+            new Color(0.85f, 0.62f, 0.95f, 0.30f), NZMatKind.Transparent,
+            Quaternion.Euler(-90f, 0f, 0f));
+        LobbyPart("LobbyReflectRight", MeshGen.Quad(0.42f, 3.6f),
+            new Vector3(1.55f, 0.050f, 2.55f), Vector3.one, "sunGlow",
+            new Color(0.85f, 0.62f, 0.95f, 0.30f), NZMatKind.Transparent,
+            Quaternion.Euler(-90f, 0f, 0f));
+        // Hero reflection smear + contact shadow.
+        LobbyPart("LobbyHeroReflect", MeshGen.Quad(0.85f, 1.9f),
+            new Vector3(0f, 0.052f, 1.05f), Vector3.one, "blobShadow",
+            new Color(0.10f, 0.08f, 0.16f, 0.30f), NZMatKind.Transparent,
             Quaternion.Euler(-90f, 0f, 0f));
         LobbyPart("LobbyContactShadow", MeshGen.Quad(1.35f, 1.35f),
-            new Vector3(0.12f, 0.055f, 2.11f), Vector3.one, "blobShadow",
-            new Color(0.10f, 0.05f, 0.03f, 0.36f), NZMatKind.Transparent,
+            new Vector3(0.12f, 0.058f, 1.92f), Vector3.one, "blobShadow",
+            new Color(0.06f, 0.04f, 0.08f, 0.42f), NZMatKind.Transparent,
             Quaternion.Euler(-90f, 0f, 0f));
         for (int i = 0; i < 16; i++)
         {
@@ -1560,6 +1718,7 @@ public class MenuUI : MonoBehaviour
                            : new Color(0.90f, 0.82f, 0.72f),
                 NZMatKind.Diffuse, Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f));
         }
+        BuildLobbyArch();
         // Layered ridges: near dark teal-green, far peach-fogged.
         LobbyPart("LobbyRidgeFar", MeshGen.Sphere(1f, 20, 12),
             new Vector3(-34f, -6f, 88f), new Vector3(52f, 17f, 22f),
@@ -1592,6 +1751,77 @@ public class MenuUI : MonoBehaviour
                    new Color(1.0f, 0.90f, 0.78f), "roofTile");
         LobbyHouse(new Vector3(-6f, 0f, 34f), 6f, "wood",
                    new Color(0.92f, 0.82f, 0.70f), "thatch");
+    }
+
+    // Glowing rounded arch behind the hero (original N Zone
+    // design — a krama-check ring arch, not the reference's
+    // triangle portal): emissive-look colours only, no real-time
+    // lights or shadows, so the Y21 cost is a handful of meshes.
+    // Torus arc 180/start 90 rotated X90 = upper semicircle.
+    void BuildLobbyArch()
+    {
+        const float archZ = 4.45f;
+        const float archY = 1.62f;
+        // Soft portal glow inside the arch.
+        LobbyPart("LobbyArchGlow", MeshGen.Quad(4.4f, 4.4f),
+            new Vector3(0f, 1.85f, archZ + 0.22f), Vector3.one, "sunGlow",
+            new Color(1f, 0.70f, 0.40f, 0.46f), NZMatKind.Transparent,
+            Quaternion.Euler(0f, 180f, 0f));
+        LobbyPart("LobbyArchGlowCore", MeshGen.Quad(2.7f, 2.7f),
+            new Vector3(0f, 1.70f, archZ + 0.16f), Vector3.one, "sunGlow",
+            new Color(1f, 0.84f, 0.56f, 0.50f), NZMatKind.Transparent,
+            Quaternion.Euler(0f, 180f, 0f));
+        // Main arch + inner/outer glow rings.
+        LobbyPart("LobbyArchMain", MeshGen.Torus(2.08f, 0.105f, 180f, 90f),
+            new Vector3(0f, archY, archZ), Vector3.one, "fabric",
+            new Color(1.28f, 0.74f, 0.34f), NZMatKind.Diffuse,
+            Quaternion.Euler(90f, 0f, 0f));
+        LobbyPart("LobbyArchInner", MeshGen.Torus(1.84f, 0.038f, 180f, 90f),
+            new Vector3(0f, archY, archZ - 0.04f), Vector3.one, "fabric",
+            new Color(1.30f, 0.98f, 0.72f), NZMatKind.Diffuse,
+            Quaternion.Euler(90f, 0f, 0f));
+        LobbyPart("LobbyArchOuter", MeshGen.Torus(2.32f, 0.034f, 180f, 90f),
+            new Vector3(0f, archY, archZ + 0.04f), Vector3.one, "fabric",
+            new Color(0.78f, 0.30f, 0.26f), NZMatKind.Diffuse,
+            Quaternion.Euler(90f, 0f, 0f));
+        // Krama-check blocks alternating muted red / cream around
+        // the arch — the Cambodian signature on the portal.
+        for (int i = 0; i < 17; i++)
+        {
+            float a = i / 16f * Mathf.PI;
+            LobbyPart("LobbyArchCheck",
+                MeshGen.SoftBox(0.20f, 0.20f, 0.13f),
+                new Vector3(Mathf.Cos(a) * 2.08f,
+                            archY + Mathf.Sin(a) * 2.08f, archZ - 0.10f),
+                Vector3.one, "fabric",
+                i % 2 == 0 ? new Color(0.72f, 0.24f, 0.20f)
+                           : new Color(0.94f, 0.88f, 0.74f),
+                NZMatKind.Diffuse, Quaternion.Euler(0f, 0f, a * Mathf.Rad2Deg));
+        }
+        // Pillars with krama bands + glowing caps.
+        for (int side = -1; side <= 1; side += 2)
+        {
+            LobbyPart("LobbyArchPillar", MeshGen.SoftBox(0.36f, 1.78f, 0.36f),
+                new Vector3(side * 2.08f, 0.82f, archZ), Vector3.one,
+                "stone", new Color(0.34f, 0.34f, 0.48f));
+            for (int i = 0; i < 4; i++)
+                LobbyPart("LobbyArchBand", MeshGen.Box(0.42f, 0.13f, 0.42f),
+                    new Vector3(side * 2.08f, 0.30f + i * 0.38f, archZ),
+                    Vector3.one, "fabric",
+                    i % 2 == 0 ? new Color(0.72f, 0.24f, 0.20f)
+                               : new Color(0.94f, 0.88f, 0.74f));
+            LobbyPart("LobbyArchCap", MeshGen.Sphere(0.17f, 12, 9),
+                new Vector3(side * 2.08f, 1.80f, archZ), Vector3.one,
+                "fabric", new Color(1.28f, 0.80f, 0.40f));
+            LobbyPart("LobbyArchCapGlow", MeshGen.Quad(1.15f, 1.15f),
+                new Vector3(side * 2.08f, 1.80f, archZ - 0.06f),
+                Vector3.one, "sunGlow",
+                new Color(1f, 0.76f, 0.44f, 0.50f), NZMatKind.Transparent,
+                Quaternion.Euler(0f, 180f, 0f));
+            LobbyPart("LobbyArchBase", MeshGen.SoftBox(0.62f, 0.22f, 0.62f),
+                new Vector3(side * 2.08f, 0.11f, archZ), Vector3.one,
+                "stone", new Color(0.40f, 0.40f, 0.54f));
+        }
     }
 
     void LobbyHouse(Vector3 pos, float yaw, string wallTex, Color wall,
@@ -1901,6 +2131,8 @@ public class MenuUI : MonoBehaviour
                 Mathf.Max(1, PlayerPrefs.GetInt("nzone_level", 1));
         if (profileCoinsText != null)
             profileCoinsText.text = PlayerPrefs.GetInt("nzone_coins", 0).ToString();
+        if (profileGemsText != null)
+            profileGemsText.text = PlayerPrefs.GetInt("nzone_gems", 0).ToString();
         if (profileHeroLabel != null)
             profileHeroLabel.SetKey("char_" +
                 d.characterName.ToLowerInvariant(),

@@ -72,6 +72,13 @@ SPRITES = {
     "snap": "គោលដៅ",
     "enemy_detected": "រកឃើញសត្រូវ",
     "quit": "ចាកចេញ",
+    # Round-3 lobby chrome:
+    "gems": "ត្បូង", "mail": "សំបុត្រ",
+    "friends": "មិត្តភក្តិ", "new_player": "អ្នកលេងថ្មី",
+    "missions": "បេសកកម្ម",
+    "mission_daily": "ប្រចាំថ្ងៃ៖ បញ្ចប់ការប្រកួត 1",
+    "mode_solo": "លេងម្នាក់ឯង ទល់នឹងបូត 5",
+    "wardrobe": "សម្លៀកបំពាក់", "preset": "រៀបចំទុក",
 }
 
 

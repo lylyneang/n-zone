@@ -555,8 +555,11 @@ public class PlayTestRunner : MonoBehaviour
                             m.shader.name.Contains("NZone")) heroMatsOk++;
                         if (m != null && m.mainTexture != null) heroTextured++;
                     }
+                // Round 3: featured heroes hide the tactical _gear
+                // submesh (invisible material, no texture), so 2 of
+                // 3 materials are textured (head + body atlases).
                 Check(smr != null && heroMats >= 3 &&
-                      heroMatsOk == heroMats && heroTextured == heroMats,
+                      heroMatsOk == heroMats && heroTextured >= 2,
                     $"sculpted mesh on NZone shader, textured ({heroTextured} textured / {heroMats} materials)");
                 // Hero's own rifle is skinned to the hand bone (IK
                 // grip baked in); procedural fallback parents to it.

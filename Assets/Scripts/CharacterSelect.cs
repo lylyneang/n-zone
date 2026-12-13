@@ -37,30 +37,33 @@ public class CharacterSelect : MonoBehaviour
     // behind as well as from the front.
     void CreateDefaultRoster()
     {
-        // Free Fire-style people pass (original N Zone designs):
-        // youthful stylised colour stories, bold hair/accent
-        // colours and saturated outfit blocking. Skin tones stay
-        // matched to each face atlas; identities unchanged.
-        characters.Add(Make("Sokha", Gender.Female, new Color(0.788f, 0.553f, 0.392f), HairStyle.Ponytail, new Color(0.08f, 0.16f, 0.38f), new Color(0.20f, 0.34f, 0.52f), new Color(0.23f, 0.27f, 0.36f), "face_f1", 0.45f, 0.4f, 1.68f,
+        // Round-3 people pass (original N Zone designs): natural
+        // adult streetwear, muted colour stories — layered jacket
+        // over hoodie, jeans, sneakers. Sokha grey-blue/orange,
+        // Vannak charcoal/red, Dara cream-olive/crimson, Rith
+        // navy/amber. Skin tones stay matched to each face atlas;
+        // identities/heights/builds unchanged. Bots below keep
+        // their existing look this round.
+        characters.Add(Make("Sokha", Gender.Female, new Color(0.788f, 0.553f, 0.392f), HairStyle.Ponytail, new Color(0.16f, 0.11f, 0.08f), new Color(0.52f, 0.56f, 0.60f), new Color(0.27f, 0.34f, 0.46f), "face_f1", 0.45f, 0.4f, 1.68f,
             build: 0.38f, jaw: 0.30f, hairVol: 0.75f,
-            accent: new Color(1.00f, 0.48f, 0.08f), backpack: new Color(0.05f, 0.28f, 0.62f),
-            vest: new Color(0.20f, 0.23f, 0.26f), boot: new Color(0.25f, 0.20f, 0.15f),
-            headgear: Headgear.Cap, jacket: new Color(0.05f, 0.38f, 0.85f), scarf: new Color(1.00f, 0.42f, 0.08f)));
-        characters.Add(Make("Vannak", Gender.Male, new Color(0.710f, 0.494f, 0.337f), HairStyle.Short, new Color(0.04f, 0.28f, 0.16f), new Color(0.30f, 0.42f, 0.22f), new Color(0.34f, 0.32f, 0.25f), "face_m1", 0.6f, 0.55f, 1.78f,
+            accent: new Color(0.78f, 0.42f, 0.18f), backpack: new Color(0.30f, 0.38f, 0.46f),
+            vest: new Color(0.46f, 0.50f, 0.54f), boot: new Color(0.86f, 0.84f, 0.80f),
+            headgear: Headgear.Cap, jacket: new Color(0.34f, 0.42f, 0.50f), scarf: new Color(0.72f, 0.36f, 0.20f)));
+        characters.Add(Make("Vannak", Gender.Male, new Color(0.710f, 0.494f, 0.337f), HairStyle.Short, new Color(0.10f, 0.08f, 0.07f), new Color(0.30f, 0.30f, 0.32f), new Color(0.20f, 0.22f, 0.28f), "face_m1", 0.6f, 0.55f, 1.78f,
             build: 0.78f, jaw: 0.82f, hairVol: 0.45f,
-            accent: new Color(0.85f, 0.95f, 0.18f), backpack: new Color(0.08f, 0.42f, 0.18f),
-            vest: new Color(0.26f, 0.30f, 0.20f), boot: new Color(0.20f, 0.16f, 0.11f),
-            headgear: Headgear.Boonie, jacket: new Color(0.08f, 0.55f, 0.22f), scarf: new Color(0.95f, 0.16f, 0.12f), camoPants: true));
-        characters.Add(Make("Dara", Gender.Female, new Color(0.878f, 0.667f, 0.494f), HairStyle.Long, new Color(0.48f, 0.08f, 0.28f), new Color(0.52f, 0.24f, 0.26f), new Color(0.20f, 0.20f, 0.27f), "face_f2", 0.55f, 0.65f, 1.70f,
+            accent: new Color(0.62f, 0.20f, 0.18f), backpack: new Color(0.18f, 0.19f, 0.21f),
+            vest: new Color(0.28f, 0.28f, 0.30f), boot: new Color(0.82f, 0.80f, 0.76f),
+            headgear: Headgear.Boonie, jacket: new Color(0.21f, 0.22f, 0.24f), scarf: new Color(0.62f, 0.22f, 0.20f)));
+        characters.Add(Make("Dara", Gender.Female, new Color(0.878f, 0.667f, 0.494f), HairStyle.Long, new Color(0.20f, 0.12f, 0.09f), new Color(0.78f, 0.73f, 0.62f), new Color(0.38f, 0.40f, 0.30f), "face_f2", 0.55f, 0.65f, 1.70f,
             build: 0.30f, jaw: 0.22f, hairVol: 0.95f,
-            accent: new Color(1.00f, 0.72f, 0.12f), backpack: new Color(0.62f, 0.08f, 0.30f),
-            vest: new Color(0.30f, 0.22f, 0.24f), boot: new Color(0.28f, 0.20f, 0.16f),
-            headgear: Headgear.Headset, jacket: new Color(0.88f, 0.08f, 0.24f), scarf: new Color(1.00f, 0.66f, 0.10f)));
-        characters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.05f, 0.10f, 0.22f), new Color(0.66f, 0.48f, 0.22f), new Color(0.30f, 0.36f, 0.29f), "face_m2", 0.35f, 0.35f, 1.74f,
+            accent: new Color(0.58f, 0.16f, 0.20f), backpack: new Color(0.42f, 0.44f, 0.34f),
+            vest: new Color(0.72f, 0.68f, 0.56f), boot: new Color(0.88f, 0.84f, 0.76f),
+            headgear: Headgear.Headset, jacket: new Color(0.56f, 0.55f, 0.42f), scarf: new Color(0.60f, 0.20f, 0.24f)));
+        characters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.09f, 0.07f, 0.06f), new Color(0.24f, 0.30f, 0.42f), new Color(0.22f, 0.28f, 0.40f), "face_m2", 0.35f, 0.35f, 1.74f,
             build: 0.92f, jaw: 0.95f, hairVol: 0.15f,
-            accent: new Color(0.05f, 0.55f, 1.00f), backpack: new Color(0.12f, 0.24f, 0.42f),
-            vest: new Color(0.24f, 0.26f, 0.22f), boot: new Color(0.16f, 0.14f, 0.12f),
-            headgear: Headgear.Helmet, jacket: new Color(1.00f, 0.52f, 0.08f), scarf: new Color(0.05f, 0.55f, 1.00f), camoPants: true));
+            accent: new Color(0.78f, 0.52f, 0.20f), backpack: new Color(0.14f, 0.19f, 0.30f),
+            vest: new Color(0.26f, 0.32f, 0.42f), boot: new Color(0.84f, 0.82f, 0.78f),
+            headgear: Headgear.Helmet, jacket: new Color(0.16f, 0.22f, 0.36f), scarf: new Color(0.74f, 0.48f, 0.22f)));
         botCharacters.Add(Make("Maly", Gender.Female, new Color(0.663f, 0.435f, 0.278f), HairStyle.Bun, new Color(0.33f, 0.21f, 0.14f), new Color(0.40f, 0.28f, 0.48f), new Color(0.42f, 0.38f, 0.33f), "face_f3", 0.65f, 0.5f, 1.66f,
             build: 0.48f, jaw: 0.42f, hairVol: 0.60f,
             accent: new Color(0.28f, 0.62f, 0.56f), backpack: new Color(0.32f, 0.26f, 0.38f),

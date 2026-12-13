@@ -132,11 +132,13 @@ public static class HeroFactory
             }
         }
 
-        // Free Fire-style proportion language (original N Zone
-        // designs): slightly taller/slimmer bodies and larger
-        // heads/eyes than the scanned Rocketbox base. This is a
-        // uniform bone/instance transform, so every authored clip
-        // (Walk/Run/AimIdle/prone/crouch/snap/death) keeps working.
+        // Round-3 proportion language (original N Zone designs,
+        // Lyly reference = natural adult streetwear hero): slim
+        // tall silhouette kept, but head/eyes back to near-natural
+        // size — the round-2 enlarged head/eyes read as a toy.
+        // Uniform bone/instance transforms only, so every authored
+        // clip (Walk/Run/AimIdle/prone/crouch/snap/death) keeps
+        // working unchanged.
         if (IsFeaturedHero(data.characterName))
         {
             Vector3 authoredScale = instance.transform.localScale;
@@ -197,6 +199,17 @@ public static class HeroFactory
                 {
                     // Merged-in rifle submesh: hide it, the
                     // hand-parented rifle is the weapon visual.
+                    remapped[i] = NZoneMaterials.Invisible();
+                    continue;
+                }
+                if (IsFeaturedHero(data.characterName) &&
+                    lower.EndsWith("_gear"))
+                {
+                    // Round 3 streetwear: hide the tactical vest/
+                    // pouch/backpack submesh on selectable heroes;
+                    // the beauty kit supplies cap/hoodie/daypack
+                    // and krama geometry is separate. Bots keep
+                    // their gear look unchanged.
                     remapped[i] = NZoneMaterials.Invisible();
                     continue;
                 }
@@ -403,11 +416,12 @@ public static class HeroFactory
 
 
 
-    // Stylised head/eye scale for the Free Fire-style people pass.
-    // Uniform scale only: no rig or clip changes, and the beauty
-    // kit's head group is authored at the matching scale. Eye bones
-    // get a small extra scale so irises read at phone distance;
-    // blink/brow bones inherit the head scale.
+    // Near-natural head/eye scale for the round-3 people pass:
+    // head x1.02, eyes x1.04 (was 1.11 / 1.18 in round 2 — Lyly
+    // rejected the exaggerated toy look). Uniform scale only: no
+    // rig or clip changes, and the beauty kit's head group is
+    // authored at the matching 1.02 scale. Blink/brow bones
+    // inherit the head scale.
     // Lyly scope: four selectable heroes first; bot-only Maly and
     // Piseth keep their existing proportions/look this round.
     static bool IsFeaturedHero(string name) =>
@@ -425,8 +439,8 @@ public static class HeroFactory
             bool isEye = n.EndsWith("bip01reye") ||
                          n.EndsWith("bip01leye") ||
                          n == "reye" || n == "leye";
-            if (isHead) t.localScale *= 1.11f;
-            else if (isEye) t.localScale *= 1.18f;
+            if (isHead) t.localScale *= 1.02f;
+            else if (isEye) t.localScale *= 1.04f;
         }
     }
 
@@ -435,7 +449,9 @@ public static class HeroFactory
         var group = new GameObject("Krama");
         group.transform.SetParent(root.transform, false);
         group.transform.localPosition = new Vector3(0f, 1.43f, 0.01f);
-        Color tint = Color.Lerp(Color.white, data.scarfColor, 0.85f) * 1.45f;
+        // Muted krama tint (round 3): recognisable check accent
+        // without the round-2 neon boost.
+        Color tint = Color.Lerp(Color.white, data.scarfColor, 0.85f) * 1.18f;
         tint.a = 1f;
         var mat = NZoneMaterials.For("krama", tint);
 

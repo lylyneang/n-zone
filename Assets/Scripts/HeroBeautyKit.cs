@@ -1,28 +1,29 @@
 // N Zone — HeroBeautyKit.cs
-// People-team round 2 (v1.5.0): youthful stylised battle-royale
-// look at Free Fire STYLE/quality level with original N Zone hero
-// designs (no copied characters/outfits/assets). The round-1 kit
-// read bulky tactical/scanned-realistic: huge backpack, broad
-// shoulder pads, near-black hair, muted colours. This pass keeps
-// the same two merged follower groups (head + torso, 2 draw calls,
-// one shared material/atlas per hero) but restyles everything in
-// them: bold per-hero colour-blocking, voluminous coloured hair
-// with streaks, oversized signature headgear, readable stylised
-// geometry eyes, and a slimmer streetwear-meets-battle silhouette
-// (hood/collar, cropped open-jacket panels, diagonal graphic
-// strap, compact daypack, asymmetric accent shoulder).
+// People-team round 3: natural adult streetwear at the reference
+// style/quality level with original N Zone hero designs (no copied
+// character/outfit/assets). Lyly rejected round 2's bold saturated
+// toy look (exaggerated head/eyes, dyed hair, saturated jumpsuits).
+// This pass: near-natural proportions (head bone x1.02, eyes x1.04
+// in HeroFactory), natural hair colours, muted layered streetwear
+// geometry — jacket over hoodie (hood lump, drawstrings, collar/
+// lapels, open front panels, centre hoodie panel), fashion headgear
+// (backwards cap + krama bandana, forwards cap, headband, bucket
+// hat), slim daypack or none, jeans waistband + belt. No shoulder
+// pads, bedroll, radio or antenna. Same two merged follower groups
+// (head + torso, 2 draw calls, one shared material/atlas per hero),
+// same LOD inclusion and bone following as before.
 //
-// Alignment: HeroFactory enlarges the head bone ~1.10-1.13 and
-// slims the instance x/z ~0.95, so the head group is scaled 1.10
-// and the torso group 0.95 in x/z; authored coordinates below are
-// pre-scale and therefore track the enlarged head / slimmed body.
-// Eye centres are authored at x +/-0.036, y +0.015, z ~0.092-0.10
-// (Sokha FBX eye bones: x +/-0.029, eye height 1.564 m vs
-// headBasePos y = height-0.135 = 1.545, i.e. +0.019; stylised eyes
-// sit a touch wider/lower than the bones so they read at phone
-// distance without becoming anime discs).
+// Alignment: HeroFactory slims the instance x/z ~0.95 and scales
+// the head bone x1.02, so the head group is scaled 1.02 and the
+// torso group 0.95 in x/z; authored coordinates below are
+// pre-scale. Eye centres x +/-0.033, y +0.015 (natural size — the
+// painted face atlas carries the detail, kit eyes only add depth).
 // Prone/crouch/death/model yaw are root transforms in
 // HeroAnimatorDriver, so they carry the kit automatically.
+// Gloves/sneakers cannot live in this kit: hands/feet follow limb
+// bones the two chest/head groups cannot track without detaching
+// in animation, so glove/sneaker colour comes from CharacterData
+// + the body atlas instead.
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -73,8 +74,9 @@ public class HeroBeautyKit : MonoBehaviour
         return kit;
     }
 
-    // Bold original colour story per hero. Hair carries visible
-    // colour (dyed/streaked, youthful) instead of near-black.
+    // Muted original colour story per hero. Hair stays natural
+    // (dark brown/black with a subtle warm variation), colour
+    // lives in the layered streetwear, not in dyed hair.
     struct Palette
     {
         public Color Hair, Streak, Primary, Accent, Pop, Iris;
@@ -98,38 +100,38 @@ public class HeroBeautyKit : MonoBehaviour
                 Iris = new Color(0.30f, 0.18f, 0.10f) };
         switch (data.characterName)
         {
-            case "Sokha": // cobalt/cyan + orange
+            case "Sokha": // grey-blue jacket, burnt-orange accent
                 return new Palette {
-                    Hair = new Color(0.05f, 0.16f, 0.56f),
-                    Streak = new Color(0.05f, 0.85f, 0.95f),
-                    Primary = new Color(0.05f, 0.32f, 0.92f),
-                    Accent = new Color(1.00f, 0.46f, 0.05f),
-                    Pop = new Color(0.92f, 0.97f, 1.00f),
-                    Iris = new Color(0.45f, 0.24f, 0.08f) };
-            case "Vannak": // emerald/lime + red
+                    Hair = new Color(0.16f, 0.11f, 0.08f),
+                    Streak = new Color(0.34f, 0.22f, 0.14f),
+                    Primary = new Color(0.34f, 0.42f, 0.50f),
+                    Accent = new Color(0.78f, 0.42f, 0.18f),
+                    Pop = new Color(0.88f, 0.88f, 0.86f),
+                    Iris = new Color(0.30f, 0.18f, 0.10f) };
+            case "Vannak": // charcoal jacket over red hoodie
                 return new Palette {
-                    Hair = new Color(0.04f, 0.26f, 0.18f),
-                    Streak = new Color(0.58f, 0.95f, 0.14f),
-                    Primary = new Color(0.02f, 0.55f, 0.32f),
-                    Accent = new Color(0.92f, 0.14f, 0.12f),
-                    Pop = new Color(0.96f, 0.98f, 0.86f),
-                    Iris = new Color(0.20f, 0.42f, 0.16f) };
-            case "Dara": // crimson/magenta + gold
+                    Hair = new Color(0.10f, 0.08f, 0.07f),
+                    Streak = new Color(0.24f, 0.18f, 0.14f),
+                    Primary = new Color(0.21f, 0.22f, 0.24f),
+                    Accent = new Color(0.62f, 0.20f, 0.18f),
+                    Pop = new Color(0.90f, 0.88f, 0.84f),
+                    Iris = new Color(0.26f, 0.16f, 0.10f) };
+            case "Dara": // cream-olive jacket, crimson accent
                 return new Palette {
-                    Hair = new Color(0.46f, 0.05f, 0.23f),
-                    Streak = new Color(1.00f, 0.30f, 0.58f),
-                    Primary = new Color(0.82f, 0.07f, 0.20f),
-                    Accent = new Color(1.00f, 0.72f, 0.10f),
-                    Pop = new Color(1.00f, 0.94f, 0.84f),
-                    Iris = new Color(0.38f, 0.16f, 0.48f) };
-            case "Rith": // amber/orange + electric blue
+                    Hair = new Color(0.20f, 0.12f, 0.09f),
+                    Streak = new Color(0.38f, 0.20f, 0.13f),
+                    Primary = new Color(0.56f, 0.55f, 0.42f),
+                    Accent = new Color(0.58f, 0.16f, 0.20f),
+                    Pop = new Color(0.90f, 0.85f, 0.72f),
+                    Iris = new Color(0.32f, 0.19f, 0.11f) };
+            case "Rith": // navy jacket, amber hoodie/accent
                 return new Palette {
-                    Hair = new Color(0.78f, 0.42f, 0.10f),
-                    Streak = new Color(0.10f, 0.55f, 1.00f),
-                    Primary = new Color(0.95f, 0.55f, 0.06f),
-                    Accent = new Color(0.08f, 0.52f, 1.00f),
-                    Pop = new Color(0.96f, 0.97f, 1.00f),
-                    Iris = new Color(0.16f, 0.34f, 0.55f) };
+                    Hair = new Color(0.09f, 0.07f, 0.06f),
+                    Streak = new Color(0.22f, 0.16f, 0.12f),
+                    Primary = new Color(0.16f, 0.22f, 0.36f),
+                    Accent = new Color(0.78f, 0.52f, 0.20f),
+                    Pop = new Color(0.90f, 0.88f, 0.84f),
+                    Iris = new Color(0.24f, 0.15f, 0.09f) };
             case "Maly": // violet + teal
                 return new Palette {
                     Hair = new Color(0.42f, 0.16f, 0.86f),
@@ -197,12 +199,12 @@ public class HeroBeautyKit : MonoBehaviour
         var torso = PartBag.Merge(torsoPrimary, torsoAccent, torsoPop,
                                   torsoStreak);
 
-        // Head kit x1.10 tracks the enlarged head bone; torso kit
-        // x/z x0.95 tracks the slimmed instance (heights unchanged).
+        // Head kit x1.02 tracks the near-natural head bone; torso
+        // kit x/z x0.95 tracks the slimmed instance.
         bool featured = IsFeaturedHero(data.characterName);
         headGroup = FinishGroup("BeautyHeadKit", head, material,
                                 headBasePos,
-                                featured ? new Vector3(1.10f, 1.10f, 1.10f)
+                                featured ? new Vector3(1.02f, 1.02f, 1.02f)
                                          : Vector3.one);
         torsoGroup = FinishGroup("BeautyTorsoKit", torso, material,
                                  Vector3.zero,
@@ -212,54 +214,46 @@ public class HeroBeautyKit : MonoBehaviour
             ? headGroup.GetComponent<Renderer>() : null;
     }
 
-    // Stylised readable eyes, integrated on the face (not floating
-    // discs): almond white half-embedded in the face plane, coloured
-    // iris + pupil proud of it, tiny highlight, thick upper lash
-    // with an outer wing, and a bold brow above. Centres at
-    // x +/-0.036, y +0.015, white front z ~0.098 (pre head-scale).
+    // Natural-size eyes, integrated on the face (not floating
+    // discs): almond white half-embedded in the face plane,
+    // brown iris + pupil proud of it, tiny catchlight, thin upper
+    // lash and a natural brow. Round 2's oversized eyes were the
+    // main "toy" tell; the face atlas carries the detail now.
+    // Centres at x +/-0.033, y +0.015, white front z ~0.094.
     static void BuildEyes(CharacterData data, float s, PartBag white,
                           PartBag iris, PartBag dark, PartBag pop)
     {
         bool female = data.gender == Gender.Female;
-        float eyeScale = female ? 1.14f : 0.96f;
-        float lashThick = (female ? 0.0075f : 0.0055f) * s;
+        float eyeScale = female ? 0.94f : 0.86f;
+        float lashThick = (female ? 0.0048f : 0.0038f) * s;
         for (int side = -1; side <= 1; side += 2)
         {
-            float cx = side * 0.036f * s;
+            float cx = side * 0.033f * s;
             float cy = 0.015f * s;
-            // Almond white: wide, short, shallow; yawed to wrap the
-            // face curvature, outer corner tilted up.
-            white.Add(MeshGen.Sphere(0.0165f * eyeScale * s, 14, 10),
-                new Vector3(cx, cy, 0.092f * s),
-                new Vector3(0f, side * 14f, side * 7f),
-                new Vector3(1.38f, 0.80f, 0.38f), 1.0f);
-            // Iris + pupil, centred (gaze forward, no cross-eye).
-            iris.Add(MeshGen.Sphere(0.0086f * eyeScale * s, 12, 9),
-                new Vector3(cx, cy, 0.0995f * s),
+            white.Add(MeshGen.Sphere(0.0135f * eyeScale * s, 14, 10),
+                new Vector3(cx, cy, 0.089f * s),
+                new Vector3(0f, side * 14f, side * 5f),
+                new Vector3(1.30f, 0.72f, 0.36f), 1.0f);
+            iris.Add(MeshGen.Sphere(0.0068f * eyeScale * s, 12, 9),
+                new Vector3(cx, cy, 0.0955f * s),
                 new Vector3(0f, side * 14f, 0f),
-                new Vector3(1f, 1.18f, 0.36f), 1.0f);
-            dark.Add(MeshGen.Sphere(0.0043f * eyeScale * s, 10, 8),
-                new Vector3(cx, cy, 0.1025f * s),
+                new Vector3(1f, 1.05f, 0.34f), 1.0f);
+            dark.Add(MeshGen.Sphere(0.0032f * eyeScale * s, 10, 8),
+                new Vector3(cx, cy, 0.098f * s),
                 new Vector3(0f, side * 14f, 0f),
-                new Vector3(1f, 1.15f, 0.32f), 1.0f);
-            // Catchlight, upper-inner.
-            pop.Add(MeshGen.Sphere(0.0023f * s, 8, 6),
-                new Vector3(cx - side * 0.0032f * s, cy + 0.0042f * s,
-                            0.1045f * s),
+                new Vector3(1f, 1.05f, 0.30f), 1.0f);
+            pop.Add(MeshGen.Sphere(0.0018f * s, 8, 6),
+                new Vector3(cx - side * 0.0026f * s, cy + 0.0034f * s,
+                            0.0995f * s),
                 Vector3.zero, new Vector3(1f, 1f, 0.4f), 1.0f);
-            // Thick upper lash line + outer wing.
-            dark.Add(MeshGen.SoftBox(0.038f * eyeScale * s, lashThick,
-                    0.009f * s, 0.35f),
-                new Vector3(cx, cy + 0.0135f * eyeScale * s, 0.0965f * s),
-                new Vector3(0f, side * 14f, side * 9f), Vector3.one, 0.95f);
-            dark.Add(MeshGen.SoftBox(0.014f * s, lashThick * 0.8f,
+            // Thin upper lash line (no cartoon wing).
+            dark.Add(MeshGen.SoftBox(0.031f * eyeScale * s, lashThick,
                     0.007f * s, 0.35f),
-                new Vector3(cx + side * 0.021f * eyeScale * s,
-                            cy + 0.0165f * eyeScale * s, 0.091f * s),
-                new Vector3(0f, side * 26f, side * 26f), Vector3.one, 0.95f);
-            // Bold stylised brow, clear of the lash.
-            dark.Add(MeshGen.SoftBox(0.050f * s, 0.008f * s, 0.011f * s, 0.35f),
-                new Vector3(side * 0.037f * s, 0.044f * s, 0.090f * s),
+                new Vector3(cx, cy + 0.0098f * eyeScale * s, 0.093f * s),
+                new Vector3(0f, side * 14f, side * 6f), Vector3.one, 0.95f);
+            // Natural brow, clear of the lash.
+            dark.Add(MeshGen.SoftBox(0.042f * s, 0.0055f * s, 0.009f * s, 0.35f),
+                new Vector3(side * 0.034f * s, 0.040f * s, 0.088f * s),
                 new Vector3(-4f, side * -8f, side * -3f), Vector3.one, 0.95f);
         }
     }
@@ -270,35 +264,37 @@ public class HeroBeautyKit : MonoBehaviour
         switch (data.hairStyle)
         {
             case HairStyle.Ponytail:
-                // Sokha: cobalt volume cap, huge high ponytail with a
-                // cyan streak clump, orange tie, face-framing locks.
-                AddHairCap(hair, s);
-                hair.Add(MeshGen.Clump(0.064f * s, 0.50f * s),
-                    new Vector3(0f, -0.055f * s, -0.150f * s),
-                    new Vector3(-18f, 0f, 0f), new Vector3(1f, 1f, 0.74f), 0.92f);
-                streak.Add(MeshGen.Clump(0.030f * s, 0.44f * s),
-                    new Vector3(0.034f * s, -0.065f * s, -0.158f * s),
-                    new Vector3(-18f, 0f, -4f), new Vector3(1f, 1f, 0.7f), 0.96f);
-                hair.Add(MeshGen.Sphere(0.062f * s, 14, 10),
-                    new Vector3(0f, 0.090f * s, -0.080f * s),
+                // Sokha: natural dark ponytail (slim, waist-length
+                // fall), warm-brown variation clump, orange tie,
+                // face-framing locks. Cap sits over the crown.
+                AddHairCap(hair, s, true);
+                hair.Add(MeshGen.Clump(0.047f * s, 0.42f * s),
+                    new Vector3(0f, -0.055f * s, -0.140f * s),
+                    new Vector3(-16f, 0f, 0f), new Vector3(1f, 1f, 0.72f), 0.92f);
+                streak.Add(MeshGen.Clump(0.020f * s, 0.38f * s),
+                    new Vector3(0.026f * s, -0.062f * s, -0.148f * s),
+                    new Vector3(-16f, 0f, -4f), new Vector3(1f, 1f, 0.7f), 0.96f);
+                hair.Add(MeshGen.Sphere(0.048f * s, 14, 10),
+                    new Vector3(0f, 0.082f * s, -0.074f * s),
                     Vector3.zero, new Vector3(1f, 0.85f, 1f), 0.95f);
-                accent.Add(MeshGen.Torus(0.048f * s, 0.016f * s),
-                    new Vector3(0f, 0.078f * s, -0.095f * s),
+                accent.Add(MeshGen.Torus(0.038f * s, 0.012f * s),
+                    new Vector3(0f, 0.072f * s, -0.088f * s),
                     new Vector3(24f, 0f, 0f), Vector3.one, 0.97f);
-                AddSideLocks(hair, streak, s, 0.36f, 0.044f);
+                AddSideLocks(hair, streak, s, 0.30f, 0.034f, true);
                 break;
             case HairStyle.Long:
-                // Dara: crimson mane — wide back sheet, magenta streak
-                // sheet, long front locks, swept fringe.
-                AddHairCap(hair, s);
-                hair.Add(MeshGen.SoftBox(0.240f * s, 0.48f * s, 0.080f * s, 0.42f),
-                    new Vector3(0f, -0.180f * s, -0.108f * s),
+                // Dara: natural long dark hair — slim back sheet,
+                // subtle auburn variation, front locks, swept fringe
+                // under the crimson headband.
+                AddHairCap(hair, s, true);
+                hair.Add(MeshGen.SoftBox(0.205f * s, 0.42f * s, 0.068f * s, 0.42f),
+                    new Vector3(0f, -0.165f * s, -0.102f * s),
                     new Vector3(4f, 0f, 0f), Vector3.one, 0.90f);
-                streak.Add(MeshGen.SoftBox(0.085f * s, 0.44f * s, 0.030f * s, 0.4f),
-                    new Vector3(0.062f * s, -0.185f * s, -0.145f * s),
+                streak.Add(MeshGen.SoftBox(0.060f * s, 0.39f * s, 0.024f * s, 0.4f),
+                    new Vector3(0.052f * s, -0.170f * s, -0.136f * s),
                     new Vector3(4f, 0f, -3f), Vector3.one, 0.95f);
-                AddFringe(hair, streak, s);
-                AddSideLocks(hair, streak, s, 0.44f, 0.048f);
+                AddFringe(hair, streak, s, true);
+                AddSideLocks(hair, streak, s, 0.38f, 0.038f, true);
                 break;
             case HairStyle.Bun:
                 // Maly: oversized violet bun with teal wrap streak,
@@ -342,40 +338,42 @@ public class HeroBeautyKit : MonoBehaviour
                 AddBeard(hair, s, 0.55f);
                 break;
             case HairStyle.Short:
-                // Vannak: emerald crop volume at the sides (boonie
-                // covers the crown), one lime sideburn streak, and a
-                // trimmed beard — jaw identity, not bulk.
-                AddHairCap(hair, s);
-                AddSideLocks(hair, streak, s, 0.18f, 0.037f);
-                AddBeard(hair, s, 0.80f);
+                // Vannak: natural short crop at the sides (backwards
+                // cap + krama bandana cover the crown/forehead),
+                // light trimmed beard.
+                AddHairCap(hair, s, true);
+                AddSideLocks(hair, streak, s, 0.14f, 0.030f, true);
+                AddBeard(hair, s, 0.55f);
                 break;
             case HairStyle.Buzz:
-                // Rith: amber buzz sides under the helmet, trimmed
-                // beard with a small electric-blue chin streak.
-                hair.Add(MeshGen.HairCap(0.124f * s, 1.30f, 1.62f, 1.85f),
+                // Rith: natural buzz sides under the bucket hat,
+                // trimmed beard.
+                hair.Add(MeshGen.HairCap(0.117f * s, 1.30f, 1.62f, 1.85f),
                     new Vector3(0f, 0.010f * s, -0.004f * s),
                     Vector3.zero, new Vector3(0.97f, 1f, 1.03f), 0.94f);
-                AddBeard(hair, s, 0.90f);
-                streak.Add(MeshGen.Clump(0.016f * s, 0.07f * s),
-                    new Vector3(0.020f * s, -0.105f * s, 0.082f * s),
-                    new Vector3(12f, 0f, -6f), new Vector3(1f, 1f, 0.6f), 0.96f);
+                AddBeard(hair, s, 0.62f);
                 break;
         }
     }
 
-    // Dyed-hair volume shell over the baked hair: this is what makes
-    // the hair colour read as a silhouette, not a tint.
-    static void AddHairCap(PartBag hair, float s)
+    // Hair volume shell over the baked hair. Round 3 (natural):
+    // slimmer shell hugging the skull; bots keep the round-2 shell.
+    static void AddHairCap(PartBag hair, float s, bool natural = false)
     {
-        hair.Add(MeshGen.HairCap(0.126f * s, 1.02f, 1.48f, 1.80f),
+        hair.Add(MeshGen.HairCap((natural ? 0.118f : 0.126f) * s,
+                1.02f, 1.48f, 1.80f),
             new Vector3(0f, 0.014f * s, -0.005f * s),
-            Vector3.zero, new Vector3(0.98f, 1.02f, 1.04f), 0.94f);
+            Vector3.zero,
+            natural ? new Vector3(0.96f, 0.99f, 1.02f)
+                    : new Vector3(0.98f, 1.02f, 1.04f), 0.94f);
     }
 
     // Swept fringe above the brows (y ~0.062), streak on one side.
-    static void AddFringe(PartBag hair, PartBag streak, float s)
+    static void AddFringe(PartBag hair, PartBag streak, float s,
+                          bool natural = false)
     {
-        hair.Add(MeshGen.SoftBox(0.150f * s, 0.045f * s, 0.045f * s, 0.4f),
+        hair.Add(MeshGen.SoftBox((natural ? 0.138f : 0.150f) * s,
+                (natural ? 0.038f : 0.045f) * s, 0.045f * s, 0.4f),
             new Vector3(-0.012f * s, 0.068f * s, 0.082f * s),
             new Vector3(-10f, 0f, 7f), Vector3.one, 0.94f);
         streak.Add(MeshGen.Clump(0.022f * s, 0.13f * s),
@@ -384,18 +382,20 @@ public class HeroBeautyKit : MonoBehaviour
     }
 
     static void AddSideLocks(PartBag hair, PartBag streak, float s,
-                             float length, float radius)
+                             float length, float radius,
+                             bool natural = false)
     {
+        float x = natural ? 0.094f : 0.100f;
         for (int side = -1; side <= 1; side += 2)
         {
             hair.Add(MeshGen.Clump(radius * s, length * s),
-                new Vector3(side * 0.100f * s, -length * 0.24f * s, 0.020f * s),
+                new Vector3(side * x * s, -length * 0.24f * s, 0.020f * s),
                 new Vector3(7f, 0f, side * 7f),
                 new Vector3(0.80f, 1f, 0.74f), 0.92f);
         }
-        // One streak lock (asymmetry reads as style, not uniform).
+        // One variation lock (asymmetry reads as style, not uniform).
         streak.Add(MeshGen.Clump(radius * 0.55f * s, length * 0.92f * s),
-            new Vector3(0.104f * s, -length * 0.26f * s, 0.038f * s),
+            new Vector3((x + 0.004f) * s, -length * 0.26f * s, 0.038f * s),
             new Vector3(7f, 0f, 7f), new Vector3(0.8f, 1f, 0.7f), 0.96f);
     }
 
@@ -414,65 +414,89 @@ public class HeroBeautyKit : MonoBehaviour
             Vector3.zero, Vector3.one, 0.94f);
     }
 
+    // Fashion headgear, distinct per hero (original designs):
+    // Sokha forwards cap, Vannak backwards cap over a krama
+    // bandana, Dara crimson headband, Rith bucket hat. Bot-only
+    // Maly (bandana) and Piseth (headset) keep their round-2 gear.
+    // Enum values are legacy slots: Cap/Boonie/Headset/Helmet now
+    // map to the four fashion pieces above.
     static void BuildHeadgear(CharacterData data, float s,
                               PartBag gear, PartBag accent, PartBag pop)
     {
         switch (data.headgear)
         {
             case Headgear.Cap:
-                // Sokha: oversized ORANGE cap (pops against cobalt
-                // hair), long cobalt-edged brim worn high enough to
-                // clear brows/eyes, pop badge.
-                accent.Add(MeshGen.SoftBox(0.205f * s, 0.020f * s, 0.165f * s, 0.30f),
-                    new Vector3(0f, 0.068f * s, 0.138f * s),
-                    new Vector3(7f, 0f, -3f), Vector3.one, 0.95f);
-                gear.Add(MeshGen.SoftBox(0.208f * s, 0.010f * s, 0.045f * s, 0.3f),
-                    new Vector3(0f, 0.060f * s, 0.205f * s),
-                    new Vector3(7f, 0f, -3f), Vector3.one, 0.97f);
-                gear.Add(MeshGen.SoftBox(0.048f * s, 0.020f * s, 0.200f * s, 0.35f),
-                    new Vector3(0f, 0.122f * s, 0.002f * s),
-                    new Vector3(-5f, 0f, 0f), Vector3.one, 0.97f);
-                pop.Add(MeshGen.Sphere(0.026f * s, 12, 9),
-                    new Vector3(0f, 0.096f * s, 0.098f * s),
-                    new Vector3(-18f, 0f, 0f), new Vector3(1f, 1f, 0.35f), 0.98f);
+                // Sokha: grey-blue cap worn forwards, slightly
+                // tilted; burnt-orange brim underside edge + button,
+                // small off-white front patch. Ponytail exits below
+                // the back panel.
+                gear.Add(MeshGen.HairCap(0.124f * s, 0.92f, 1.34f, 1.66f),
+                    new Vector3(0f, 0.030f * s, -0.002f * s),
+                    new Vector3(0f, 0f, -4f),
+                    new Vector3(0.97f, 1.0f, 1.04f), 0.94f);
+                gear.Add(MeshGen.SoftBox(0.170f * s, 0.016f * s, 0.130f * s, 0.30f),
+                    new Vector3(0f, 0.062f * s, 0.142f * s),
+                    new Vector3(9f, 0f, -4f), Vector3.one, 0.94f);
+                accent.Add(MeshGen.SoftBox(0.172f * s, 0.008f * s, 0.040f * s, 0.3f),
+                    new Vector3(0f, 0.052f * s, 0.188f * s),
+                    new Vector3(9f, 0f, -4f), Vector3.one, 0.97f);
+                accent.Add(MeshGen.Sphere(0.016f * s, 10, 8),
+                    new Vector3(0f, 0.148f * s, -0.002f * s),
+                    Vector3.zero, new Vector3(1f, 0.6f, 1f), 0.97f);
+                pop.Add(MeshGen.SoftBox(0.052f * s, 0.036f * s, 0.012f * s, 0.35f),
+                    new Vector3(0f, 0.094f * s, 0.108f * s),
+                    new Vector3(-16f, 0f, -4f), Vector3.one, 0.98f);
                 break;
             case Headgear.Boonie:
-                // Vannak: wide emerald brim, thin and jaunty, red
-                // band + cream patch (lime lives in hair/back stripe).
-                gear.Add(MeshGen.SoftBox(0.400f * s, 0.022f * s, 0.380f * s, 0.16f),
-                    new Vector3(0f, 0.072f * s, 0.004f * s),
-                    new Vector3(2f, 0f, 5f), Vector3.one, 0.94f);
-                accent.Add(MeshGen.Torus(0.114f * s, 0.016f * s),
-                    new Vector3(0f, 0.098f * s, 0f),
-                    new Vector3(0f, 0f, 5f), new Vector3(0.94f, 0.62f, 1.02f), 0.97f);
-                pop.Add(MeshGen.SoftBox(0.055f * s, 0.040f * s, 0.014f * s, 0.35f),
-                    new Vector3(0.055f * s, 0.104f * s, 0.100f * s),
-                    new Vector3(-8f, 22f, 5f), Vector3.one, 0.98f);
+                // Vannak: charcoal cap worn BACKWARDS over a red
+                // krama bandana — bandana band across the forehead
+                // with a side knot, cap crown above it, brim
+                // pointing back and slightly up, red button.
+                accent.Add(MeshGen.Torus(0.112f * s, 0.021f * s),
+                    new Vector3(0f, 0.058f * s, 0.002f * s),
+                    new Vector3(-5f, 0f, 3f),
+                    new Vector3(0.95f, 0.70f, 1.04f), 0.94f);
+                accent.Add(MeshGen.Sphere(0.030f * s, 12, 9),
+                    new Vector3(0.104f * s, 0.050f * s, -0.040f * s),
+                    Vector3.zero, Vector3.one, 0.95f);
+                accent.Add(MeshGen.SoftBox(0.042f * s, 0.13f * s, 0.014f * s, 0.35f),
+                    new Vector3(0.112f * s, -0.018f * s, -0.062f * s),
+                    new Vector3(-6f, 0f, 8f), Vector3.one, 0.93f);
+                gear.Add(MeshGen.HairCap(0.126f * s, 0.98f, 1.38f, 1.70f),
+                    new Vector3(0f, 0.040f * s, -0.004f * s),
+                    new Vector3(-4f, 0f, 3f),
+                    new Vector3(0.97f, 1.0f, 1.05f), 0.94f);
+                gear.Add(MeshGen.SoftBox(0.168f * s, 0.016f * s, 0.125f * s, 0.30f),
+                    new Vector3(0f, 0.082f * s, -0.148f * s),
+                    new Vector3(-13f, 0f, 3f), Vector3.one, 0.94f);
+                pop.Add(MeshGen.SoftBox(0.120f * s, 0.020f * s, 0.014f * s, 0.35f),
+                    new Vector3(0f, 0.088f * s, 0.104f * s),
+                    new Vector3(-14f, 0f, 3f), Vector3.one, 0.96f);
+                accent.Add(MeshGen.Sphere(0.016f * s, 10, 8),
+                    new Vector3(0f, 0.158f * s, -0.006f * s),
+                    Vector3.zero, new Vector3(1f, 0.6f, 1f), 0.97f);
                 break;
             case Headgear.Helmet:
-                // Rith: amber shell raised clear of the brows,
-                // electric-blue centre stripe + ear covers, pop plate.
-                gear.Add(MeshGen.HairCap(0.134f * s, 1.18f, 1.50f, 1.74f),
+                // Rith: navy bucket hat — soft crown, sloping brim
+                // all round, amber band, small cream label.
+                gear.Add(MeshGen.HairCap(0.128f * s, 1.02f, 1.42f, 1.72f),
                     new Vector3(0f, 0.034f * s, -0.002f * s),
-                    Vector3.zero, new Vector3(0.97f, 1.02f, 1.06f), 0.94f);
-                gear.Add(MeshGen.Torus(0.122f * s, 0.015f * s),
-                    new Vector3(0f, 0.044f * s, 0f),
-                    Vector3.zero, new Vector3(0.96f, 0.58f, 1.06f), 0.92f);
-                accent.Add(MeshGen.SoftBox(0.054f * s, 0.022f * s, 0.230f * s, 0.35f),
-                    new Vector3(0f, 0.142f * s, -0.002f * s),
-                    new Vector3(-4f, 0f, 0f), Vector3.one, 0.97f);
-                for (int side = -1; side <= 1; side += 2)
-                    accent.Add(MeshGen.SoftBox(0.026f * s, 0.085f * s, 0.095f * s, 0.4f),
-                        new Vector3(side * 0.118f * s, -0.012f * s, 0f),
-                        Vector3.zero, Vector3.one, 0.95f);
-                pop.Add(MeshGen.SoftBox(0.060f * s, 0.045f * s, 0.014f * s, 0.35f),
-                    new Vector3(0f, 0.088f * s, 0.118f * s),
-                    new Vector3(-14f, 0f, 0f), Vector3.one, 0.98f);
+                    Vector3.zero, new Vector3(0.97f, 1.02f, 1.05f), 0.94f);
+                gear.Add(MeshGen.Torus(0.152f * s, 0.030f * s),
+                    new Vector3(0f, 0.058f * s, 0f),
+                    new Vector3(3f, 0f, -2f),
+                    new Vector3(0.96f, 0.42f, 1.04f), 0.92f);
+                accent.Add(MeshGen.Torus(0.120f * s, 0.015f * s),
+                    new Vector3(0f, 0.082f * s, 0f),
+                    new Vector3(3f, 0f, -2f),
+                    new Vector3(0.95f, 0.66f, 1.04f), 0.96f);
+                pop.Add(MeshGen.SoftBox(0.046f * s, 0.032f * s, 0.012f * s, 0.35f),
+                    new Vector3(0.052f * s, 0.090f * s, 0.104f * s),
+                    new Vector3(-12f, 22f, -2f), Vector3.one, 0.98f);
                 break;
             case Headgear.Bandana:
-                // Maly: TEAL forehead band (pops against violet
-                // hair) above the fringe, big side knot, long violet
-                // + teal tails behind the bun.
+                // Maly (bot, unchanged): TEAL forehead band above
+                // the fringe, side knot, long tails behind the bun.
                 accent.Add(MeshGen.Torus(0.116f * s, 0.024f * s),
                     new Vector3(0f, 0.062f * s, 0.002f * s),
                     new Vector3(-6f, 0f, 4f), new Vector3(0.95f, 0.72f, 1.04f), 0.95f);
@@ -487,9 +511,28 @@ public class HeroBeautyKit : MonoBehaviour
                     new Vector3(-8f, 0f, 17f), Vector3.one, 0.92f);
                 break;
             case Headgear.Headset:
-                // Dara/Piseth: oversized fashion headset — big
-                // ACCENT cups (gold/red, pop against the hair),
-                // primary rings, pop logo discs, slim mic.
+                if (IsFeaturedHero(data.characterName))
+                {
+                    // Dara: crimson fabric headband over long hair —
+                    // wide soft band, small side knot, cream stitch
+                    // stripe. (Enum slot shared with Piseth.)
+                    accent.Add(MeshGen.Torus(0.114f * s, 0.026f * s),
+                        new Vector3(0f, 0.066f * s, 0.002f * s),
+                        new Vector3(-7f, 0f, 5f),
+                        new Vector3(0.95f, 0.78f, 1.04f), 0.94f);
+                    pop.Add(MeshGen.Torus(0.115f * s, 0.007f * s),
+                        new Vector3(0f, 0.082f * s, 0.002f * s),
+                        new Vector3(-7f, 0f, 5f),
+                        new Vector3(0.95f, 0.78f, 1.04f), 0.97f);
+                    accent.Add(MeshGen.Sphere(0.032f * s, 12, 9),
+                        new Vector3(-0.106f * s, 0.058f * s, -0.030f * s),
+                        Vector3.zero, Vector3.one, 0.95f);
+                    accent.Add(MeshGen.SoftBox(0.040f * s, 0.11f * s, 0.014f * s, 0.35f),
+                        new Vector3(-0.114f * s, -0.002f * s, -0.048f * s),
+                        new Vector3(-6f, 0f, -8f), Vector3.one, 0.93f);
+                    break;
+                }
+                // Piseth (bot, unchanged): oversized fashion headset.
                 gear.Add(MeshGen.Torus(0.122f * s, 0.017f * s),
                     new Vector3(0f, 0.022f * s, -0.004f * s),
                     new Vector3(0f, 0f, 90f), new Vector3(1f, 1f, 0.92f), 0.94f);
@@ -515,9 +558,156 @@ public class HeroBeautyKit : MonoBehaviour
         }
     }
 
+    // Round-3 streetwear torso for the four selectable heroes:
+    // jacket layered over hoodie. Hood lump behind the neck,
+    // collar + lapels, open jacket front panels with zipper
+    // trim, centre hoodie panel with drawstrings, slim daypack
+    // (none for Dara), jeans waistband + belt. No shoulder pads,
+    // bedroll, radio, antenna or hip pouch. Bots keep the legacy
+    // torso below unchanged.
+    static void BuildStreetwearTorso(CharacterData data, float s,
+        PartBag gear, PartBag accent, PartBag pop, PartBag streak)
+    {
+        float build = Mathf.Clamp01(data.build);
+        float shoulderX = (0.192f + 0.028f * build) * s;
+        float shoulderY = data.height - 0.315f;
+        float chestY = data.height - 0.47f;
+        float waistY = data.height - 0.74f;
+        // Hoodie colour: red for Vannak, amber for Rith, light
+        // neutral for Sokha/Dara (accent tile vs pop tile).
+        PartBag hoodie = (data.characterName == "Vannak" ||
+                          data.characterName == "Rith") ? accent : pop;
+        bool pack = data.characterName != "Dara";
+
+        // Jacket shoulder seams: thin sloped strips following the
+        // shoulder line (tailoring, not armour) + accent piping.
+        for (int side = -1; side <= 1; side += 2)
+        {
+            gear.Add(MeshGen.SoftBox(0.150f * s, 0.034f * s, 0.170f * s, 0.42f),
+                new Vector3(side * shoulderX, shoulderY + 0.026f * s,
+                            -0.005f * s),
+                new Vector3(0f, side * -5f, side * -16f), Vector3.one, 0.92f);
+            accent.Add(MeshGen.SoftBox(0.140f * s, 0.012f * s, 0.150f * s, 0.38f),
+                new Vector3(side * (shoulderX + 0.002f * s),
+                    shoulderY + 0.046f * s, -0.004f * s),
+                new Vector3(0f, side * -5f, side * -16f), Vector3.one, 0.96f);
+        }
+
+        // Hood lump resting behind the neck (hoodie layer) +
+        // jacket collar ring around it. Krama sits inside both.
+        hoodie.Add(MeshGen.SoftBox(0.205f * s, 0.125f * s, 0.095f * s, 0.45f),
+            new Vector3(0f, shoulderY + 0.038f * s, -0.128f * s),
+            new Vector3(16f, 0f, 0f), Vector3.one, 0.90f);
+        gear.Add(MeshGen.Torus(0.112f * s, 0.022f * s),
+            new Vector3(0f, shoulderY + 0.052f * s, -0.008f * s),
+            new Vector3(7f, 0f, 0f), new Vector3(1.05f, 0.72f, 0.95f), 0.93f);
+
+        // Centre hoodie panel visible between the open jacket
+        // fronts, with two drawstrings + aglets.
+        hoodie.Add(MeshGen.SoftBox(0.105f * s, 0.330f * s, 0.030f * s, 0.40f),
+            new Vector3(0f, chestY + 0.010f * s, 0.158f * s),
+            Vector3.zero, Vector3.one, 0.94f);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            pop.Add(MeshGen.TaperedCyl(0.006f * s, 0.006f * s, 0.115f * s, 8),
+                new Vector3(side * 0.026f * s, chestY + 0.105f * s, 0.182f * s),
+                new Vector3(4f, 0f, side * 5f), Vector3.one, 0.97f);
+            accent.Add(MeshGen.Sphere(0.010f * s, 8, 6),
+                new Vector3(side * 0.031f * s, chestY + 0.046f * s, 0.186f * s),
+                Vector3.zero, Vector3.one, 0.97f);
+        }
+        // Small chest logo patch on the hoodie.
+        pop.Add(MeshGen.Sphere(0.020f * s, 12, 9),
+            new Vector3(-0.030f * s, chestY + 0.128f * s, 0.178f * s),
+            Vector3.zero, new Vector3(1f, 1f, 0.35f), 0.98f);
+
+        // Open jacket front panels (primary) with lapels folded
+        // back at the chest and zipper trim down the inner edge;
+        // panels run to the waist like a real jacket.
+        for (int side = -1; side <= 1; side += 2)
+        {
+            gear.Add(MeshGen.SoftBox(0.122f * s, 0.360f * s, 0.036f * s, 0.40f),
+                new Vector3(side * 0.112f * s, chestY - 0.005f * s, 0.158f * s),
+                new Vector3(0f, side * 11f, side * -6f), Vector3.one, 0.92f);
+            gear.Add(MeshGen.SoftBox(0.070f * s, 0.150f * s, 0.024f * s, 0.40f),
+                new Vector3(side * 0.082f * s, chestY + 0.128f * s, 0.172f * s),
+                new Vector3(-8f, side * 24f, side * -18f), Vector3.one, 0.95f);
+            pop.Add(MeshGen.SoftBox(0.014f * s, 0.340f * s, 0.014f * s, 0.35f),
+                new Vector3(side * 0.058f * s, chestY - 0.005f * s, 0.176f * s),
+                new Vector3(0f, side * 6f, side * -6f), Vector3.one, 0.96f);
+            // Jacket pocket flap low on each panel.
+            accent.Add(MeshGen.SoftBox(0.072f * s, 0.020f * s, 0.018f * s, 0.38f),
+                new Vector3(side * 0.118f * s, waistY + 0.105f * s, 0.172f * s),
+                new Vector3(0f, side * 10f, side * -6f), Vector3.one, 0.95f);
+        }
+        // Jacket hem band at the waist.
+        gear.Add(MeshGen.Torus(0.164f * s, 0.020f * s),
+            new Vector3(0f, waistY + 0.045f * s, 0f), Vector3.zero,
+            new Vector3(1.04f, 0.72f, 0.90f), 0.90f);
+
+        if (pack)
+        {
+            // Slim fashion daypack: narrow body hugging the back,
+            // accent top flap, small cream logo patch, top handle,
+            // thin shoulder straps over the jacket front.
+            gear.Add(MeshGen.SoftBox(0.230f * s, 0.330f * s, 0.105f * s, 0.46f),
+                new Vector3(0f, chestY - 0.015f * s, -0.192f * s),
+                Vector3.zero, Vector3.one, 0.90f);
+            accent.Add(MeshGen.SoftBox(0.200f * s, 0.110f * s, 0.032f * s, 0.42f),
+                new Vector3(0f, chestY + 0.082f * s, -0.240f * s),
+                Vector3.zero, Vector3.one, 0.94f);
+            pop.Add(MeshGen.SoftBox(0.070f * s, 0.050f * s, 0.016f * s, 0.38f),
+                new Vector3(0f, chestY - 0.055f * s, -0.248f * s),
+                Vector3.zero, Vector3.one, 0.97f);
+            accent.Add(MeshGen.Torus(0.040f * s, 0.011f * s),
+                new Vector3(0f, shoulderY + 0.018f * s, -0.190f * s),
+                Vector3.zero, new Vector3(1f, 1f, 0.55f), 0.95f);
+            for (int side = -1; side <= 1; side += 2)
+                gear.Add(MeshGen.SoftBox(0.042f * s, 0.300f * s, 0.020f * s, 0.38f),
+                    new Vector3(side * 0.138f * s, chestY + 0.020f * s, 0.168f * s),
+                    new Vector3(0f, side * 12f, side * -4f), Vector3.one, 0.91f);
+        }
+        else
+        {
+            // Dara: no backpack — clean jacket back panel with a
+            // crimson yoke stripe so she reads from behind too.
+            gear.Add(MeshGen.SoftBox(0.270f * s, 0.340f * s, 0.040f * s, 0.44f),
+                new Vector3(0f, chestY - 0.010f * s, -0.168f * s),
+                Vector3.zero, Vector3.one, 0.90f);
+            accent.Add(MeshGen.SoftBox(0.250f * s, 0.045f * s, 0.022f * s, 0.40f),
+                new Vector3(0f, chestY + 0.120f * s, -0.186f * s),
+                Vector3.zero, Vector3.one, 0.95f);
+        }
+
+        // Jeans waistband (darkened primary via AO) + belt with a
+        // small buckle and belt loops; slim silhouette, no pouch.
+        gear.Add(MeshGen.Torus(0.166f * s, 0.026f * s),
+            new Vector3(0f, waistY - 0.012f * s, 0f), Vector3.zero,
+            new Vector3(1.04f, 0.72f, 0.90f), 0.68f);
+        accent.Add(MeshGen.Torus(0.168f * s, 0.013f * s),
+            new Vector3(0f, waistY + 0.008f * s, 0f), Vector3.zero,
+            new Vector3(1.04f, 0.72f, 0.90f), 0.92f);
+        pop.Add(MeshGen.SoftBox(0.062f * s, 0.042f * s, 0.024f * s, 0.38f),
+            new Vector3(0f, waistY + 0.008f * s, 0.166f * s), Vector3.zero,
+            Vector3.one, 0.97f);
+        for (int i = -2; i <= 2; i++)
+        {
+            if (i == 0) continue;
+            gear.Add(MeshGen.SoftBox(0.020f * s, 0.052f * s, 0.016f * s, 0.38f),
+                new Vector3(i * 0.072f * s, waistY - 0.004f * s,
+                            (0.150f - Mathf.Abs(i) * 0.020f) * s),
+                new Vector3(0f, i * -14f, 0f), Vector3.one, 0.80f);
+        }
+    }
+
     static void BuildTorso(CharacterData data, float s, PartBag gear,
                            PartBag accent, PartBag pop, PartBag streak)
     {
+        if (IsFeaturedHero(data.characterName))
+        {
+            BuildStreetwearTorso(data, s, gear, accent, pop, streak);
+            return;
+        }
         float build = Mathf.Clamp01(data.build);
         float shoulderX = (0.198f + 0.032f * build) * s;
         float shoulderY = data.height - 0.315f;

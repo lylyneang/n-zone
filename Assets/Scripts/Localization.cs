@@ -106,6 +106,13 @@ public static class Localization
         { "prone", "Prone" }, { "crouch", "Crouch" },
         { "snap", "Snap Aim" },
         { "enemy_detected", "Enemy Detected" },
+        // Round-3 lobby chrome (reference layout, original text):
+        { "gems", "Gems" }, { "mail", "Mail" },
+        { "friends", "Friends" }, { "new_player", "New Player" },
+        { "missions", "Missions" },
+        { "mission_daily", "Daily: finish 1 match" },
+        { "mode_solo", "Solo vs 5 Bots" },
+        { "wardrobe", "Wardrobe" }, { "preset", "Preset" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -152,6 +159,12 @@ public static class Localization
         { "prone", "ដេក" }, { "crouch", "អង្គុយ" },
         { "snap", "គោលដៅ" },
         { "enemy_detected", "រកឃើញសត្រូវ" },
+        { "gems", "ត្បូង" }, { "mail", "សំបុត្រ" },
+        { "friends", "មិត្តភក្តិ" }, { "new_player", "អ្នកលេងថ្មី" },
+        { "missions", "បេសកកម្ម" },
+        { "mission_daily", "ប្រចាំថ្ងៃ៖ បញ្ចប់ការប្រកួត 1" },
+        { "mode_solo", "លេងម្នាក់ឯង ទល់នឹងបូត 5" },
+        { "wardrobe", "សម្លៀកបំពាក់" }, { "preset", "រៀបចំទុក" },
     };
 
     public static string Get(string key)
