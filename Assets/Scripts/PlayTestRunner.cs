@@ -327,6 +327,36 @@ public class PlayTestRunner : MonoBehaviour
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
                 Check(playerRenderers >= 45,
                     $"detailed character model parts ({playerRenderers} renderers)");
+                // Hero outfit identity: every selectable character
+                // has distinct headgear + krama scarf + jacket, and
+                // the new outfit textures ship.
+                var rosterSel = FindObjectOfType<CharacterSelect>();
+                if (rosterSel != null) rosterSel.EnsureInitialized();
+                int heroesWithGear = 0, heroCount = 0;
+                var jacketColours = new System.Collections.Generic.HashSet<string>();
+                if (rosterSel != null)
+                {
+                    foreach (var heroData in rosterSel.characters)
+                    {
+                        heroCount++;
+                        jacketColours.Add(heroData.jacketColor.ToString());
+                        var probe = CharacterBuilder.Build(heroData,
+                            "HeroProbe_" + heroData.characterName);
+                        if (FindDeep(probe.transform, "Headgear") != null &&
+                            FindDeep(probe.transform, "KramaScarf") != null &&
+                            FindDeep(probe.transform, "Radio") != null)
+                            heroesWithGear++;
+                        Destroy(probe);
+                    }
+                }
+                Check(heroCount == 6 && heroesWithGear == 6,
+                    $"all 6 heroes have headgear + krama scarf + radio ({heroesWithGear}/{heroCount})");
+                Check(jacketColours.Count == 6,
+                    $"6 distinct hero jacket colours ({jacketColours.Count})");
+                Check(NZoneMaterials.Tex("krama") != null &&
+                      NZoneMaterials.Tex("camo") != null &&
+                      NZoneMaterials.Tex("jacketDetail") != null,
+                    "hero outfit textures present (krama/camo/jacket)");
                 Check(enabledRenderers <= 220,
                     $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
                 // Secret research tech: bot memory + AI Director.
@@ -515,7 +545,7 @@ public class PlayTestRunner : MonoBehaviour
                     Vector3 savedPos = camT.localPosition;
                     Quaternion savedRot = camT.localRotation;
                     Quaternion savedPlayerRot = player.transform.rotation;
-                    camT.localPosition = new Vector3(1.6f, 0.7f, 3.2f);
+                    camT.localPosition = new Vector3(1.15f, 0.55f, 2.35f);
                     camT.LookAt(player.transform.position + Vector3.up * 0.4f);
                     CaptureTo("/tmp/nzone-character.png");
                     // Village view: face the village centre from spawn.
@@ -546,6 +576,42 @@ public class PlayTestRunner : MonoBehaviour
                         new Vector3(-92f, 16f, 42f), new Vector3(-168f, 1f, -14f));
                     Scenic("/tmp/nzone-rice.png",
                         new Vector3(82f, 6f, -18f), new Vector3(138f, 1f, 8f));
+                    // Hero lineup: all six original N Zone characters
+                    // side by side at the market for visual inspection.
+                    var lineupSel = FindObjectOfType<CharacterSelect>();
+                    if (lineupSel != null)
+                    {
+                        lineupSel.EnsureInitialized();
+                        var lineup = new System.Collections.Generic.List<GameObject>();
+                        for (int hi = 0; hi < lineupSel.characters.Count; hi++)
+                        {
+                            var hero = CharacterBuilder.Build(
+                                lineupSel.characters[hi],
+                                "Lineup_" + lineupSel.characters[hi].characterName);
+                            hero.transform.position =
+                                new Vector3(3.75f - hi * 1.5f, 0.02f, -110f);
+                            hero.transform.rotation =
+                                Quaternion.Euler(0f, (hi - 2.5f) * 4f, 0f);
+                            // Pose the rifle carry (animator has not
+                            // ticked yet for these fresh models).
+                            void Pose(string part, Vector3 eul)
+                            {
+                                var t = FindDeep(hero.transform, part);
+                                if (t != null) t.localRotation = Quaternion.Euler(eul);
+                            }
+                            Pose("Chest", new Vector3(5f, 16f, 0f));
+                            Pose("HeadGroup", new Vector3(-3f, -12f, 0f));
+                            Pose("ArmR", new Vector3(-29f, -22f, -14f));
+                            Pose("ForeR", new Vector3(-66f, 0f, 6f));
+                            Pose("ArmL", new Vector3(-50f, 4f, 10f));
+                            Pose("ForeL", new Vector3(-38f, 0f, 3f));
+                            lineup.Add(hero);
+                        }
+                        Scenic("/tmp/nzone-heroes.png",
+                            new Vector3(0f, 1.55f, -105.4f),
+                            new Vector3(0f, 0.95f, -110f));
+                        foreach (var hero in lineup) Destroy(hero);
+                    }
                     camT.SetParent(savedParent, false);
                     camT.localPosition = savedPos;
                     camT.localRotation = savedRot;

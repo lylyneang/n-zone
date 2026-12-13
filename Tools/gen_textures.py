@@ -1825,6 +1825,92 @@ def faces():
     draw_face('face_m3.png', '#d29a6e', False, 50, 43, 16, 7.8, 5,  16, '#a36254', 0.55,
               False, False, 436, iris='#402a18', freckles=50, asym=0.8, mouth_tilt=0.02)
 
+# ---------- hero outfit textures (original, tintable) ----------
+def krama():
+    """Neutral tintable krama-style check weave (256): near-white ground,
+    mid-grey checks, dark border stripes. Tinting gives a coloured
+    checked scarf (traditional Cambodian krama, original drawing)."""
+    s = 256
+    ys, xs = np.mgrid[0:s, 0:s].astype(float)
+    check = (((xs // 32) + (ys // 32)) % 2).astype(float)
+    fine = (((xs // 8) + (ys // 8)) % 2).astype(float)
+    weave = ((xs // 2 + ys // 2) % 2) * 0.05
+    v = 0.94 - 0.42 * check - 0.07 * fine - weave
+    v *= 0.96 + 0.07 * fbm(s, 24, 3, 551)
+    border = (ys < 14) | (ys > s - 15) | ((ys > 26) & (ys < 34)) | ((ys > s - 35) & (ys < s - 27))
+    v = np.where(border, v * 0.42, v)
+    arr = np.clip(v * 255, 0, 255)
+    img = Image.fromarray(np.dstack([arr] * 3).astype(np.uint8), 'RGB')
+    save(grain(img, 3.0, 553), 'krama.png')
+
+def camo():
+    """Neutral tintable camouflage blotches (512): layered soft blobs in
+    four grey values over cloth weave. Tint = outfit base colour."""
+    s = 512
+    img = _cloth_base(s, 561, tone=196)
+    ov = Image.new('RGBA', (s, s), (0, 0, 0, 0)); d = ImageDraw.Draw(ov)
+    rng = np.random.default_rng(563)
+    for tone, count, rmin, rmax in [(150, 90, 26, 74), (104, 80, 20, 58),
+                                    (66, 64, 14, 42), (226, 46, 12, 34)]:
+        for _ in range(count):
+            cx, cy = rng.uniform(0, s), rng.uniform(0, s)
+            r = rng.uniform(rmin, rmax)
+            pts = []
+            for k in range(9):
+                a = k / 9 * 2 * math.pi
+                rr = r * rng.uniform(0.55, 1.25)
+                pts.append((cx + math.cos(a) * rr * 1.5, cy + math.sin(a) * rr * 0.72))
+            for dx in (-s, 0, s):
+                for dy in (-s, 0, s):
+                    d.polygon([(x + dx, y + dy) for x, y in pts],
+                              fill=(tone, tone, tone, 235))
+    ov = ov.filter(ImageFilter.GaussianBlur(2.2))
+    img = Image.alpha_composite(img.convert('RGBA'), ov).convert('RGB')
+    save(grain(img, 3.5, 565), 'camo.png')
+
+def jacket_detail():
+    """Neutral tintable tactical jacket front (512): stand collar, centre
+    zip, chest + waist pockets, shoulder seams, hem band, sleeve stripe
+    shading, wrinkles. Wraps the torso lathe (front centred u=0.5)."""
+    s = 512
+    img = _cloth_base(s, 571, tone=210)
+    img = _wrinkles(img, 46, 573, region=(36, 100, 476, 460))
+    d = ImageDraw.Draw(img, 'RGBA')
+    dark = (66, 66, 70, 255); mid = (118, 118, 124, 255); lite = (248, 248, 250, 255)
+    # stand collar band + inner shadow
+    d.rectangle([0, 0, s, 46], fill=(150, 150, 156, 255))
+    d.rectangle([196, 0, 316, 52], fill=(84, 84, 90, 255))
+    d.line([0, 48, s, 48], fill=dark, width=5)
+    _stitch(d, [(0, 60), (s, 60)])
+    # centre zip with teeth + pull
+    d.rectangle([246, 46, 266, 470], fill=(88, 88, 94, 255))
+    for zy in range(56, 462, 14):
+        d.line([248, zy, 264, zy + 6], fill=lite, width=3)
+    d.rectangle([248, 118, 264, 150], fill=(52, 52, 56, 255))
+    d.rectangle([252, 150, 260, 176], fill=(170, 170, 176, 255))
+    # chest pockets with flaps (front, either side of zip)
+    for x0 in (128, 306):
+        d.rectangle([x0, 150, x0 + 78, 238], fill=(176, 176, 182, 110))
+        d.rectangle([x0, 150, x0 + 78, 182], fill=(140, 140, 146, 200))
+        d.line([x0, 182, x0 + 78, 182], fill=dark, width=4)
+        _stitch(d, [(x0 + 5, 188), (x0 + 5, 232), (x0 + 73, 232), (x0 + 73, 188)])
+        d.ellipse([x0 + 32, 158, x0 + 46, 172], fill=dark)
+    # waist pockets, angled
+    for x0, flip in ((96, 1), (338, -1)):
+        d.polygon([(x0, 356), (x0 + 78 * flip, 330), (x0 + 78 * flip, 356),
+                   (x0, 384)], fill=(120, 120, 126, 220))
+        _stitch(d, [(x0, 362), (x0 + 78 * flip, 336)])
+    # shoulder + side seams
+    d.line([24, 84, 196, 52], fill=mid, width=5); d.line([488, 84, 316, 52], fill=mid, width=5)
+    _stitch(d, [(24, 94), (196, 62)]); _stitch(d, [(488, 94), (316, 62)])
+    d.line([58, 120, 58, 470], fill=mid, width=4); d.line([454, 120, 454, 470], fill=mid, width=4)
+    # hem band with ribbing
+    d.rectangle([0, 462, s, s], fill=(138, 138, 144, 255))
+    for hx_ in range(0, s, 16):
+        d.line([hx_, 464, hx_, s], fill=(104, 104, 110, 255), width=5)
+    d.line([0, 462, s, 462], fill=dark, width=5)
+    save(grain(img, 3.5, 575), 'jacketDetail.png')
+
 def main():
     grass(); dirt(); sand(); rice(); water(); leaf(); rock()
     wood('wood.png', [(0, '#63452a'), (.45, '#85603a'), (.8, '#a37a4c'), (1, '#bb9160')], 441)
@@ -1834,6 +1920,7 @@ def main():
     fabric('fabric.png', [(0, '#bdbdbd'), (.5, '#e2e2e2'), (1, '#fbfbfb')], 447)
     denim(); skin_tex(); hair_tex(); stripes(); crate(); metal(); glass()
     shirt_detail(); pants_detail(); vest(); boot(); gun_metal(); gun_polymer()
+    krama(); camo(); jacket_detail()
     frond(); grass_tuft(); bush(); foliage_card(); cloud(); cloud_shadow()
     ground_patch(); path_edge(); blob_shadow(); sun_glow(); sky()
     faces()

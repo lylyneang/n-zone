@@ -25,6 +25,9 @@ public static class CharacterBuilder
     const string TexBoot = "boot";
     const string TexGunMetal = "gunMetal";
     const string TexGunPolymer = "gunPolymer";
+    const string TexJacket = "jacketDetail";
+    const string TexKrama = "krama";   // original checked scarf weave
+    const string TexCamo = "camo";
 
     public static GameObject Build(CharacterData data, string name)
     {
@@ -41,7 +44,8 @@ public static class CharacterBuilder
         // full skin tone double-saturates to orange. Blend toward
         // white so limbs match the painted face.
         Color skin = Color.Lerp(data.skinTone, Color.white, 0.30f);
-        Color shirt = data.shirtColor;
+        Color shirt = data.jacketColor;   // hero jacket colour
+        string texPants = data.camoPants ? TexCamo : TexPants;
         Color pants = data.pantsColor;
         Color accent = data.accentColor;
 
@@ -58,7 +62,7 @@ public static class CharacterBuilder
                  new Vector2(waistR, 0.13f),
              }),
              new Vector3(0, 0.02f, 0), new Vector3(1f, 1f, 0.76f),
-             TexPants, pants);
+             texPants, pants);
 
         var chest = Group(hips, "Chest", new Vector3(0, 0.10f, 0));
 
@@ -75,14 +79,14 @@ public static class CharacterBuilder
                  new Vector2(male ? 0.068f : 0.058f, 0.25f),
              }),
              new Vector3(0, 0.20f, 0), new Vector3(1f, 1f, 0.70f),
-             TexShirt, shirt);
+             TexJacket, shirt);
         var torsoCol = MakeTrigger<CapsuleCollider>(torso);
         torsoCol.radius = 0.20f; torsoCol.height = 0.62f;
         torsoCol.direction = 1; // Y axis
         if (!male)
             Part(chest, "Bust", MeshGen.Sphere(0.10f, 14, 10),
                  new Vector3(0, 0.235f, 0.072f), new Vector3(1.28f, 0.85f, 0.78f),
-                 TexShirt, shirt);
+                 TexJacket, shirt);
 
         BuildGear(chest, data, male, bf);
 
@@ -92,7 +96,7 @@ public static class CharacterBuilder
              "skin", skin);
         var collar = Part(chest, "Collar", MeshGen.Torus(0.074f, 0.021f),
              new Vector3(0, 0.432f, 0.002f), new Vector3(1.18f, 0.75f, 0.95f),
-             TexShirt, Darken(shirt, 0.72f));
+             TexJacket, Darken(shirt, 0.72f));
         collar.transform.localRotation = Quaternion.Euler(7f, 0, 0);
 
         // Head: shaped mesh (jaw/cheek/forehead), painted face
@@ -108,6 +112,7 @@ public static class CharacterBuilder
         headCol.radius = 0.145f;
         BuildFace(headG, data, faceW);
         BuildHair(headG, data, faceW);
+        BuildHeadgear(headG, data, faceW);
 
         // Arms: shoulder pivot -> sleeved upper arm -> elbow ->
         // forearm -> gloved hand. Right hand grips the rifle.
@@ -120,16 +125,30 @@ public static class CharacterBuilder
                  MeshGen.ProfileLimb(0.24f, 0.052f * armB, 0.058f * armB,
                                      0.066f * armB, 0.076f * armB, 0.068f * armB),
                  new Vector3(0, -0.10f, 0), new Vector3(1f, 1f, 0.94f),
-                 TexShirt, shirt);
-            // Bare lower upper-arm tapering to the elbow.
+                 TexJacket, shirt);
+            // Long jacket sleeve to the elbow (hero outfit, not a tee).
             Part(shoulder, "UpperArm" + side,
-                 MeshGen.ProfileLimb(0.20f, 0.039f * armB, 0.045f * armB,
-                                     0.052f * armB, 0.056f * armB, 0.057f * armB),
-                 new Vector3(0, -0.21f, 0), Vector3.one, "skin", skin);
+                 MeshGen.ProfileLimb(0.20f, 0.042f * armB, 0.048f * armB,
+                                     0.055f * armB, 0.059f * armB, 0.060f * armB),
+                 new Vector3(0, -0.21f, 0), Vector3.one, TexJacket,
+                 Darken(shirt, 0.94f));
+            // Accent arm band + plain shoulder patch (no insignia).
+            var band = Part(shoulder, "ArmBand" + side,
+                 MeshGen.Torus(0.056f * armB, 0.016f),
+                 new Vector3(0, -0.165f, 0), new Vector3(1f, 0.75f, 0.94f),
+                 "fabric", accent);
+            if (side == "L")
+            {
+                var patch = Part(shoulder, "ShoulderPatch",
+                     MeshGen.TaperedCyl(0.042f, 0.042f, 0.014f, 14),
+                     new Vector3(sign * 0.068f * armB, -0.075f, 0),
+                     Vector3.one, "fabric", accent);
+                patch.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+            }
             var cuff = Part(shoulder, "SleeveCuff" + side,
                  MeshGen.Torus(0.052f * armB, 0.014f),
                  new Vector3(0, -0.225f, 0), new Vector3(1f, 0.8f, 0.94f),
-                 TexShirt, Darken(shirt, 0.78f));
+                 TexJacket, Darken(shirt, 0.78f));
             fore = Group(shoulder, "Fore" + side, new Vector3(0, -0.30f, 0));
             Part(fore, "ElbowPad" + side, MeshGen.SoftBox(0.085f, 0.11f, 0.04f),
                  new Vector3(0, -0.03f, -0.048f * armB), Vector3.one,
@@ -140,6 +159,12 @@ public static class CharacterBuilder
                                      0.047f * armB, 0.054f * armB, 0.049f * armB),
                  new Vector3(0, -0.14f, 0), new Vector3(1f, 1f, 0.92f),
                  "skin", skin);
+            // Jacket sleeve continues over the upper forearm.
+            Part(fore, "ForeSleeve" + side,
+                 MeshGen.ProfileLimb(0.17f, 0.041f * armB, 0.046f * armB,
+                                     0.052f * armB, 0.057f * armB, 0.053f * armB),
+                 new Vector3(0, -0.075f, 0), new Vector3(1f, 1f, 0.92f),
+                 TexJacket, Darken(shirt, 0.90f));
             Part(fore, "WristWrap" + side,
                  MeshGen.Torus(0.033f * armB, 0.012f),
                  new Vector3(0, -0.262f, 0), new Vector3(1f, 0.85f, 0.92f),
@@ -149,7 +174,7 @@ public static class CharacterBuilder
         }
         var armL = MakeArm("L", -1f, out var foreL);
         var armR = MakeArm("R", 1f, out var foreR);
-        var gun = BuildGun(foreR);
+        var gun = BuildGun(foreR, data);
 
         // Legs: hip pivot -> thigh -> knee -> shin -> boot on a
         // foot pivot (ankle flex in the animator). Feet end at y=0.
@@ -162,11 +187,11 @@ public static class CharacterBuilder
                  MeshGen.ProfileLimb(0.50f, 0.057f * legB, 0.068f * legB,
                                      0.082f * legB, 0.092f * legB, 0.087f * legB),
                  new Vector3(0, -0.24f, 0), new Vector3(0.95f, 1f, 1.08f),
-                 TexPants, pants);
+                 texPants, pants);
             // Cargo pocket on the outer thigh.
             Part(hip, "Cargo" + side, MeshGen.SoftBox(0.04f, 0.15f, 0.12f),
                  new Vector3(sign * 0.080f * legB, -0.21f, 0.008f), Vector3.one,
-                 TexPants, Darken(pants, 0.85f));
+                 texPants, Darken(pants, 0.85f));
             shin = Group(hip, "Shin" + side, new Vector3(0, -0.46f, 0));
             // Knee pad rides with the shin so it bends at the knee.
             Part(shin, "KneePad" + side, MeshGen.SoftBox(0.115f, 0.14f, 0.05f),
@@ -177,11 +202,15 @@ public static class CharacterBuilder
                  MeshGen.ProfileLimb(0.46f, 0.037f * legB, 0.045f * legB,
                                      0.059f * legB, 0.062f * legB, 0.053f * legB),
                  new Vector3(0, -0.22f, 0), new Vector3(0.94f, 1f, 1.06f),
-                 TexPants, pants);
+                 texPants, pants);
             var pantCuff = Part(shin, "PantCuff" + side,
                  MeshGen.Torus(0.056f * legB, 0.016f),
                  new Vector3(0, -0.295f, -0.002f), new Vector3(1f, 0.8f, 1.05f),
-                 TexPants, Darken(pants, 0.8f));
+                 texPants, Darken(pants, 0.8f));
+            // Accent shin guard over the boot shaft.
+            Part(shin, "ShinGuard" + side, MeshGen.SoftBox(0.095f, 0.20f, 0.035f),
+                 new Vector3(0, -0.30f, 0.058f * legB), Vector3.one,
+                 TexVest, Darken(accent, 0.82f));
             // Boot shaft.
             Part(shin, "BootShaft" + side,
                  MeshGen.TaperedCyl(0.053f, 0.060f, 0.18f),
@@ -298,6 +327,59 @@ public static class CharacterBuilder
                  "fabric", Darken(pack, 0.85f));
             strap.transform.localRotation = Quaternion.Euler(5f, 0, s * -4f);
         }
+
+        // MOLLE webbing rows across the vest front.
+        for (int i = 0; i < 3; i++)
+            BoxPart(chest, "Molle" + i, new Vector3(0, 0.245f + i * 0.052f, 0.163f),
+                    new Vector3(0.26f * bf, 0.020f, 0.014f), "fabric",
+                    Darken(vest, 0.72f));
+        // Shoulder radio with antenna (left strap).
+        Part(chest, "Radio", MeshGen.SoftBox(0.062f, 0.105f, 0.042f),
+             new Vector3(-0.128f, 0.415f, 0.105f), Vector3.one,
+             TexGunPolymer, new Color(0.14f, 0.14f, 0.15f));
+        var antenna = Part(chest, "Antenna",
+             MeshGen.TaperedCyl(0.004f, 0.0025f, 0.17f, 6),
+             new Vector3(-0.148f, 0.545f, 0.105f), Vector3.one,
+             "metal", new Color(0.10f, 0.10f, 0.11f));
+        antenna.transform.localRotation = Quaternion.Euler(0, 0, 7f);
+        BoxPart(chest, "RadioLight", new Vector3(-0.112f, 0.452f, 0.128f),
+                new Vector3(0.014f, 0.014f, 0.008f), "fabric", accent);
+        // Backpack accent stripe, water bottle and carabiner: the
+        // third-person silhouette details.
+        BoxPart(chest, "PackStripe", new Vector3(0, 0.215f, -0.330f),
+                new Vector3(0.30f, 0.045f, 0.012f), "fabric", accent);
+        var bottle = Part(chest, "Bottle",
+             MeshGen.TaperedCyl(0.034f, 0.030f, 0.17f, 12),
+             new Vector3(0.205f, 0.20f, -0.20f), Vector3.one,
+             "metal", new Color(0.25f, 0.55f, 0.70f));
+        Part(chest, "BottleCap", MeshGen.TaperedCyl(0.018f, 0.018f, 0.035f, 10),
+             new Vector3(0.205f, 0.30f, -0.20f), Vector3.one,
+             "fabric", accent);
+        var biner = Part(chest, "Carabiner", MeshGen.Torus(0.028f, 0.006f),
+             new Vector3(-0.205f, 0.26f, -0.24f), new Vector3(0.8f, 1.15f, 1f),
+             "metal", new Color(0.80f, 0.82f, 0.85f));
+        biner.transform.localRotation = Quaternion.Euler(90f, 24f, 0);
+
+        // Krama scarf: checked wrap around the neck with a knot and
+        // a hanging tail over the vest (original Cambodian-inspired
+        // design element, each hero in their own colour).
+        var scarf = Part(chest, "KramaScarf", MeshGen.Torus(0.088f, 0.034f),
+             new Vector3(0, 0.452f, 0.004f), new Vector3(1.12f, 0.82f, 0.98f),
+             TexKrama, data.scarfColor);
+        scarf.transform.localRotation = Quaternion.Euler(9f, 0, 0);
+        Part(chest, "KramaKnot", MeshGen.Sphere(0.036f, 12, 9),
+             new Vector3(0.055f, 0.428f, 0.088f),
+             new Vector3(1f, 0.82f, 0.82f), TexKrama, data.scarfColor);
+        var tail = Part(chest, "KramaTail",
+             MeshGen.SoftBox(0.105f, 0.24f, 0.028f, 0.35f),
+             new Vector3(0.062f, 0.30f, 0.158f), Vector3.one,
+             TexKrama, data.scarfColor);
+        tail.transform.localRotation = Quaternion.Euler(-6f, 0, 5f);
+        var tail2 = Part(chest, "KramaTailBack",
+             MeshGen.SoftBox(0.10f, 0.20f, 0.026f, 0.35f),
+             new Vector3(-0.05f, 0.33f, -0.155f), Vector3.one,
+             TexKrama, Darken(data.scarfColor, 0.9f));
+        tail2.transform.localRotation = Quaternion.Euler(8f, 0, -6f);
     }
 
     // Nose, brow ridges and ears over the painted face texture.
@@ -481,13 +563,142 @@ public static class CharacterBuilder
         }
     }
 
+
+    // Original hero headgear. Sits over the hair; each style keeps
+    // the face fully visible and reads at gameplay distance.
+    static void BuildHeadgear(GameObject headG, CharacterData data, float faceW)
+    {
+        Color jacket = data.jacketColor;
+        Color accent = data.accentColor;
+        switch (data.headgear)
+        {
+            case Headgear.Cap:
+            {
+                Part(headG, "Headgear", MeshGen.HairCap(0.136f, 1.02f, 1.42f, 1.72f),
+                     new Vector3(0, 0.128f, -0.004f),
+                     new Vector3(faceW * 1.02f, 1.10f, 1.0f), TexJacket, jacket);
+                var brim = Part(headG, "CapBrim",
+                     MeshGen.SoftBox(0.17f, 0.018f, 0.13f, 0.4f),
+                     new Vector3(0, 0.192f, 0.150f), Vector3.one,
+                     TexJacket, Darken(jacket, 0.85f));
+                brim.transform.localRotation = Quaternion.Euler(4f, 0, 0);
+                Part(headG, "CapButton", MeshGen.Sphere(0.020f, 10, 8),
+                     new Vector3(0, 0.272f, -0.004f),
+                     new Vector3(1f, 0.6f, 1f), "fabric", accent);
+                BoxPart(headG, "CapStripe", new Vector3(0, 0.205f, 0.118f),
+                        new Vector3(0.030f, 0.075f, 0.016f), "fabric", accent);
+                break;
+            }
+            case Headgear.Helmet:
+            {
+                Part(headG, "Headgear", MeshGen.HairCap(0.148f, 1.18f, 1.62f, 1.92f),
+                     new Vector3(0, 0.122f, -0.006f),
+                     new Vector3(faceW * 1.04f, 1.12f, 1.04f),
+                     data.camoPants ? TexCamo : TexVest,
+                     Darken(data.vestColor, 1.15f));
+                var rim = Part(headG, "HelmetRim", MeshGen.Torus(0.140f, 0.016f),
+                     new Vector3(0, 0.148f, -0.002f),
+                     new Vector3(faceW, 0.8f, 1.02f), TexVest,
+                     Darken(data.vestColor, 0.8f));
+                rim.transform.localRotation = Quaternion.Euler(4f, 0, 0);
+                BoxPart(headG, "HelmetMount", new Vector3(0, 0.205f, 0.128f),
+                        new Vector3(0.045f, 0.055f, 0.025f), TexGunPolymer,
+                        new Color(0.16f, 0.16f, 0.17f));
+                for (int sd = -1; sd <= 1; sd += 2)
+                {
+                    BoxPart(headG, "HelmetRail" + (sd < 0 ? "L" : "R"),
+                            new Vector3(sd * 0.138f * faceW, 0.165f, 0.01f),
+                            new Vector3(0.018f, 0.030f, 0.13f), TexGunPolymer,
+                            new Color(0.16f, 0.16f, 0.17f));
+                    var strap = BoxPart(headG, "ChinStrap" + (sd < 0 ? "L" : "R"),
+                            new Vector3(sd * 0.098f * faceW, 0.055f, 0.045f),
+                            new Vector3(0.016f, 0.11f, 0.030f), "fabric",
+                            new Color(0.15f, 0.13f, 0.11f));
+                    strap.transform.localRotation = Quaternion.Euler(0, 0, sd * 12f);
+                }
+                BoxPart(headG, "HelmetStripe", new Vector3(0, 0.252f, 0.045f),
+                        new Vector3(0.034f, 0.014f, 0.17f), "fabric", accent);
+                break;
+            }
+            case Headgear.Bandana:
+            {
+                var band = Part(headG, "Headgear", MeshGen.Torus(0.124f, 0.034f),
+                     new Vector3(0, 0.185f, -0.002f),
+                     new Vector3(faceW * 0.98f, 0.78f, 1.0f),
+                     TexKrama, data.scarfColor);
+                band.transform.localRotation = Quaternion.Euler(7f, 0, 0);
+                Part(headG, "BandanaKnot", MeshGen.Sphere(0.030f, 10, 8),
+                     new Vector3(0.085f * faceW, 0.185f, -0.095f),
+                     Vector3.one, TexKrama, data.scarfColor);
+                for (int sd = -1; sd <= 1; sd += 2)
+                {
+                    var bt = Part(headG, "BandanaTail" + (sd < 0 ? "L" : "R"),
+                         MeshGen.SoftBox(0.045f, 0.16f, 0.016f, 0.35f),
+                         new Vector3((0.085f + sd * 0.028f) * faceW, 0.095f, -0.115f),
+                         Vector3.one, TexKrama, Darken(data.scarfColor, 0.92f));
+                    bt.transform.localRotation = Quaternion.Euler(10f, 0, sd * 9f);
+                }
+                break;
+            }
+            case Headgear.Headset:
+            {
+                var arc = Part(headG, "Headgear", MeshGen.Torus(0.132f, 0.013f, 180f, -90f),
+                     new Vector3(0, 0.115f, -0.004f),
+                     new Vector3(faceW, 1f, 1.12f), TexGunPolymer,
+                     new Color(0.15f, 0.15f, 0.16f));
+                arc.transform.localRotation = Quaternion.Euler(-90f, 0, 0);
+                for (int sd = -1; sd <= 1; sd += 2)
+                {
+                    var cup = Part(headG, "EarCup" + (sd < 0 ? "L" : "R"),
+                         MeshGen.TaperedCyl(0.048f, 0.052f, 0.038f, 14),
+                         new Vector3(sd * 0.128f * faceW, 0.105f, -0.004f),
+                         Vector3.one, TexGunPolymer,
+                         new Color(0.18f, 0.18f, 0.19f));
+                    cup.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+                    var ring = Part(headG, "EarRing" + (sd < 0 ? "L" : "R"),
+                         MeshGen.Torus(0.040f, 0.008f),
+                         new Vector3(sd * 0.150f * faceW, 0.105f, -0.004f),
+                         Vector3.one, "fabric", accent);
+                    ring.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+                }
+                var boom = BoxPart(headG, "MicBoom",
+                        new Vector3(0.085f * faceW, 0.045f, 0.075f),
+                        new Vector3(0.010f, 0.010f, 0.13f), TexGunPolymer,
+                        new Color(0.15f, 0.15f, 0.16f));
+                boom.transform.localRotation = Quaternion.Euler(18f, -32f, 0);
+                Part(headG, "MicTip", MeshGen.Sphere(0.016f, 10, 8),
+                     new Vector3(0.052f * faceW, 0.028f, 0.118f),
+                     new Vector3(1f, 0.8f, 1.3f), "fabric", accent);
+                break;
+            }
+            case Headgear.Boonie:
+            {
+                Part(headG, "Headgear", MeshGen.HairCap(0.138f, 1.05f, 1.45f, 1.75f),
+                     new Vector3(0, 0.130f, -0.004f),
+                     new Vector3(faceW * 1.02f, 1.08f, 1.02f),
+                     TexCamo, Darken(jacket, 1.1f));
+                var brim = Part(headG, "BoonieBrim",
+                     MeshGen.TaperedCyl(0.205f, 0.150f, 0.020f, 20),
+                     new Vector3(0, 0.168f, -0.002f),
+                     new Vector3(faceW, 1f, 1.04f), TexCamo,
+                     Darken(jacket, 0.95f));
+                brim.transform.localRotation = Quaternion.Euler(3f, 0, 0);
+                var hband = Part(headG, "BoonieBand", MeshGen.Torus(0.130f, 0.018f),
+                     new Vector3(0, 0.185f, -0.004f),
+                     new Vector3(faceW, 0.8f, 1.02f), TexKrama, data.scarfColor);
+                hband.transform.localRotation = Quaternion.Euler(3f, 0, 0);
+                break;
+            }
+        }
+    }
+
     // Gloved hand: palm, curled finger block and thumb. The right
     // hand wraps the rifle grip; the left is open under the
     // handguard.
     static void BuildHand(GameObject fore, string side, float sign,
                           CharacterData data, bool grip)
     {
-        Color glove = Darken(data.vestColor, 0.75f);
+        Color glove = data.gloveColor;
         var palm = Part(fore, "Hand" + side, MeshGen.SoftBox(0.076f, 0.10f, 0.042f),
              new Vector3(0, -0.332f, 0.006f), Vector3.one, "fabric", glove);
         palm.transform.localRotation = Quaternion.Euler(grip ? -24f : -10f, 0, 0);
@@ -534,7 +745,7 @@ public static class CharacterBuilder
     // and a sling. Origin at the pistol grip in the right hand;
     // barrel along gun-local +Z. The gun group is rotated so +Z
     // continues the forearm direction (see CharacterAnimator).
-    static GameObject BuildGun(GameObject hand)
+    static GameObject BuildGun(GameObject hand, CharacterData data)
     {
         var gun = Group(hand, "Gun", new Vector3(0, -0.345f, 0.035f));
         gun.transform.localRotation = Quaternion.Euler(90f, 0, 0);
@@ -591,6 +802,14 @@ public static class CharacterBuilder
              new Vector3(0, -0.072f, 0.298f), Vector3.one, TexGunPolymer,
              Darken(polymer, 0.9f));
         fore.transform.localRotation = Quaternion.Euler(12f, 0, 0);
+        // Hero accent trim: handguard rail cover + magazine band in
+        // the character's accent colour (original outfit-matched skin).
+        BoxPart(gun, "AccentRail", new Vector3(0, 0.058f, 0.348f),
+                new Vector3(0.068f, 0.016f, 0.20f), "fabric", data.accentColor);
+        var magBand = BoxPart(gun, "AccentMagBand",
+                new Vector3(0, -0.118f, 0.188f),
+                new Vector3(0.052f, 0.030f, 0.078f), "fabric", data.accentColor);
+        magBand.transform.localRotation = Quaternion.Euler(18f, 0, 0);
         // Sling sagging along the right side, stock to handguard.
         var sling = BoxPart(gun, "Sling", new Vector3(0.048f, -0.105f, 0.06f),
                 new Vector3(0.011f, 0.026f, 0.58f), "fabric",

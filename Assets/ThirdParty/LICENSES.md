@@ -14,7 +14,10 @@ roofTile, wallPlaster, stone, rock, leaf, fabric, denim, skin, hair, stripes,
 crate, metal, glass, frond, grassTuft, bush, blobShadow, sunGlow, sky,
 face_f1–face_f3, face_m1–face_m3, cloud, cloudShadow, foliageCard, palmBark, treeBark,
 groundPatch, pathEdge, distantHill, shirtDetail, pantsDetail, vest, boot,
-gunMetal, gunPolymer (all `.png`).
+gunMetal, gunPolymer, krama, camo, jacketDetail (all `.png`).
+The krama checked-weave texture and all hero outfits/headgear are original
+N Zone designs (Cambodian-inspired); no other game's characters, outfits,
+or branding were copied.
 
 All in-game sounds are likewise **original procedural synthesis**: 16 clips
 (gunshots, footsteps, pickup, hit/kill, hurt, zone warning, heartbeat,

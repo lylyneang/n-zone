@@ -6,6 +6,9 @@ using UnityEngine;
 
 public enum Gender { Male, Female }
 public enum HairStyle { Short, Buzz, Ponytail, Long, Bun, Spiky }
+// Original N Zone hero headgear (battle-royale quality level,
+// designs belong to N Zone only).
+public enum Headgear { None, Cap, Helmet, Bandana, Headset, Boonie }
 
 [CreateAssetMenu(fileName = "CharacterData", menuName = "N Zone/Character Data")]
 public class CharacterData : ScriptableObject
@@ -35,4 +38,11 @@ public class CharacterData : ScriptableObject
     public Color backpackColor = new Color(0.25f, 0.3f, 0.28f);
     public Color vestColor = new Color(0.22f, 0.24f, 0.22f);
     public Color bootColor = new Color(0.23f, 0.18f, 0.13f);
+
+    // --- hero outfit identity (original N Zone designs) ---
+    public Headgear headgear = Headgear.None;
+    public Color jacketColor = new Color(0.2f, 0.45f, 0.7f);
+    public Color scarfColor = new Color(0.85f, 0.25f, 0.2f); // krama check tint
+    public Color gloveColor = new Color(0.18f, 0.17f, 0.16f);
+    public bool camoPants = false;
 }
