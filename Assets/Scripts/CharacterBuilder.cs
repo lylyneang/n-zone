@@ -38,6 +38,26 @@ public static class CharacterBuilder
         return root;
     }
 
+    // Trigger, not solid: the model must not block the owner's
+    // CharacterController, but raycasts (shooting) still hit
+    // triggers, so hits on the body still register.
+    //
+    // Defensive: GameObject.CreatePrimitive normally adds the
+    // collider, but with engine code stripping enabled the concrete
+    // collider classes were stripped from the Android build (nothing
+    // in code or scene named them), so primitives arrived with NO
+    // collider and GetComponent<Collider>().isTrigger threw
+    // NullReferenceException for the player and every bot on device
+    // (v1.0.2, Vivo Y21). BuildScript now disables engine stripping,
+    // and this ensures the collider exists either way — naming the
+    // concrete types here also anchors them against stripping.
+    static void MakeTrigger<T>(GameObject go) where T : Collider
+    {
+        var col = go.GetComponent<Collider>();
+        if (col == null) col = go.AddComponent<T>();
+        col.isTrigger = true;
+    }
+
     static GameObject AddPart(GameObject parent, string name, Vector3 pos, Vector3 size, Color color)
     {
         var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -46,10 +66,7 @@ public static class CharacterBuilder
         go.transform.localPosition = pos;
         go.transform.localScale = size;
         Finish(go, color);
-        // Trigger, not solid: the model must not block the owner's
-        // CharacterController / NavMeshAgent, but raycasts (shooting)
-        // still hit triggers, so hits on the body still register.
-        go.GetComponent<Collider>().isTrigger = true;
+        MakeTrigger<BoxCollider>(go);
         return go;
     }
 
@@ -61,7 +78,7 @@ public static class CharacterBuilder
         go.transform.localPosition = pos;
         go.transform.localScale = Vector3.one * r * 2f;
         Finish(go, c);
-        go.GetComponent<Collider>().isTrigger = true;
+        MakeTrigger<SphereCollider>(go);
     }
 
     static void BuildHair(GameObject head, CharacterData data)
