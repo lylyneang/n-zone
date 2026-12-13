@@ -25,7 +25,7 @@ OUT = os.path.join(ROOT, "Assets/Resources/KhmerText")
 
 # key -> Khmer text. Keep in sync with Localization.cs (km table).
 SPRITES = {
-    "subtitle": "ភ្នំ • លេងម្នាក់ឯង ទល់នឹងបូត 11",
+    "subtitle": "ភ្នំ • លេងម្នាក់ឯង ទល់នឹងបូត 5",
     "easy": "ងាយ",
     "normal": "ធម្មតា",
     "hard": "លំបាក",
@@ -49,6 +49,11 @@ SPRITES = {
     "weapon_smg": "កាំភ្លើង SMG",
     "weapon_shotgun": "កាំភ្លើងបាញ់រាយ",
     "weapon_sniper": "កាំភ្លើងឆ្មក់",
+    "weapon_ranger": "កាំភ្លើង Ranger",
+    "weapon_carbine": "កាំភ្លើង Carbine",
+    "weapon_lmg": "កាំភ្លើង LMG",
+    "weapon_dmr": "កាំភ្លើង DMR",
+    "weapon_revolver": "កាំភ្លើងបង្វិល",
     "profile": "ប្រវត្តិរូប", "shop": "ហាង",
     "settings": "ការកំណត់", "invite_friends": "អញ្ជើញមិត្តភក្តិ",
     "close": "បិទ", "level": "កម្រិត", "coins": "កាក់",
@@ -60,7 +65,7 @@ SPRITES = {
     "invite_body": "អញ្ជើញមិត្តភក្តិមកលេងជាមួយគ្នា",
     "item_sokha_gold": "ឈុតមាសសុខា",
     "item_vannak_jungle": "ឈុតព្រៃវណ្ណៈ",
-    "item_maly": "តួអង្គម៉ាលី", "item_coins": "កាក់ 500",
+    "item_dara": "ឈុតក្រហមដារា", "item_coins": "កាក់ 500",
     "item_remove_ads": "ដកការផ្សាយពាណិជ្ជកម្ម",
     "run": "រត់",
     "quit": "ចាកចេញ",

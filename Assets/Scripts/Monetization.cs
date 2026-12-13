@@ -20,7 +20,7 @@ public class Monetization : MonoBehaviour
     {
         "nzone_skin_sokha_gold",   // Sokha gold outfit
         "nzone_skin_vannak_jungle",// Vannak jungle outfit
-        "nzone_character_maly",    // Maly character unlock
+        "nzone_skin_dara_crimson", // Dara crimson outfit
         "nzone_coins_500",         // 500 coins (fixed amount, not random)
         "nzone_remove_ads",        // Remove optional ads forever
     };

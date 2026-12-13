@@ -7,7 +7,7 @@ Copy, then adjust screenshots and details before submitting.
 - **N Zone**
 
 ## Short description (80 chars) — English
-3D battle royale on the original Phnom map. Solo vs 11 bots. Free to play!
+3D battle royale on the original Phnom map. Solo vs 5 bots. Free to play!
 
 ## Short description — Khmer
 ហ្គេមបាញ់គ្នា 3D លើផែនទីភ្នំដើម។ លេងតែម្នាក់ ទល់នឹង bots 11 នាក់។ លេងឥតគិតថ្លៃ!
@@ -20,7 +20,7 @@ palm trees. Fight solo against 11 human-like bots, loot 5 weapons
 (Pistol, AR, SMG, Shotgun, Sniper), stay inside the shrinking safe zone,
 and be the last one standing.
 
-- Solo mode vs 11 bots with different personalities
+- Solo mode vs 5 bots with different personalities
 - Male and female characters with different faces, hair and clothes
 - English + Khmer UI
 - Landscape, phone-first controls: joystick + fire button

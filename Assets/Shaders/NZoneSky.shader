@@ -14,6 +14,7 @@ Shader "NZone/Sky"
     {
         _Color("Color", Color) = (1,1,1,1)
         _MainTex("Texture", 2D) = "white" {}
+        _Warmth("Golden Hour", Range(0,1)) = 0
     }
     SubShader
     {
@@ -30,6 +31,7 @@ Shader "NZone/Sky"
             half4 _Color;
             sampler2D _MainTex;
             float4 _MainTex_ST;
+            half _Warmth;
 
             struct appdata { float4 vertex:POSITION; float2 uv:TEXCOORD0; };
             struct v2f
@@ -60,24 +62,27 @@ Shader "NZone/Sky"
                 // zenith deep blue, below-horizon warm haze (seen
                 // over the sea / past the map edge).
                 half y = dir.y;
-                half3 horizon = half3(0.76, 0.86, 0.92);
-                half3 zenith  = half3(0.09, 0.36, 0.80); // deeper tropical blue
-                half3 below   = half3(0.80, 0.85, 0.88);
+                half3 horizon = lerp(half3(0.76, 0.86, 0.92),
+                                     half3(1.02, 0.68, 0.44), _Warmth);
+                half3 zenith  = lerp(half3(0.09, 0.36, 0.80),
+                                     half3(0.05, 0.22, 0.48), _Warmth);
+                half3 below   = lerp(half3(0.80, 0.85, 0.88),
+                                     half3(0.85, 0.58, 0.44), _Warmth);
                 half3 grad = lerp(lerp(horizon, below, saturate(-y * 3.0)),
                                   lerp(horizon, zenith, sqrt(saturate(y))),
                                   step(0.0, y));
 
                 // Texture carries the painted detail (clouds etc.);
                 // gradient guarantees the overall photographic falloff.
-                half3 col = lerp(grad, tex.rgb * _Color.rgb, 0.55);
+                half3 col = lerp(grad, tex.rgb * _Color.rgb, lerp(0.55, 0.16, _Warmth));
 
                 // Warm haze band hugging the horizon.
                 half haze = 1.0 / (1.0 + abs(y) * 10.0);
-                col = lerp(col, half3(0.95, 0.88, 0.78), haze * 0.42); // warm haze
+                col = lerp(col, lerp(half3(0.95, 0.88, 0.78), half3(1.05, 0.72, 0.46), _Warmth), haze * lerp(0.42, 0.62, _Warmth));
 
                 // Sun halo + disc in the fixed sun direction
                 // (multiplies only, no pow()).
-                float3 sun = float3(0.458, 0.814, 0.356);
+                float3 sun = normalize(lerp(float3(0.458, 0.814, 0.356), float3(-0.52, 0.30, 0.80), _Warmth));
                 half s = saturate(dot(dir, sun));
                 half s2 = s * s;
                 half s4 = s2 * s2;
@@ -85,7 +90,7 @@ Shader "NZone/Sky"
                 half s16 = s8 * s8;
                 half s64 = s16 * s16;
                 s64 = s64 * s64;
-                col += half3(1.0, 0.80, 0.50) * (s16 * 0.38 + s64 * 1.0);
+                col += half3(1.0, 0.80, 0.50) * (s16 * lerp(0.38, 0.85, _Warmth) + s64 * lerp(1.0, 1.5, _Warmth));
 
                 // Slight saturation to match the graded world.
                 half lum = dot(col, half3(0.299, 0.587, 0.114));

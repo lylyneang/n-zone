@@ -219,7 +219,7 @@ public static class NZoneMaterials
 
     public static Material For(string texName, Color c) => For(texName, c, Vector2.one, NZMatKind.Diffuse);
 
-    public static Material For(string texName, Color c, Vector2 tiling, NZMatKind kind = NZMatKind.Diffuse)
+    public static Material For(string texName, Color c, Vector2 tiling, NZMatKind kind = NZMatKind.Diffuse, float warmth = 0f)
     {
         // Quantize colour/tiling so near-identical materials share
         // one material (and one merged draw call) instead of dozens.
@@ -232,7 +232,7 @@ public static class NZoneMaterials
                      c.g.ToString("0.00") + "," + c.b.ToString("0.00") + "," +
                      c.a.ToString("0.00") + "|" + tiling.x.ToString("0.0") + "x" +
                      tiling.y.ToString("0.0") + "|s" + s.specular.ToString("0.00") +
-                     "g" + s.gloss.ToString("0");
+                     "g" + s.gloss.ToString("0") + "|w" + warmth.ToString("0.00");
         if (cache.TryGetValue(key, out var cached)) return cached;
         var t = Template(kind);
         if (t == null) return null;
@@ -255,6 +255,7 @@ public static class NZoneMaterials
             mat.SetFloat("_DiffuseScale", s.diffuseScale);
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
         if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill);
+        if (mat.HasProperty("_Warmth")) mat.SetFloat("_Warmth", warmth);
         cache[key] = mat;
         return mat;
     }
@@ -268,13 +269,14 @@ public static class NZoneMaterials
     // atlased heroes (<=3) both get material separation for free.
     // Shared/cached like For(): 12 characters reuse a handful of
     // materials instead of cloning per character.
-    public static Material ForTexture(Texture tex, Color c, string surfaceKey)
+    public static Material ForTexture(Texture tex, Color c, string surfaceKey, float warmth = 0f, float fillBoost = 0f)
     {
         c = new Color(Mathf.Round(c.r * 20f) / 20f, Mathf.Round(c.g * 20f) / 20f,
                       Mathf.Round(c.b * 20f) / 20f, 1f);
         string key = "hero|" + (tex != null ? tex.GetInstanceID().ToString() : "none") +
                      "|" + surfaceKey + "|" + c.r.ToString("0.00") + "," +
-                     c.g.ToString("0.00") + "," + c.b.ToString("0.00");
+                     c.g.ToString("0.00") + "," + c.b.ToString("0.00") +
+                     "|w" + warmth.ToString("0.00") + "f" + fillBoost.ToString("0.00");
         if (cache.TryGetValue(key, out var cached)) return cached;
         var t = Template(NZMatKind.Diffuse);
         if (t == null) return null;
@@ -289,7 +291,8 @@ public static class NZoneMaterials
         if (mat.HasProperty("_DiffuseScale"))
             mat.SetFloat("_DiffuseScale", s.diffuseScale);
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
-        if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill);
+        if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill + fillBoost);
+        if (mat.HasProperty("_Warmth")) mat.SetFloat("_Warmth", warmth);
         cache[key] = mat;
         return mat;
     }
@@ -314,11 +317,11 @@ public static class NZoneMaterials
         Apply(go, texName, c, Vector2.one);
 
     public static void Apply(GameObject go, string texName, Color c, Vector2 tiling,
-                             NZMatKind kind = NZMatKind.Diffuse)
+                             NZMatKind kind = NZMatKind.Diffuse, float warmth = 0f)
     {
         var renderer = go.GetComponent<Renderer>();
         if (renderer == null) return;
-        var mat = For(texName, c, tiling, kind);
+        var mat = For(texName, c, tiling, kind, warmth);
         if (mat != null) renderer.sharedMaterial = mat;
         // No real-time shadows: shadow maps are far too expensive for
         // the target GPU. Blob shadows fake grounding instead.

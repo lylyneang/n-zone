@@ -11,7 +11,7 @@
 // shader, camera clear/light/render settings explicit, player
 // spawns grounded and stays grounded, bots spawn out of sniping
 // range, player alive and able to move/shoot after 10+ seconds,
-// camera above ground behind the player, 11 bots built and moving,
+// camera above ground behind the player, 5 bots built and moving,
 // zone active, HUD updating, pause works, victory reachable, zero
 // errors. When a graphics device exists (Xvfb/llvmpipe), it also
 // captures a screenshot so the rendered world can be pixel-checked
@@ -330,6 +330,26 @@ public class PlayTestRunner : MonoBehaviour
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 1)
+            {
+                menu.CycleCharacter(1); // Vannak in the lobby
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 2)
+            {
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero2.png");
+                menu.CycleCharacter(1); // Dara in the lobby
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 3)
+            {
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero3.png");
+                menu.CycleCharacter(1); // back to Sokha
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
             else
             {
                 if (menu != null)
@@ -360,18 +380,27 @@ public class PlayTestRunner : MonoBehaviour
                 Check(player != null && player.transform.childCount > 0,
                     "player character model built");
                 int botModels = 0;
-                botStart = new Vector3[11];
+                botStart = new Vector3[5];
                 float minBotDist = float.MaxValue;
-                for (int i = 1; i <= 11; i++)
+                var botNames = new System.Collections.Generic.HashSet<string>();
+                for (int i = 1; i <= 5; i++)
                 {
                     var b = FindBot(i);
                     if (b != null && b.transform.childCount > 0) botModels++;
+                    var bd0 = b != null
+                        ? b.GetComponentInChildren<HeroAnimatorDriver>() : null;
+                    if (bd0 != null) botNames.Add(bd0.heroName);
                     botStart[i - 1] = b != null ? b.transform.position : Vector3.zero;
                     if (b != null && player != null)
                         minBotDist = Mathf.Min(minBotDist,
                             Vector3.Distance(b.transform.position, player.transform.position));
                 }
-                Check(botModels == 11, $"all 11 bot character models built ({botModels}/11)");
+                Check(botModels == 5 && botNames.Count == 5,
+                    $"5 bots, all different people ({botModels} models, {botNames.Count} distinct: {string.Join(",", botNames)})");
+                Check(GameManager.Instance != null &&
+                      GameManager.Instance.totalCombatants == 6 &&
+                      GameManager.Instance.aliveCount <= 6,
+                    $"alive counter for 6 combatants (alive {GameManager.Instance?.aliveCount})");
                 // No bot may spawn in sniping range of the player
                 // (v1.0.3: dead at 0:02 from two spawn snipers).
                 Check(minBotDist >= 60f,
@@ -475,17 +504,17 @@ public class PlayTestRunner : MonoBehaviour
                       player.GetComponentInChildren<LODGroup>() != null,
                     "blob shadow + LODGroup present");
                 int botDrivers = 0;
-                for (int i = 1; i <= 11; i++)
+                for (int i = 1; i <= 5; i++)
                 {
                     var b = FindBot(i);
                     if (b != null &&
                         b.GetComponentInChildren<HeroAnimatorDriver>() != null)
                         botDrivers++;
                 }
-                Check(botDrivers == 11,
-                    $"all 11 bots are sculpted heroes ({botDrivers}/11)");
-                botAnimTimesAtStart = new float[11];
-                for (int i = 1; i <= 11; i++)
+                Check(botDrivers == 5,
+                    $"all 5 bots are sculpted heroes ({botDrivers}/5)");
+                botAnimTimesAtStart = new float[5];
+                for (int i = 1; i <= 5; i++)
                 {
                     var b = FindBot(i);
                     var bd = b != null
@@ -522,9 +551,12 @@ public class PlayTestRunner : MonoBehaviour
                 if (rosterSel != null) rosterSel.EnsureInitialized();
                 int heroesWithGear = 0, heroCount = 0;
                 var jacketColours = new System.Collections.Generic.HashSet<string>();
+                var allPeople = new System.Collections.Generic.List<CharacterData>();
                 if (rosterSel != null)
                 {
-                    foreach (var heroData in rosterSel.characters)
+                    allPeople.AddRange(rosterSel.characters);
+                    allPeople.AddRange(rosterSel.botCharacters);
+                    foreach (var heroData in allPeople)
                     {
                         heroCount++;
                         jacketColours.Add(heroData.jacketColor.ToString());
@@ -537,15 +569,19 @@ public class PlayTestRunner : MonoBehaviour
                         Destroy(probe);
                     }
                 }
+                Check(rosterSel != null && rosterSel.characters.Count == 3 &&
+                      rosterSel.botCharacters.Count == 3 &&
+                      rosterSel.BotRoster().Count == 5,
+                    $"3 selectable heroes + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
                 Check(heroCount == 6 && heroesWithGear == 6,
-                    $"procedural fallback heroes intact ({heroesWithGear}/{heroCount} with gear)");
+                    $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
                 // Sculpted factory: all six slots build with their
                 // OWN licensed hero asset (no placeholder fallback),
                 // clips present.
                 int sculptedOk = 0;
                 int ownAssetOk = 0;
                 if (rosterSel != null)
-                    foreach (var heroData in rosterSel.characters)
+                    foreach (var heroData in allPeople)
                     {
                         var probe = HeroFactory.Build(heroData,
                             "SculptedProbe_" + heroData.characterName);
@@ -569,11 +605,11 @@ public class PlayTestRunner : MonoBehaviour
                         Destroy(probe);
                     }
                 Check(sculptedOk == 6,
-                    $"all 6 hero slots build sculpted with Walk/Run/AimIdle ({sculptedOk}/6)");
+                    $"all 6 people build sculpted with Walk/Run/AimIdle ({sculptedOk}/6)");
                 Check(ownAssetOk == 6,
-                    $"all 6 heroes load their own licensed asset, no placeholder ({ownAssetOk}/6)");
+                    $"all 6 people load their own licensed asset, no placeholder ({ownAssetOk}/6)");
                 Check(jacketColours.Count == 6,
-                    $"6 distinct hero jacket colours ({jacketColours.Count})");
+                    $"6 distinct jacket colours ({jacketColours.Count})");
                 Check(NZoneMaterials.Tex("krama") != null &&
                       NZoneMaterials.Tex("camo") != null &&
                       NZoneMaterials.Tex("jacketDetail") != null,
@@ -604,7 +640,7 @@ public class PlayTestRunner : MonoBehaviour
                 if (director != null)
                 {
                     var struggling = director.EvaluateForTest(
-                        0.2f, 0, 11, 120f, Difficulty.Normal);
+                        0.2f, 0, 6, 120f, Difficulty.Normal);
                     var dominating = director.EvaluateForTest(
                         1f, 5, 4, 120f, Difficulty.Normal);
                     Check(struggling == DirectorState.EaseOff &&
@@ -615,7 +651,7 @@ public class PlayTestRunner : MonoBehaviour
                           director.AggressionMultiplier > 0f,
                         "AI Director multipliers valid");
                 }
-                var memoryBot = FindBot(11)?.GetComponent<BotAI>();
+                var memoryBot = FindBot(5)?.GetComponent<BotAI>();
                 if (memoryBot != null && player != null)
                 {
                     Vector3 sighting = player.transform.position + new Vector3(3f, 0f, 4f);
@@ -638,7 +674,7 @@ public class PlayTestRunner : MonoBehaviour
                 Check(SeededVariation.PlanSignature(planA) !=
                       SeededVariation.PlanSignature(planC),
                     "different seed changes variation");
-                Check(planA.Loot.Count >= 36 && planA.BotSpawns.Count == 11,
+                Check(planA.Loot.Count >= 36 && planA.BotSpawns.Count == 5,
                     $"seeded loot/bot spawns planned ({planA.Loot.Count} loot, {planA.BotSpawns.Count} bots)");
                 var poisWithWeapon = new System.Collections.Generic.HashSet<string>();
                 foreach (var loot in planA.Loot)
@@ -674,7 +710,7 @@ public class PlayTestRunner : MonoBehaviour
                     NZoneAudio.PlayGunshot(WeaponType.AR,
                         player.transform.position, true);
                 }
-                Check(NZoneAudio.IsStarted && NZoneAudio.ClipCount >= 10 &&
+                Check(NZoneAudio.IsStarted && NZoneAudio.ClipCount >= 19 &&
                       NZoneAudio.SourceCount >= 8 &&
                       NZoneAudio.PlayedCount > playedBefore,
                     $"spatial audio started ({NZoneAudio.ClipCount} clips, {NZoneAudio.SourceCount} sources, played {NZoneAudio.PlayedCount})");
@@ -726,12 +762,12 @@ public class PlayTestRunner : MonoBehaviour
             Check(cc != null && cc.isGrounded, "CharacterController reports grounded");
 
             int moved = 0;
-            for (int i = 1; i <= 11; i++)
+            for (int i = 1; i <= 5; i++)
             {
                 var b = FindBot(i);
                 if (b != null && Vector3.Distance(b.transform.position, botStart[i - 1]) > 0.5f) moved++;
             }
-            Check(moved >= 3, $"bots moved from spawn ({moved}/11)");
+            Check(moved >= 3, $"bots moved from spawn ({moved}/5)");
 
             var zone = FindObjectOfType<ZoneManager>();
             Check(zone != null && zone.CurrentRadius > 0f && zone.TimeToNextPhase >= 0f,
@@ -748,7 +784,7 @@ public class PlayTestRunner : MonoBehaviour
                 ? pDriver.animator.GetCurrentAnimatorStateInfo(0).normalizedTime
                 : -1f;
             int botsAnimated = 0;
-            for (int i = 1; i <= 11; i++)
+            for (int i = 1; i <= 5; i++)
             {
                 var b = FindBot(i);
                 var bd = b != null
@@ -763,7 +799,7 @@ public class PlayTestRunner : MonoBehaviour
             }
             Check(animNow > playerAnimTimeAtStart && botsAnimated >= 3,
                 $"hero animation advancing ({playerAnimTimeAtStart:0.00} -> {animNow:0.00}), " +
-                $"bots speed-animated ({botsAnimated}/11)");
+                $"bots speed-animated ({botsAnimated}/5)");
 
             // Weapon switching drives the hand-rifle visual + HUD name.
             var weapon0 = player != null ? player.GetComponent<WeaponSystem>() : null;
@@ -780,6 +816,45 @@ public class PlayTestRunner : MonoBehaviour
                     $"weapon switching visual + HUD name (sniper {sniperLen:0.00} > AR {arLen:0.00})");
             }
             else Check(false, "weapon/driver present for switching test");
+
+            // Ten weapons (Lyly: +5 realistic guns): every weapon
+            // equips, shows its Khmer HUD name, fires (ammo drops),
+            // and has a detailed loot model with a receiver.
+            if (weapon0 != null && player != null)
+            {
+                int weaponsOk = 0, lootOk = 0;
+                foreach (var def in WeaponSystem.AllWeapons)
+                {
+                    weapon0.Equip(def.type);
+                    int magBefore = weapon0.AmmoInMag;
+                    bool shot = weapon0.TryFire(
+                        player.transform.position + Vector3.up * 1.6f,
+                        Vector3.up);
+                    // Back-to-back test fire is not cheating.
+                    AntiCheat.Instance?.ResetViolations();
+                    bool hudOk = hud == null || hud.weaponLabel == null ||
+                                 hud.weaponLabel.sprite != null;
+                    if (shot && weapon0.AmmoInMag == magBefore - 1 &&
+                        weapon0.Current.type == def.type && hudOk)
+                        weaponsOk++;
+                    var probe = new GameObject("WeaponProbe");
+                    probe.transform.position =
+                        player.transform.position + Vector3.up * 3f;
+                    probe.AddComponent<LootItem>().Configure(
+                        LootKind.Weapon, def.type, 30, 2);
+                    int mergedParts = 0;
+                    foreach (var r in probe.GetComponentsInChildren<MeshRenderer>())
+                        if (r.enabled) mergedParts++;
+                    if (FindDeep(probe.transform, "Receiver") != null &&
+                        mergedParts >= 2) lootOk++;
+                    Destroy(probe);
+                }
+                Check(WeaponSystem.AllWeapons.Length == 10 &&
+                      weaponsOk == 10 && lootOk == 10,
+                    $"10 weapons equip/fire/HUD/loot-model ({weaponsOk}/10 fired, {lootOk}/10 loot)");
+                weapon0.Equip(WeaponType.AR);
+            }
+            else Check(false, "weapon present for 10-weapon test");
 
             // In-match bilingual toggle both ways (HUD counters).
             var menuLang = FindObjectOfType<MenuUI>();
@@ -956,7 +1031,7 @@ public class PlayTestRunner : MonoBehaviour
                                 lineupSel.characters[hi],
                                 "Lineup_" + lineupSel.characters[hi].characterName);
                             hero.transform.position =
-                                new Vector3(3.75f - hi * 1.5f, 0.02f, -110f);
+                                new Vector3(1.7f - hi * 1.7f, 0.02f, -110f);
                             hero.transform.rotation =
                                 Quaternion.Euler(0f, (hi - 2.5f) * 4f, 0f);
                             // Pose via the Animator (AimIdle) — fresh
@@ -970,7 +1045,7 @@ public class PlayTestRunner : MonoBehaviour
                             lineup.Add(hero);
                         }
                         Scenic("/tmp/nzone-heroes.png",
-                            new Vector3(0f, 1.55f, -105.4f),
+                            new Vector3(0f, 1.55f, -105.2f),
                             new Vector3(0f, 0.95f, -110f));
                         foreach (var hero in lineup) Destroy(hero);
                     }
@@ -989,6 +1064,26 @@ public class PlayTestRunner : MonoBehaviour
                         new Vector3(1.9f, 1.45f, -103.9f),
                         new Vector3(0f, 0.62f, -106f));
                     Destroy(gunLoot);
+                    // The 5 NEW weapons in a row for visual inspection.
+                    var newGuns = new[] { WeaponType.Ranger,
+                        WeaponType.Carbine, WeaponType.LMG,
+                        WeaponType.DMR, WeaponType.Revolver };
+                    var gunRow = new System.Collections.Generic.List<GameObject>();
+                    for (int gi = 0; gi < newGuns.Length; gi++)
+                    {
+                        var g = new GameObject("NewGun_" + newGuns[gi]);
+                        g.transform.position = new Vector3(
+                            -4.4f + gi * 2.2f, 0.85f, -106f);
+                        g.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+                        g.transform.localScale = Vector3.one * 1.15f;
+                        g.AddComponent<LootItem>().Configure(
+                            LootKind.Weapon, newGuns[gi], 30, 3);
+                        gunRow.Add(g);
+                    }
+                    Scenic("/tmp/nzone-guns-new.png",
+                        new Vector3(0f, 1.35f, -100.9f),
+                        new Vector3(0f, 0.78f, -106f));
+                    foreach (var g in gunRow) Destroy(g);
                     camT.SetParent(savedParent, false);
                     camT.localPosition = savedPos;
                     camT.localRotation = savedRot;

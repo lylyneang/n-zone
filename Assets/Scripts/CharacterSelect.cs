@@ -1,13 +1,19 @@
 // N Zone — CharacterSelect.cs
-// Character select: male and female, each with a different face, hair,
-// skin and clothes. The player picks one before the match; bots get the
-// remaining characters so no two combatants look the same.
+// Character select (Lyly 2026-12-13): THREE selectable real-human
+// heroes for the player (Sokha F, Vannak M, Dara F) and FIVE bots,
+// every bot a different-looking person: the two heroes the player
+// did not pick plus three bot-only people (Rith, Maly, Piseth).
+// No two combatants ever look the same.
 using System.Collections.Generic;
 using UnityEngine;
 
 public class CharacterSelect : MonoBehaviour
 {
+    // Selectable by the player in the lobby (exactly 3).
     public List<CharacterData> characters = new List<CharacterData>();
+    // Bot-only people (exactly 3); with the 2 unpicked heroes they
+    // make the 5 distinct bots.
+    public List<CharacterData> botCharacters = new List<CharacterData>();
     public CharacterData Selected { get; private set; }
     public Transform previewAnchor;
 
@@ -49,17 +55,17 @@ public class CharacterSelect : MonoBehaviour
             accent: new Color(0.80f, 0.68f, 0.38f), backpack: new Color(0.42f, 0.22f, 0.24f),
             vest: new Color(0.30f, 0.22f, 0.24f), boot: new Color(0.28f, 0.20f, 0.16f),
             headgear: Headgear.Headset, jacket: new Color(0.54f, 0.20f, 0.23f), scarf: new Color(0.68f, 0.54f, 0.30f)));
-        characters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.24f, 0.22f, 0.20f), new Color(0.66f, 0.48f, 0.22f), new Color(0.30f, 0.36f, 0.29f), "face_m2", 0.35f, 0.35f, 1.74f,
+        botCharacters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.24f, 0.22f, 0.20f), new Color(0.66f, 0.48f, 0.22f), new Color(0.30f, 0.36f, 0.29f), "face_m2", 0.35f, 0.35f, 1.74f,
             build: 0.92f, jaw: 0.95f, hairVol: 0.15f,
             accent: new Color(0.24f, 0.38f, 0.54f), backpack: new Color(0.22f, 0.26f, 0.30f),
             vest: new Color(0.24f, 0.26f, 0.22f), boot: new Color(0.16f, 0.14f, 0.12f),
             headgear: Headgear.Helmet, jacket: new Color(0.68f, 0.46f, 0.18f), scarf: new Color(0.28f, 0.40f, 0.56f), camoPants: true));
-        characters.Add(Make("Maly", Gender.Female, new Color(0.663f, 0.435f, 0.278f), HairStyle.Bun, new Color(0.33f, 0.21f, 0.14f), new Color(0.40f, 0.28f, 0.48f), new Color(0.42f, 0.38f, 0.33f), "face_f3", 0.65f, 0.5f, 1.66f,
+        botCharacters.Add(Make("Maly", Gender.Female, new Color(0.663f, 0.435f, 0.278f), HairStyle.Bun, new Color(0.33f, 0.21f, 0.14f), new Color(0.40f, 0.28f, 0.48f), new Color(0.42f, 0.38f, 0.33f), "face_f3", 0.65f, 0.5f, 1.66f,
             build: 0.48f, jaw: 0.42f, hairVol: 0.60f,
             accent: new Color(0.28f, 0.62f, 0.56f), backpack: new Color(0.32f, 0.26f, 0.38f),
             vest: new Color(0.28f, 0.24f, 0.30f), boot: new Color(0.24f, 0.19f, 0.14f),
             headgear: Headgear.Bandana, jacket: new Color(0.38f, 0.26f, 0.50f), scarf: new Color(0.26f, 0.50f, 0.46f)));
-        characters.Add(Make("Piseth", Gender.Male, new Color(0.824f, 0.604f, 0.431f), HairStyle.Spiky, new Color(0.44f, 0.29f, 0.19f), new Color(0.18f, 0.24f, 0.38f), new Color(0.22f, 0.25f, 0.31f), "face_m3", 0.5f, 0.45f, 1.80f,
+        botCharacters.Add(Make("Piseth", Gender.Male, new Color(0.824f, 0.604f, 0.431f), HairStyle.Spiky, new Color(0.44f, 0.29f, 0.19f), new Color(0.18f, 0.24f, 0.38f), new Color(0.22f, 0.25f, 0.31f), "face_m3", 0.5f, 0.45f, 1.80f,
             build: 0.58f, jaw: 0.62f, hairVol: 0.85f,
             accent: new Color(0.72f, 0.28f, 0.22f), backpack: new Color(0.18f, 0.20f, 0.24f),
             vest: new Color(0.20f, 0.22f, 0.26f), boot: new Color(0.22f, 0.22f, 0.24f),
@@ -102,17 +108,15 @@ public class CharacterSelect : MonoBehaviour
         }
     }
 
-    // Bots take the characters the player did not pick.
+    // The 5 bots: the two heroes the player did not pick plus the
+    // three bot-only people — five different faces/hair/outfits,
+    // none of them the player's hero.
     public List<CharacterData> BotRoster()
     {
-        if (characters.Count == 0) return new List<CharacterData>();
+        EnsureInitialized();
         var list = new List<CharacterData>(characters);
         list.Remove(Selected);
-        // Fill up to 11 by cycling through the full roster. (The old code
-        // indexed the shrinking list with list.Count % characters.Count,
-        // which is out of range as soon as list.Count > list size — it
-        // threw ArgumentOutOfRangeException the first time it was called.)
-        while (list.Count < 11) list.Add(characters[list.Count % characters.Count]);
-        return list.GetRange(0, 11);
+        list.AddRange(botCharacters);
+        return list; // exactly 5, all distinct
     }
 }

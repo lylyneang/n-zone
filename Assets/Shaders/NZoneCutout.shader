@@ -16,6 +16,7 @@ Shader "NZone/Cutout"
         _MainTex("Texture", 2D) = "white" {}
         _Specular("Specular", Range(0,1)) = 0.22
         _Gloss("Gloss", Range(4,96)) = 22
+        _Warmth("Golden Hour", Range(0,1)) = 0
     }
     SubShader
     {
@@ -34,6 +35,7 @@ Shader "NZone/Cutout"
             float4 _MainTex_ST;
             half _Specular;
             half _Gloss;
+            half _Warmth;
 
             struct appdata { float4 vertex:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; };
             struct v2f
@@ -66,15 +68,18 @@ Shader "NZone/Cutout"
                 float3 n = normalize(i.wn);
                 // Double-sided foliage: light the side we can see.
                 n *= sign(dot(n, v) + 0.0001);
-                float3 sun = float3(0.458, 0.814, 0.356);
+                float3 sun = normalize(lerp(float3(0.458, 0.814, 0.356), float3(-0.52, 0.34, 0.78), _Warmth));
 
                 half hemiT = n.y * 0.5 + 0.5;
                 half3 ambient = lerp(half3(0.36, 0.31, 0.24),
                                      half3(0.40, 0.50, 0.64), hemiT);
+                ambient = lerp(ambient, lerp(half3(0.42, 0.26, 0.16),
+                                             half3(0.22, 0.36, 0.48), hemiT),
+                               _Warmth);
                 half ndl = dot(n, sun);
                 half wrap = saturate((ndl + 0.4) / 1.4);
                 half diff = wrap * wrap * (3.0 - 2.0 * wrap);
-                half3 sunCol = half3(1.08, 0.99, 0.84);
+                half3 sunCol = lerp(half3(1.08, 0.99, 0.84), half3(1.32, 0.76, 0.46), _Warmth);
                 half3 col = albedo * (ambient + sunCol * (diff * 0.68));
 
                 // Waxy leaf sheen (weaker than water/metal via _Specular).
@@ -107,7 +112,7 @@ Shader "NZone/Cutout"
                 col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.30);
 
                 // Same height fog + sun inscatter as NZone/Diffuse.
-                half fogF = saturate((dist - 65.0) / 285.0);
+                half fogF = saturate((dist - lerp(65.0, 13.0, _Warmth)) / lerp(285.0, 78.0, _Warmth));
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
                 fogF *= lerp(1.12, 0.50, saturate(i.wp.y / 50.0));
                 half inscatter = sv2 * sv2 * sv2;
@@ -115,6 +120,7 @@ Shader "NZone/Cutout"
                                     half3(1.0, 0.82, 0.58), inscatter * 0.55);
                 fogCol = lerp(fogCol, half3(0.62, 0.76, 0.90),
                               saturate(i.wp.y / 80.0) * 0.35);
+                fogCol = lerp(fogCol, half3(0.98, 0.70, 0.50), _Warmth * 0.85);
                 col = lerp(col, fogCol, min(fogF * 0.88, 0.88));
 
                 float2 sp = i.pos.xy / _ScreenParams.xy - 0.5;

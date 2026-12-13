@@ -1,5 +1,5 @@
 // N Zone — GameManager.cs
-// Solo battle royale: 1 player vs 11 bots. Owns match state, difficulty,
+// Solo battle royale: 1 player vs 5 bots (Lyly 2026-12-13). Owns match state, difficulty,
 // alive/kill counts, victory/defeat. Original code for N Zone only.
 using UnityEngine;
 
@@ -12,8 +12,8 @@ public class GameManager : MonoBehaviour
 
     [Header("Match")]
     public Difficulty difficulty = Difficulty.Normal;
-    public int totalCombatants = 12; // 1 player + 11 bots
-    public float matchTimeLimit = 360f;
+    public int totalCombatants = 6; // 1 player + 5 bots
+    public float matchTimeLimit = 300f; // 6-player match pacing
 
     public MatchState State { get; private set; } = MatchState.Menu;
     public int aliveCount { get; private set; }
@@ -27,6 +27,9 @@ public class GameManager : MonoBehaviour
         // Anti-cheat: make sure the protection system is running on this
         // GameObject even if the scene file was edited by hand.
         if (GetComponent<AntiCheat>() == null) gameObject.AddComponent<AntiCheat>();
+        // Hand-written scene YAML serialises the old 12; Lyly's
+        // design is 1 player + 5 bots = 6, forced here.
+        totalCombatants = 6;
         aliveCount = totalCombatants;
     }
 
@@ -38,6 +41,8 @@ public class GameManager : MonoBehaviour
         killCount = 0;
         MatchTime = 0f;
         Time.timeScale = 1f;
+        if (HUD.Instance != null)
+            HUD.Instance.RefreshCounts(aliveCount, killCount);
     }
 
     public void RegisterKill(string killerName)

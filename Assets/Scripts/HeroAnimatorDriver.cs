@@ -49,6 +49,11 @@ public class HeroAnimatorDriver : MonoBehaviour
             case WeaponType.SMG:     s = new Vector3(0.9f, 0.95f, 0.72f); break;
             case WeaponType.Shotgun: s = new Vector3(1.15f, 1.1f, 0.88f); break;
             case WeaponType.Sniper:  s = new Vector3(0.95f, 1.0f, 1.28f); break;
+            case WeaponType.Ranger:  s = new Vector3(1.05f, 1.05f, 1.04f); break;
+            case WeaponType.Carbine: s = new Vector3(0.95f, 0.98f, 0.92f); break;
+            case WeaponType.LMG:     s = new Vector3(1.28f, 1.22f, 1.14f); break;
+            case WeaponType.DMR:     s = new Vector3(1.0f, 1.02f, 1.18f); break;
+            case WeaponType.Revolver: s = new Vector3(0.85f, 0.9f, 0.52f); break;
             default:                 s = Vector3.one; break; // AR
         }
         rifle.transform.localScale = Vector3.Scale(rifleBaseScale, s);

@@ -41,6 +41,7 @@ Shader "NZone/Diffuse"
         _DiffuseScale("Diffuse Scale", Range(0,1)) = 1
         _HairAniso("Hair Aniso", Range(0,1)) = 0
         _Fill("Hero Fill", Range(0,0.4)) = 0
+        _Warmth("Golden Hour", Range(0,1)) = 0
     }
     SubShader
     {
@@ -65,6 +66,7 @@ Shader "NZone/Diffuse"
             half _DiffuseScale;
             half _HairAniso;
             half _Fill;
+            half _Warmth;
 
             struct appdata
             {
@@ -103,7 +105,8 @@ Shader "NZone/Diffuse"
                 float dist = length(viewVec);
                 float3 v = viewVec / max(dist, 0.001);
                 // Fixed sun, matching the directional light GameBootstrap sets.
-                float3 sun = float3(0.458, 0.814, 0.356);
+                float3 sun = normalize(lerp(float3(0.458, 0.814, 0.356),
+                                        float3(-0.52, 0.34, 0.78), _Warmth));
                 half ndl = dot(n, sun);
                 half ndv = saturate(dot(n, v));
                 half fres = 1.0 - ndv;
@@ -116,6 +119,11 @@ Shader "NZone/Diffuse"
                 half hemiT = n.y * 0.5 + 0.5;
                 half3 ambient = lerp(half3(0.31, 0.27, 0.20),
                                      half3(0.34, 0.45, 0.60), hemiT);
+                // Golden-hour lobby grade (uniform, 0 in gameplay):
+                // teal dusk sky ambient + warm ground bounce.
+                ambient = lerp(ambient, lerp(half3(0.40, 0.24, 0.15),
+                                             half3(0.20, 0.34, 0.46), hemiT),
+                               _Warmth);
 
                 // Coloured wrap diffuse: per-channel wrap makes the
                 // terminator glow warm on skin (red scatters
@@ -123,7 +131,7 @@ Shader "NZone/Diffuse"
                 half3 wrapRGB = _WrapRGB.rgb;
                 half3 diffRGB = saturate((ndl + wrapRGB) / (1.0 + wrapRGB));
                 diffRGB = diffRGB * diffRGB * (3.0 - 2.0 * diffRGB);
-                half3 sunCol = half3(1.14, 1.00, 0.80); // warmer late-afternoon sun
+                half3 sunCol = lerp(half3(1.14, 1.00, 0.80), half3(1.30, 0.74, 0.44), _Warmth);
                 half3 col = albedo * (ambient * ao
                             + sunCol * diffRGB * (0.72 * (0.55 + 0.45 * ao)));
 
@@ -204,6 +212,8 @@ Shader "NZone/Diffuse"
                                      saturate(_Surface.y * 1.6));
                 col += fresCol * fres * (0.05 + 0.30 * _Specular)
                      * _Surface.w;
+                // Golden rim light in the lobby grade.
+                col += half3(1.0, 0.62, 0.34) * fres * fres * 0.22 * _Warmth;
 
                 // Gentle photographic grade (softened: the old
                 // exposure/saturation pushed skin and jackets to
@@ -220,7 +230,7 @@ Shader "NZone/Diffuse"
                 // Height-aware fog with sun inscatter: denser near the
                 // ground, warm glow when looking toward the sun, capped
                 // at 0.88 so distant silhouettes never fully vanish.
-                half fogF = saturate((dist - 55.0) / 265.0);
+                half fogF = saturate((dist - lerp(55.0, 13.0, _Warmth)) / lerp(265.0, 78.0, _Warmth));
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
                 fogF *= lerp(1.12, 0.50, saturate(i.wp.y / 50.0));
                 half sv = saturate(dot(-v, sun));
@@ -228,6 +238,7 @@ Shader "NZone/Diffuse"
                 half inscatter = sv2 * sv2 * sv2; // pow6, no pow()
                 half3 fogCol = lerp(half3(0.72, 0.84, 0.92),
                                     half3(1.0, 0.80, 0.52), inscatter * 0.62);
+                fogCol = lerp(fogCol, half3(0.98, 0.70, 0.50), _Warmth * 0.85);
                 fogCol = lerp(fogCol, half3(0.62, 0.76, 0.90),
                               saturate(i.wp.y / 80.0) * 0.35);
                 col = lerp(col, fogCol, min(fogF * 0.88, 0.88));

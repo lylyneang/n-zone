@@ -231,7 +231,10 @@ public class NZoneAudio : MonoBehaviour
         string name = "gun_" + type.ToString().ToLowerInvariant();
         if (!Accept(name)) return;
         float maxDist = type == WeaponType.Sniper ? 160f
-                      : type == WeaponType.Shotgun ? 90f : 120f;
+                      : type == WeaponType.DMR ? 150f
+                      : type == WeaponType.LMG ? 130f
+                      : type == WeaponType.Shotgun ||
+                        type == WeaponType.Revolver ? 90f : 120f;
         float pitch = UnityEngine.Random.Range(0.97f, 1.03f);
         if (isPlayer)
         {
@@ -255,7 +258,7 @@ public class NZoneAudio : MonoBehaviour
         }
         else
         {
-            // 11 bots stepping constantly would swamp a weak phone:
+            // Bots stepping constantly would swamp a weak phone:
             // cap bot footsteps and drop far ones entirely.
             if (Time.unscaledTime - instance.lastBotFootstepAt < 0.07f) return;
             if (instance.ListenerDistance(pos) > 32f) return;
@@ -442,6 +445,11 @@ public class NZoneAudio : MonoBehaviour
         GunClip("gun_smg", 0.18f, 26f, 0.65f, 170f, 70f, 0.6f, 33u);
         GunClip("gun_shotgun", 0.55f, 10f, 0.30f, 120f, 40f, 1.0f, 44u);
         GunClip("gun_sniper", 0.75f, 7f, 0.38f, 140f, 35f, 1.0f, 55u);
+        GunClip("gun_ranger", 0.30f, 16f, 0.42f, 135f, 48f, 0.9f, 66u);
+        GunClip("gun_carbine", 0.20f, 25f, 0.60f, 165f, 62f, 0.65f, 77u);
+        GunClip("gun_lmg", 0.26f, 14f, 0.40f, 125f, 45f, 0.95f, 88u);
+        GunClip("gun_dmr", 0.55f, 9f, 0.36f, 145f, 38f, 1.0f, 99u);
+        GunClip("gun_revolver", 0.42f, 12f, 0.45f, 150f, 52f, 0.95f, 111u);
 
         // Footstep: soft low thud.
         var stepNoise = new Noise(66u);

@@ -11,8 +11,8 @@ public class ZoneManager : MonoBehaviour
     [Header("Zone")]
     public float startRadius = 180f;
     public float endRadius = 10f;
-    public float phaseDuration = 45f;   // shrink time per phase
-    public float waitDuration = 20f;    // wait between phases
+    public float phaseDuration = 38f;   // shrink time (6-player pacing)
+    public float waitDuration = 16f;    // wait between phases
     public int damagePerSecond = 5;
 
     public float CurrentRadius { get; private set; }

@@ -116,73 +116,402 @@ public class LootItem : MonoBehaviour
 
     void BuildWeapon(Color accent)
     {
-        // Detailed original weapon models per type: receiver,
-        // handguard + rails, barrel/muzzle, magazine, grip, stock,
-        // sights/scope — metal + polymer textures, tier accent.
-        float len = weaponType == WeaponType.Pistol ? 0.46f
-                  : weaponType == WeaponType.Sniper ? 1.35f
-                  : weaponType == WeaponType.AR ? 1.05f
-                  : weaponType == WeaponType.Shotgun ? 0.95f : 0.82f;
-        var dark = new Color(1.70f, 1.80f, 1.95f);
-        var polymer = new Color(1.90f, 1.85f, 1.70f);
-        PartTex("Receiver", MeshGen.SoftBox(0.10f, 0.16f, len * 0.52f),
-            Vector3.zero, Quaternion.identity, "gunMetal", dark);
-        PartTex("Handguard",
-            MeshGen.SoftBox(0.11f, 0.13f, len * 0.34f),
-            new Vector3(0f, 0.01f, len * 0.34f), Quaternion.identity,
-            "gunPolymer", polymer);
-        for (int i = 0; i < 5; i++) // top rail teeth
-            PartTex("RailTooth", MeshGen.Box(0.07f, 0.035f, 0.045f),
-                new Vector3(0f, 0.105f, -len * 0.18f + i * len * 0.11f),
+        // Detailed original weapon models, one silhouette per type:
+        // receiver, handguard + rails, barrel/muzzle, magazine,
+        // grip, stock, sights/scope — gun-metal / polymer / wood
+        // textures, tier accent. Merged by material afterwards
+        // (~4 draw calls per gun on the Vivo Y21).
+        var dark = new Color(1.70f, 1.80f, 1.95f);      // blued steel
+        var polymer = new Color(1.90f, 1.85f, 1.70f);   // matte polymer
+        var wood = new Color(0.72f, 0.50f, 0.30f);      // warm wood
+        var brass = new Color(0.95f, 0.72f, 0.30f);
+        var lens = new Color(0.35f, 0.75f, 0.95f);
+        var redDot = new Color(1.1f, 0.25f, 0.18f);
+        Quaternion X90 = Quaternion.Euler(90f, 0f, 0f);
+
+        void Box(string n, float w, float h, float d, Vector3 pos,
+                 Quaternion rot, string tex, Color c) =>
+            PartTex(n, MeshGen.SoftBox(w, h, d), pos, rot, tex, c);
+        void Cyl(string n, float r0, float r1, float len, Vector3 pos,
+                 string tex, Color c) =>
+            PartTex(n, MeshGen.TaperedCyl(r0, r1, len, 12), pos, X90, tex, c);
+        void Rail(float y, float z0, float z1, int teeth)
+        {
+            for (int i = 0; i < teeth; i++)
+                PartTex("RailTooth", MeshGen.Box(0.07f, 0.035f, 0.045f),
+                    new Vector3(0f, y, Mathf.Lerp(z0, z1,
+                        teeth == 1 ? 0f : i / (float)(teeth - 1))),
+                    Quaternion.identity, "gunMetal", dark);
+        }
+        void Scope(float y, float z, float len, float r)
+        {
+            Cyl("Scope", r, r, len, new Vector3(0f, y, z), "gunMetal", dark);
+            Cyl("ScopeBell", r * 1.25f, r * 1.25f, 0.07f,
+                new Vector3(0f, y, z + len * 0.5f), "gunMetal", dark);
+            Cyl("ScopeLens", r * 0.85f, r * 0.85f, 0.02f,
+                new Vector3(0f, y, z + len * 0.5f + 0.04f), "glass", lens);
+            Box("ScopeMount", 0.05f, 0.09f, 0.06f,
+                new Vector3(0f, y - r - 0.03f, z - len * 0.25f),
                 Quaternion.identity, "gunMetal", dark);
-        PartTex("Barrel",
-            MeshGen.TaperedCyl(0.028f, 0.024f, len * 0.42f, 10),
-            new Vector3(0f, 0.035f, len * 0.58f),
-            Quaternion.Euler(90f, 0f, 0f), "gunMetal", dark);
-        PartTex("Muzzle",
-            MeshGen.TaperedCyl(0.042f, 0.042f, 0.10f, 10),
-            new Vector3(0f, 0.035f, len * 0.80f),
-            Quaternion.Euler(90f, 0f, 0f), "gunMetal",
-            weaponType == WeaponType.SMG ? accent : dark);
-        if (weaponType != WeaponType.Pistol)
-        {
-            PartTex("Magazine", MeshGen.SoftBox(0.08f, 0.30f, 0.12f),
-                new Vector3(0f, -0.19f, len * 0.08f),
-                Quaternion.Euler(14f, 0f, 0f), "gunPolymer", accent);
-            PartTex("Stock", MeshGen.SoftBox(0.09f, 0.18f, len * 0.32f),
-                new Vector3(0f, -0.02f, -len * 0.40f),
-                Quaternion.Euler(-7f, 0f, 0f), "gunPolymer", polymer);
-            PartTex("ForeGrip", MeshGen.SoftBox(0.07f, 0.16f, 0.08f),
-                new Vector3(0f, -0.12f, len * 0.34f),
-                Quaternion.Euler(10f, 0f, 0f), "gunPolymer", polymer);
+            Box("ScopeMount", 0.05f, 0.09f, 0.06f,
+                new Vector3(0f, y - r - 0.03f, z + len * 0.25f),
+                Quaternion.identity, "gunMetal", dark);
+            Cyl("ScopeTurret", 0.035f, 0.035f, 0.05f,
+                new Vector3(0f, y + r + 0.02f, z), "gunMetal", accent);
         }
-        PartTex("Grip", MeshGen.SoftBox(0.08f, 0.22f, 0.09f),
-            new Vector3(0f, -0.16f, -len * 0.14f),
-            Quaternion.Euler(18f, 0f, 0f), "gunPolymer", polymer);
-        if (weaponType == WeaponType.Shotgun)
-            PartTex("Pump", MeshGen.SoftBox(0.12f, 0.11f, 0.24f),
-                new Vector3(0f, -0.06f, len * 0.42f), Quaternion.identity,
-                "wood", new Color(0.62f, 0.44f, 0.28f));
-        if (weaponType == WeaponType.Sniper || weaponType == WeaponType.AR)
+        void Grip(float z, string tex, Color c) =>
+            Box("Grip", 0.08f, 0.23f, 0.10f, new Vector3(0f, -0.17f, z),
+                Quaternion.Euler(18f, 0f, 0f), tex, c);
+        void Stock(float len, float z, string tex, Color c)
         {
-            PartTex("Scope",
-                MeshGen.TaperedCyl(0.05f, 0.05f, 0.28f, 12),
-                new Vector3(0f, 0.17f, 0.02f),
-                Quaternion.Euler(90f, 0f, 0f), "gunMetal", dark);
-            PartTex("ScopeLens",
-                MeshGen.TaperedCyl(0.042f, 0.042f, 0.02f, 12),
-                new Vector3(0f, 0.17f, 0.17f),
-                Quaternion.Euler(90f, 0f, 0f), "glass",
-                new Color(0.35f, 0.75f, 0.95f));
+            Box("Stock", 0.09f, 0.17f, len, new Vector3(0f, -0.015f, z),
+                Quaternion.Euler(-6f, 0f, 0f), tex, c);
+            Box("ButtPad", 0.10f, 0.21f, 0.045f,
+                new Vector3(0f, -0.045f, z - len * 0.52f),
+                Quaternion.Euler(-6f, 0f, 0f), "gunPolymer", polymer);
         }
-        else
+        void Bipod(float z, float spread)
         {
-            PartTex("RearSight", MeshGen.Box(0.05f, 0.09f, 0.05f),
-                new Vector3(0f, 0.13f, -len * 0.16f), Quaternion.identity,
-                "gunMetal", dark);
-            PartTex("FrontSight", MeshGen.Box(0.035f, 0.10f, 0.035f),
-                new Vector3(0f, 0.12f, len * 0.52f), Quaternion.identity,
-                "gunMetal", accent);
+            for (int sx = -1; sx <= 1; sx += 2)
+                PartTex("BipodLeg",
+                    MeshGen.TaperedCyl(0.016f, 0.013f, 0.34f, 8),
+                    new Vector3(sx * spread, -0.20f, z),
+                    Quaternion.Euler(12f, 0f, sx * 24f), "gunMetal", dark);
+        }
+
+        switch (weaponType)
+        {
+            case WeaponType.Pistol:
+                Box("Receiver", 0.09f, 0.13f, 0.42f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("Slide", 0.085f, 0.07f, 0.40f,
+                    new Vector3(0f, 0.095f, 0.01f), Quaternion.identity,
+                    "gunMetal", dark);
+                Cyl("Barrel", 0.026f, 0.026f, 0.10f,
+                    new Vector3(0f, 0.09f, 0.25f), "gunMetal", dark);
+                Grip(-0.13f, "gunPolymer", polymer);
+                Box("TriggerGuard", 0.04f, 0.09f, 0.14f,
+                    new Vector3(0f, -0.10f, 0.03f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("RearSight", 0.06f, 0.05f, 0.04f,
+                    new Vector3(0f, 0.15f, -0.17f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("FrontSight", 0.03f, 0.055f, 0.03f,
+                    new Vector3(0f, 0.15f, 0.19f), Quaternion.identity,
+                    "gunMetal", accent);
+                Box("MagBase", 0.085f, 0.05f, 0.11f,
+                    new Vector3(0f, -0.30f, -0.17f),
+                    Quaternion.Euler(18f, 0f, 0f), "gunPolymer", accent);
+                break;
+
+            case WeaponType.Revolver:
+                Box("Receiver", 0.09f, 0.14f, 0.30f,
+                    new Vector3(0f, 0.01f, -0.05f), Quaternion.identity,
+                    "gunMetal", dark);
+                // Six-shot cylinder with brass cartridge rims.
+                Cyl("Cylinder", 0.075f, 0.075f, 0.13f,
+                    new Vector3(0f, 0.02f, -0.02f), "gunMetal", dark);
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i / 6f * Mathf.PI * 2f;
+                    Cyl("Cartridge", 0.016f, 0.016f, 0.02f,
+                        new Vector3(Mathf.Cos(a) * 0.045f,
+                                    0.02f + Mathf.Sin(a) * 0.045f, -0.095f),
+                        "fabric", brass);
+                }
+                Cyl("Barrel", 0.034f, 0.030f, 0.34f,
+                    new Vector3(0f, 0.055f, 0.24f), "gunMetal", dark);
+                Box("Underlug", 0.06f, 0.06f, 0.30f,
+                    new Vector3(0f, -0.005f, 0.22f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("TopRib", 0.035f, 0.03f, 0.34f,
+                    new Vector3(0f, 0.10f, 0.24f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("FrontSight", 0.025f, 0.06f, 0.03f,
+                    new Vector3(0f, 0.14f, 0.39f), Quaternion.identity,
+                    "gunMetal", accent);
+                Box("Hammer", 0.04f, 0.09f, 0.05f,
+                    new Vector3(0f, 0.09f, -0.21f),
+                    Quaternion.Euler(-24f, 0f, 0f), "gunMetal", dark);
+                Box("Grip", 0.085f, 0.26f, 0.11f,
+                    new Vector3(0f, -0.18f, -0.16f),
+                    Quaternion.Euler(24f, 0f, 0f), "wood", wood);
+                break;
+
+            case WeaponType.SMG:
+                Box("Receiver", 0.10f, 0.16f, 0.46f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("Handguard", 0.11f, 0.12f, 0.26f,
+                    new Vector3(0f, 0.01f, 0.32f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Rail(0.105f, -0.18f, 0.38f, 6);
+                Cyl("Barrel", 0.026f, 0.026f, 0.20f,
+                    new Vector3(0f, 0.03f, 0.50f), "gunMetal", dark);
+                Cyl("Muzzle", 0.045f, 0.045f, 0.16f,
+                    new Vector3(0f, 0.03f, 0.62f), "gunMetal", accent);
+                Box("Magazine", 0.075f, 0.32f, 0.10f,
+                    new Vector3(0f, -0.21f, 0.06f),
+                    Quaternion.Euler(6f, 0f, 0f), "gunPolymer", accent);
+                Grip(-0.14f, "gunPolymer", polymer);
+                Box("Stock", 0.07f, 0.10f, 0.30f,
+                    new Vector3(0f, 0.02f, -0.36f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("ButtPad", 0.08f, 0.16f, 0.04f,
+                    new Vector3(0f, 0f, -0.52f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Cyl("RedDot", 0.04f, 0.04f, 0.09f,
+                    new Vector3(0f, 0.17f, 0.02f), "gunMetal", dark);
+                Cyl("RedDotLens", 0.032f, 0.032f, 0.015f,
+                    new Vector3(0f, 0.17f, -0.03f), "glass", redDot);
+                break;
+
+            case WeaponType.Shotgun:
+                Box("Receiver", 0.11f, 0.17f, 0.44f,
+                    new Vector3(0f, 0f, -0.10f), Quaternion.identity,
+                    "gunMetal", dark);
+                Cyl("Barrel", 0.036f, 0.034f, 0.62f,
+                    new Vector3(0f, 0.045f, 0.38f), "gunMetal", dark);
+                Cyl("TubeMag", 0.030f, 0.030f, 0.56f,
+                    new Vector3(0f, -0.045f, 0.36f), "gunMetal", dark);
+                Cyl("Muzzle", 0.044f, 0.044f, 0.09f,
+                    new Vector3(0f, 0.045f, 0.71f), "gunMetal", accent);
+                Box("Pump", 0.12f, 0.11f, 0.26f,
+                    new Vector3(0f, -0.045f, 0.30f), Quaternion.identity,
+                    "wood", wood);
+                for (int i = 0; i < 4; i++)
+                    PartTex("PumpRib", MeshGen.Box(0.13f, 0.12f, 0.03f),
+                        new Vector3(0f, -0.045f, 0.20f + i * 0.07f),
+                        Quaternion.identity, "woodDark", wood);
+                Grip(-0.22f, "wood", wood);
+                Stock(0.34f, -0.46f, "wood", wood);
+                Box("FrontSight", 0.03f, 0.06f, 0.03f,
+                    new Vector3(0f, 0.11f, 0.66f), Quaternion.identity,
+                    "gunMetal", accent);
+                Cyl("Shell", 0.022f, 0.022f, 0.09f,
+                    new Vector3(0.09f, -0.16f, -0.05f), "fabric", redDot);
+                break;
+
+            case WeaponType.AR:
+                Box("Receiver", 0.10f, 0.16f, 0.50f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("Handguard", 0.11f, 0.13f, 0.34f,
+                    new Vector3(0f, 0.01f, 0.38f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Rail(0.105f, -0.20f, 0.50f, 7);
+                Cyl("Barrel", 0.027f, 0.024f, 0.34f,
+                    new Vector3(0f, 0.035f, 0.66f), "gunMetal", dark);
+                Cyl("Muzzle", 0.042f, 0.042f, 0.10f,
+                    new Vector3(0f, 0.035f, 0.85f), "gunMetal", dark);
+                Box("Magazine", 0.08f, 0.30f, 0.12f,
+                    new Vector3(0f, -0.20f, 0.08f),
+                    Quaternion.Euler(14f, 0f, 0f), "gunPolymer", accent);
+                Grip(-0.15f, "gunPolymer", polymer);
+                Box("ForeGrip", 0.07f, 0.16f, 0.08f,
+                    new Vector3(0f, -0.13f, 0.38f),
+                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", polymer);
+                Stock(0.32f, -0.40f, "gunPolymer", polymer);
+                Cyl("RedDot", 0.045f, 0.045f, 0.11f,
+                    new Vector3(0f, 0.18f, 0.04f), "gunMetal", dark);
+                Cyl("RedDotLens", 0.036f, 0.036f, 0.015f,
+                    new Vector3(0f, 0.18f, -0.025f), "glass", redDot);
+                break;
+
+            case WeaponType.Ranger:
+                // AK-style: wood furniture, curved magazine, gas tube,
+                // tall front post, slant muzzle. Original N Zone design.
+                Box("Receiver", 0.10f, 0.15f, 0.48f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("DustCover", 0.09f, 0.06f, 0.44f,
+                    new Vector3(0f, 0.10f, -0.01f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("Handguard", 0.11f, 0.12f, 0.30f,
+                    new Vector3(0f, 0.005f, 0.36f), Quaternion.identity,
+                    "wood", wood);
+                Cyl("GasTube", 0.030f, 0.030f, 0.30f,
+                    new Vector3(0f, 0.095f, 0.36f), "wood", wood);
+                Cyl("Barrel", 0.026f, 0.023f, 0.36f,
+                    new Vector3(0f, 0.03f, 0.66f), "gunMetal", dark);
+                Cyl("Muzzle", 0.040f, 0.034f, 0.11f,
+                    new Vector3(0f, 0.03f, 0.87f), "gunMetal", dark);
+                Box("FrontPost", 0.035f, 0.14f, 0.045f,
+                    new Vector3(0f, 0.10f, 0.78f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("RearSight", 0.07f, 0.07f, 0.06f,
+                    new Vector3(0f, 0.14f, 0.16f), Quaternion.identity,
+                    "gunMetal", dark);
+                // Curved magazine: two angled segments.
+                Box("Magazine", 0.075f, 0.24f, 0.11f,
+                    new Vector3(0f, -0.17f, 0.07f),
+                    Quaternion.Euler(16f, 0f, 0f), "gunMetal", accent);
+                Box("MagazineTip", 0.07f, 0.20f, 0.10f,
+                    new Vector3(0f, -0.34f, 0.14f),
+                    Quaternion.Euler(34f, 0f, 0f), "gunMetal", accent);
+                Grip(-0.14f, "wood", wood);
+                Stock(0.34f, -0.41f, "wood", wood);
+                Box("Selector", 0.02f, 0.05f, 0.16f,
+                    new Vector3(0.06f, 0.03f, -0.08f),
+                    Quaternion.Euler(-18f, 0f, 0f), "gunMetal", dark);
+                break;
+
+            case WeaponType.Carbine:
+                // M4-style: quad-rail handguard, carry handle + red
+                // dot, collapsible stock. Original N Zone design.
+                Box("Receiver", 0.10f, 0.16f, 0.46f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("Handguard", 0.12f, 0.13f, 0.32f,
+                    new Vector3(0f, 0.01f, 0.36f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Rail(0.105f, -0.18f, 0.50f, 7);
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int i = 0; i < 4; i++)
+                        PartTex("SideRail",
+                            MeshGen.Box(0.03f, 0.07f, 0.05f),
+                            new Vector3(sx * 0.075f, 0.01f,
+                                        0.24f + i * 0.09f),
+                            Quaternion.identity, "gunMetal", dark);
+                Cyl("Barrel", 0.026f, 0.023f, 0.30f,
+                    new Vector3(0f, 0.035f, 0.64f), "gunMetal", dark);
+                Cyl("Muzzle", 0.040f, 0.040f, 0.09f,
+                    new Vector3(0f, 0.035f, 0.81f), "gunMetal", dark);
+                Box("FrontPost", 0.04f, 0.13f, 0.05f,
+                    new Vector3(0f, 0.10f, 0.56f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("CarryHandle", 0.06f, 0.05f, 0.30f,
+                    new Vector3(0f, 0.175f, -0.02f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("HandlePost", 0.06f, 0.07f, 0.05f,
+                    new Vector3(0f, 0.13f, -0.14f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("HandlePost", 0.06f, 0.07f, 0.05f,
+                    new Vector3(0f, 0.13f, 0.10f), Quaternion.identity,
+                    "gunMetal", dark);
+                Cyl("RedDot", 0.042f, 0.042f, 0.10f,
+                    new Vector3(0f, 0.16f, 0.28f), "gunMetal", dark);
+                Cyl("RedDotLens", 0.034f, 0.034f, 0.015f,
+                    new Vector3(0f, 0.16f, 0.22f), "glass", redDot);
+                Box("Magazine", 0.08f, 0.29f, 0.11f,
+                    new Vector3(0f, -0.19f, 0.07f),
+                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", accent);
+                Grip(-0.14f, "gunPolymer", polymer);
+                Box("ForeGrip", 0.07f, 0.15f, 0.08f,
+                    new Vector3(0f, -0.12f, 0.36f),
+                    Quaternion.Euler(8f, 0f, 0f), "gunPolymer", polymer);
+                Cyl("BufferTube", 0.035f, 0.035f, 0.22f,
+                    new Vector3(0f, 0.03f, -0.33f), "gunMetal", dark);
+                Box("Stock", 0.09f, 0.16f, 0.24f,
+                    new Vector3(0f, -0.01f, -0.50f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Box("ButtPad", 0.10f, 0.20f, 0.04f,
+                    new Vector3(0f, -0.02f, -0.63f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                break;
+
+            case WeaponType.LMG:
+                // Belt-fed light machine gun: wide receiver, ammo box,
+                // bipod, carry handle, heavy barrel + muzzle brake.
+                Box("Receiver", 0.14f, 0.20f, 0.58f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("FeedCover", 0.13f, 0.07f, 0.44f,
+                    new Vector3(0f, 0.13f, 0.02f), Quaternion.identity,
+                    "gunMetal", dark);
+                Rail(0.19f, -0.16f, 0.20f, 5);
+                Box("Handguard", 0.13f, 0.14f, 0.30f,
+                    new Vector3(0f, 0.01f, 0.42f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Cyl("Barrel", 0.034f, 0.030f, 0.40f,
+                    new Vector3(0f, 0.04f, 0.74f), "gunMetal", dark);
+                Cyl("MuzzleBrake", 0.052f, 0.052f, 0.14f,
+                    new Vector3(0f, 0.04f, 0.98f), "gunMetal", accent);
+                for (int i = 0; i < 3; i++)
+                    PartTex("BrakeSlot", MeshGen.Box(0.11f, 0.04f, 0.03f),
+                        new Vector3(0f, 0.04f, 0.93f + i * 0.05f),
+                        Quaternion.identity, "gunMetal", dark);
+                Box("AmmoBox", 0.20f, 0.24f, 0.26f,
+                    new Vector3(0f, -0.24f, 0.10f), Quaternion.identity,
+                    "gunPolymer", accent);
+                Box("AmmoBoxLid", 0.22f, 0.05f, 0.28f,
+                    new Vector3(0f, -0.11f, 0.10f), Quaternion.identity,
+                    "gunMetal", dark);
+                for (int i = 0; i < 5; i++) // belt links into the feed
+                    PartTex("BeltLink", MeshGen.Box(0.05f, 0.04f, 0.07f),
+                        new Vector3(0.10f, -0.06f + i * 0.035f,
+                                    0.16f - i * 0.012f),
+                        Quaternion.Euler(0f, 0f, -20f), "fabric", brass);
+                Grip(-0.18f, "gunPolymer", polymer);
+                Stock(0.34f, -0.45f, "gunPolymer", polymer);
+                Box("CarryHandle", 0.06f, 0.05f, 0.26f,
+                    new Vector3(0f, 0.24f, 0.30f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("HandlePost", 0.06f, 0.09f, 0.05f,
+                    new Vector3(0f, 0.19f, 0.20f), Quaternion.identity,
+                    "gunMetal", dark);
+                Box("HandlePost", 0.06f, 0.09f, 0.05f,
+                    new Vector3(0f, 0.19f, 0.40f), Quaternion.identity,
+                    "gunMetal", dark);
+                Cyl("RedDot", 0.045f, 0.045f, 0.11f,
+                    new Vector3(0f, 0.26f, -0.02f), "gunMetal", dark);
+                Cyl("RedDotLens", 0.036f, 0.036f, 0.015f,
+                    new Vector3(0f, 0.26f, -0.085f), "glass", redDot);
+                Bipod(0.52f, 0.13f);
+                break;
+
+            case WeaponType.DMR:
+                // Marksman rifle: long barrel, big scope, cheek stock.
+                Box("Receiver", 0.10f, 0.16f, 0.52f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("Handguard", 0.11f, 0.12f, 0.40f,
+                    new Vector3(0f, 0.01f, 0.42f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Rail(0.10f, -0.20f, 0.58f, 8);
+                Cyl("Barrel", 0.028f, 0.024f, 0.48f,
+                    new Vector3(0f, 0.035f, 0.82f), "gunMetal", dark);
+                Cyl("Muzzle", 0.044f, 0.044f, 0.12f,
+                    new Vector3(0f, 0.035f, 1.08f), "gunMetal", accent);
+                Box("Magazine", 0.08f, 0.22f, 0.12f,
+                    new Vector3(0f, -0.16f, 0.08f),
+                    Quaternion.Euler(12f, 0f, 0f), "gunPolymer", accent);
+                Grip(-0.15f, "gunPolymer", polymer);
+                Stock(0.36f, -0.43f, "gunPolymer", polymer);
+                Box("CheekRest", 0.10f, 0.07f, 0.24f,
+                    new Vector3(0f, 0.09f, -0.42f), Quaternion.identity,
+                    "gunPolymer", accent);
+                Scope(0.20f, 0.02f, 0.34f, 0.055f);
+                Bipod(0.58f, 0.11f);
+                break;
+
+            default: // Sniper
+                Box("Receiver", 0.10f, 0.16f, 0.52f, Vector3.zero,
+                    Quaternion.identity, "gunMetal", dark);
+                Box("Handguard", 0.11f, 0.12f, 0.36f,
+                    new Vector3(0f, 0.01f, 0.40f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Rail(0.10f, -0.20f, 0.54f, 8);
+                Cyl("Barrel", 0.030f, 0.025f, 0.62f,
+                    new Vector3(0f, 0.035f, 0.86f), "gunMetal", dark);
+                Cyl("MuzzleBrake", 0.050f, 0.050f, 0.16f,
+                    new Vector3(0f, 0.035f, 1.22f), "gunMetal", dark);
+                for (int i = 0; i < 3; i++)
+                    PartTex("BrakeSlot", MeshGen.Box(0.105f, 0.04f, 0.03f),
+                        new Vector3(0f, 0.035f, 1.16f + i * 0.055f),
+                        Quaternion.identity, "gunMetal", accent);
+                Box("Magazine", 0.08f, 0.20f, 0.12f,
+                    new Vector3(0f, -0.15f, 0.08f),
+                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", accent);
+                Grip(-0.15f, "gunPolymer", polymer);
+                Stock(0.38f, -0.44f, "gunPolymer", polymer);
+                Box("CheekRest", 0.10f, 0.07f, 0.26f,
+                    new Vector3(0f, 0.09f, -0.43f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                PartTex("BoltHandle",
+                    MeshGen.TaperedCyl(0.018f, 0.018f, 0.12f, 8),
+                    new Vector3(0.09f, 0.06f, -0.16f),
+                    Quaternion.Euler(0f, 0f, 90f), "gunMetal", dark);
+                PartTex("BoltKnob", MeshGen.Sphere(0.035f, 10, 8),
+                    new Vector3(0.15f, 0.06f, -0.16f), Quaternion.identity,
+                    "gunPolymer", polymer);
+                Scope(0.21f, 0.02f, 0.38f, 0.058f);
+                Bipod(0.56f, 0.12f);
+                break;
         }
     }
 

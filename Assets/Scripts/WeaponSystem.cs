@@ -1,9 +1,12 @@
 // N Zone — WeaponSystem.cs
-// 5 lootable weapons: Pistol, AR, SMG, Shotgun, Sniper.
+// 10 lootable weapons: Pistol, AR, SMG, Shotgun, Sniper, plus
+// Ranger Rifle (AK-style), Carbine (M4-style), LMG, DMR, Revolver
+// (Lyly: "add 5 more, realistic"). Original designs/names only.
 // Hitscan with raycast, ammo, reload, recoil. Original N Zone weapons.
 using UnityEngine;
 
-public enum WeaponType { Pistol, AR, SMG, Shotgun, Sniper }
+public enum WeaponType { Pistol, AR, SMG, Shotgun, Sniper,
+                         Ranger, Carbine, LMG, DMR, Revolver }
 
 [System.Serializable]
 public class WeaponDef
@@ -29,6 +32,16 @@ public class WeaponSystem : MonoBehaviour
         new WeaponDef { type = WeaponType.SMG,     displayName = "SMG",     damage = 14, magazineSize = 32, fireRate = 0.08f, range = 70f,  reloadTime = 1.6f, recoil = 0.7f },
         new WeaponDef { type = WeaponType.Shotgun, displayName = "Shotgun", damage = 12, magazineSize = 6,  fireRate = 0.8f,  range = 35f,  reloadTime = 2.2f, recoil = 2.0f, pellets = 8, spread = 0.05f },
         new WeaponDef { type = WeaponType.Sniper,  displayName = "Sniper",  damage = 90, magazineSize = 5,  fireRate = 1.2f,  range = 250f, reloadTime = 2.5f, recoil = 2.5f },
+        // Ranger: hard-hitting AK-style rifle, heavy kick, loose spread.
+        new WeaponDef { type = WeaponType.Ranger,  displayName = "Ranger Rifle", damage = 26, magazineSize = 30, fireRate = 0.14f, range = 115f, reloadTime = 2.0f, recoil = 1.3f, spread = 0.016f },
+        // Carbine: fast, accurate M4-style, quick reload.
+        new WeaponDef { type = WeaponType.Carbine, displayName = "Carbine", damage = 20, magazineSize = 30, fireRate = 0.10f, range = 110f, reloadTime = 1.6f, recoil = 0.85f, spread = 0.008f },
+        // LMG: 75-round belt box, suppressive fire, slow reload.
+        new WeaponDef { type = WeaponType.LMG,     displayName = "LMG",     damage = 18, magazineSize = 75, fireRate = 0.09f, range = 105f, reloadTime = 3.5f, recoil = 1.1f, spread = 0.020f },
+        // DMR: semi-auto marksman rifle, big damage, long range.
+        new WeaponDef { type = WeaponType.DMR,     displayName = "DMR",     damage = 48, magazineSize = 10, fireRate = 0.45f, range = 200f, reloadTime = 2.2f, recoil = 1.8f, spread = 0.004f },
+        // Revolver: 6 heavy rounds, slow but punishing.
+        new WeaponDef { type = WeaponType.Revolver, displayName = "Revolver", damage = 42, magazineSize = 6, fireRate = 0.50f, range = 75f, reloadTime = 2.4f, recoil = 1.6f, spread = 0.006f },
     };
 
     public WeaponDef Current { get; private set; }
@@ -80,13 +93,18 @@ public class WeaponSystem : MonoBehaviour
         if (bodyAnim != null) bodyAnim.OnFire();
         if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.OnFire();
-        if (isPlayer) NZoneHaptics.Shoot(Current.type == WeaponType.Sniper);
+        if (isPlayer) NZoneHaptics.Shoot(
+            Current.type == WeaponType.Sniper ||
+            Current.type == WeaponType.DMR ||
+            Current.type == WeaponType.Revolver ||
+            Current.type == WeaponType.Shotgun);
         // Modest mobile aim assist (player only, centre direction
         // before pellet spread): bend toward a bot the player is
         // already aiming near. Bots' shots are unchanged.
         if (isPlayer)
             direction = ApplyAimAssist(origin, direction, Current.range,
-                Current.type == WeaponType.Sniper ? 4f : 7f);
+                Current.type == WeaponType.Sniper ||
+                Current.type == WeaponType.DMR ? 4f : 7f);
         for (int i = 0; i < Current.pellets; i++)
         {
             Vector3 dir = direction + new Vector3(

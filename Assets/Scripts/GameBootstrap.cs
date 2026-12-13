@@ -64,10 +64,14 @@ public class GameBootstrap : MonoBehaviour
             if (playerController != null && playerController.weapon == null && weapon != null)
                 playerController.weapon = weapon;
         }
+        // Lyly: only 5 bots per match (player + 5 = 6 combatants).
+        // The scene still carries Bot6..Bot11 from the old design;
+        // deactivate them so they never render, move or fight.
         for (int i = 1; i <= 11; i++)
         {
             var bot = GameObject.Find("Bot" + i);
             if (bot == null) continue;
+            if (i > 5) { bot.SetActive(false); continue; }
             bots.Add(bot);
             if (bot.GetComponent<Health>() == null)
                 bot.AddComponent<Health>();
@@ -376,8 +380,14 @@ public class GameBootstrap : MonoBehaviour
         var zone = FindObjectOfType<ZoneManager>();
         if (zone != null)
             zone.ResetForMatch(plan != null ? plan.ZoneCentre : Vector3.zero);
-        BotPersonality[] cycle = { BotPersonality.Rusher, BotPersonality.Sniper, BotPersonality.Looter, BotPersonality.Flanker };
-        WeaponType[] weapons = { WeaponType.SMG, WeaponType.Sniper, WeaponType.AR, WeaponType.Shotgun };
+        // Five bots, five personalities/weapons (variety kept):
+        // Rusher+SMG, Sniper+DMR, Looter+Ranger, Flanker+Carbine,
+        // Rusher+Shotgun.
+        BotPersonality[] cycle = { BotPersonality.Rusher,
+            BotPersonality.Sniper, BotPersonality.Looter,
+            BotPersonality.Flanker, BotPersonality.Rusher };
+        WeaponType[] weapons = { WeaponType.SMG, WeaponType.DMR,
+            WeaponType.Ranger, WeaponType.Carbine, WeaponType.Shotgun };
         for (int i = 0; i < bots.Count; i++)
         {
             // Seeded spawn point when a plan exists; the >=65 m push

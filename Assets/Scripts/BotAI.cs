@@ -1,7 +1,7 @@
 // N Zone — BotAI.cs
 // Human-like bots: 4 personalities (Rusher, Sniper, Looter, Flanker),
 // plus an AI Director feel — loot, flank, retreat when low HP, heal,
-// and remember the player's last seen position. 11 bots per match.
+// and remember the player's last seen position. 5 bots per match.
 //
 // Memory + pattern adaptation (v1.2.0, secret research team tech):
 //   * A bot remembers the player's last SEEN position for 45 s,

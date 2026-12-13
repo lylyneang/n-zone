@@ -1,7 +1,7 @@
 # N Zone — Unity Project (គម្រោង Unity)
 
 **N Zone ដដែល, សាងសង់ឡើងវិញក្នុង Unity** — the same N Zone as the web v1,
-rebuilt in Unity. Solo battle royale, 1 player vs 11 bots, on the original
+rebuilt in Unity. Solo battle royale, 1 player vs 5 bots, on the original
 Phnom map. Target: Android APK, landscape, phone-first, up to 250 MB.
 
 ## What is in this project / មានអ្វីខ្លះ
@@ -215,7 +215,7 @@ tripwire, not a wall. When real multiplayer is added:
   "99% like real life" is **not** achievable in a 250 MB phone game;
   this project aims for as realistic as possible on Android, and
   realistic rigged models + textures are the next step.
-- No multiplayer yet: solo vs 11 bots only, as Lyly decided.
+- No multiplayer yet: solo vs 5 bots only, as Lyly decided.
 - **No anti-cheat is 100%.** The checks in `AntiCheat.cs` run on the
   player's own phone, so a skilled hacker can bypass them. They catch
   common cheats and raise the cost of cheating, but real protection

@@ -256,6 +256,18 @@ public class AntiCheat : MonoBehaviour
         return true;
     }
 
+    // Diagnostic/test hook: clear accumulated suspicion (the play
+    // test fires every weapon back-to-back, which is not cheating).
+    public void ResetViolations()
+    {
+        TotalScore = 0;
+        scores.Clear();
+        kickIssued = false;
+        recentShotTimes.Clear();
+        shotsFired = 0;
+        shotsHit = 0;
+    }
+
     public void NotifyShotFired(WeaponDef weapon)
     {
         shotsFired++;

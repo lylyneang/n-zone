@@ -109,7 +109,7 @@ public static class SeededVariation
 
     static readonly Vector2 PlayerSpawn = new Vector2(-80f, -60f);
 
-    // Bot spawn areas: one bot per shuffled area, so the 11 bots are
+    // Bot spawn areas: one bot per shuffled area, so the 5 bots are
     // always spread over the whole map. Every area is >65 m from the
     // player spawn even at its closest jitter point (checked again
     // per-point in GeneratePlan).
@@ -160,7 +160,7 @@ public static class SeededVariation
             int j = rng.Next(i + 1);
             var tmp = areas[i]; areas[i] = areas[j]; areas[j] = tmp;
         }
-        for (int i = 0; i < 11 && i < areas.Count; i++)
+        for (int i = 0; i < 5 && i < areas.Count; i++) // 5 bots
         {
             Vector2 pos = Vector2.zero;
             bool ok = false;
@@ -269,28 +269,42 @@ public static class SeededVariation
         if (poi.Hotness >= 2)
         {
             // Hot centre: rifles/SMGs, snipers worth the risk.
-            weapon = roll < 0.34 ? WeaponType.AR
+            weapon = roll < 0.20 ? WeaponType.AR
+                   : roll < 0.34 ? WeaponType.Ranger
+                   : roll < 0.46 ? WeaponType.Carbine
                    : roll < 0.58 ? WeaponType.SMG
-                   : roll < 0.76 ? WeaponType.Shotgun
-                   : roll < 0.92 ? WeaponType.Sniper
-                   : WeaponType.Pistol;
-            tier = weapon == WeaponType.Sniper ? 3 : (roll < 0.5 ? 2 : 3);
+                   : roll < 0.70 ? WeaponType.Shotgun
+                   : roll < 0.79 ? WeaponType.LMG
+                   : roll < 0.88 ? WeaponType.DMR
+                   : roll < 0.96 ? WeaponType.Sniper
+                   : WeaponType.Revolver;
+            tier = weapon == WeaponType.Sniper ||
+                   weapon == WeaponType.DMR ||
+                   weapon == WeaponType.LMG ? 3 : (roll < 0.5 ? 2 : 3);
         }
         else if (poi.Hotness == 1)
         {
-            weapon = roll < 0.30 ? WeaponType.AR
-                   : roll < 0.52 ? WeaponType.SMG
-                   : roll < 0.72 ? WeaponType.Shotgun
-                   : roll < 0.82 ? WeaponType.Sniper
+            weapon = roll < 0.18 ? WeaponType.AR
+                   : roll < 0.30 ? WeaponType.Ranger
+                   : roll < 0.42 ? WeaponType.Carbine
+                   : roll < 0.56 ? WeaponType.SMG
+                   : roll < 0.70 ? WeaponType.Shotgun
+                   : roll < 0.78 ? WeaponType.LMG
+                   : roll < 0.86 ? WeaponType.DMR
+                   : roll < 0.92 ? WeaponType.Sniper
+                   : roll < 0.97 ? WeaponType.Revolver
                    : WeaponType.Pistol;
-            tier = weapon == WeaponType.Sniper ? 2 : (roll < 0.5 ? 1 : 2);
+            tier = weapon == WeaponType.Sniper ||
+                   weapon == WeaponType.DMR ? 2 : (roll < 0.5 ? 1 : 2);
         }
         else
         {
             // Safe edge: basic guns only, nothing match-deciding.
-            weapon = roll < 0.65 ? WeaponType.Pistol
-                   : roll < 0.88 ? WeaponType.Shotgun
-                   : WeaponType.SMG;
+            weapon = roll < 0.45 ? WeaponType.Pistol
+                   : roll < 0.62 ? WeaponType.Revolver
+                   : roll < 0.82 ? WeaponType.Shotgun
+                   : roll < 0.94 ? WeaponType.SMG
+                   : WeaponType.Carbine;
             tier = roll < 0.6 ? 0 : 1;
         }
         return new LootSpawn

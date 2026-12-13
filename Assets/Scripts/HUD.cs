@@ -70,7 +70,7 @@ public class HUD : MonoBehaviour
     // Cached values so a language toggle can re-render everything.
     int lastHp = 100, lastMaxHp = 100, lastArmour;
     int lastMag, lastReserve;
-    int lastAlive = 12, lastKills;
+    int lastAlive = 6, lastKills; // 1 player + 5 bots
     float lastZoneSeconds, lastZoneRadius;
     int lastWalls = 2;
     WeaponType lastWeapon = WeaponType.Pistol;
