@@ -4,14 +4,33 @@
 // and face / hair / skin / clothes come from CharacterData, so every
 // character looks distinct. Replace the primitive parts with rigged
 // Mixamo / Quaternius models later for higher realism.
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 public static class CharacterBuilder
 {
+    // Materials cached per colour (shared across all characters) —
+    // far cheaper on a weak GPU than a fresh material per body part.
+    static readonly Dictionary<Color, Material> materialCache = new Dictionary<Color, Material>();
     static Material Mat(Color c)
     {
+        if (materialCache.TryGetValue(c, out var cached)) return cached;
         var shader = Shader.Find("Standard");
-        return shader == null ? null : new Material(shader) { color = c };
+        if (shader == null) return null;
+        var mat = new Material(shader) { color = c };
+        materialCache[c] = mat;
+        return mat;
+    }
+
+    static void Finish(GameObject go, Material mat)
+    {
+        var renderer = go.GetComponent<Renderer>();
+        if (renderer == null) return;
+        if (mat != null) renderer.sharedMaterial = mat;
+        // No real-time shadows (see MapBuilder / GameBootstrap).
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
     }
 
     public static GameObject Build(CharacterData data, string name)
@@ -46,7 +65,7 @@ public static class CharacterBuilder
         go.transform.SetParent(parent.transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = size;
-        if (mat != null) go.GetComponent<Renderer>().material = mat;
+        Finish(go, mat);
         // Trigger, not solid: the model must not block the owner's
         // CharacterController / NavMeshAgent, but raycasts (shooting)
         // still hit triggers, so hits on the body still register.
@@ -61,8 +80,7 @@ public static class CharacterBuilder
         go.transform.SetParent(parent.transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = Vector3.one * r * 2f;
-        var mat = Mat(c);
-        if (mat != null) go.GetComponent<Renderer>().material = mat;
+        Finish(go, Mat(c));
         go.GetComponent<Collider>().isTrigger = true;
     }
 

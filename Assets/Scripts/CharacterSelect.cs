@@ -13,8 +13,15 @@ public class CharacterSelect : MonoBehaviour
 
     void Start()
     {
+        EnsureInitialized();
+    }
+
+    // The menu is built from GameBootstrap.Awake (before this Start
+    // runs), so the roster must be creatable on demand.
+    public void EnsureInitialized()
+    {
         if (characters.Count == 0) CreateDefaultRoster();
-        Select(0);
+        if (Selected == null) Select(0);
     }
 
     void CreateDefaultRoster()

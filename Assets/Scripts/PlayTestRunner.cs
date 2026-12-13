@@ -4,10 +4,12 @@
 // in a shipped build — except in a standalone test player launched with
 // the -playtest command-line flag (see AutoAdd below), where it
 // self-adds after the scene loads and quits the player when done.
-// Flow: wait 2 s in the menu -> check the menu, characters and camera
-// are set up -> press Play through the same code path as the menu button
-// -> let the match run -> move the player and check the camera follows
-// and the bots have moved -> report PASS / FAIL (and any errors logged).
+// Flow: check the menu is up immediately (first frames, before any
+// heavy work) -> press Play through the same code path as the menu
+// button -> wait for the deferred match setup to finish -> check
+// characters are built -> let the match run -> move the player and
+// check the camera follows and the bots have moved -> report PASS /
+// FAIL (and any errors logged).
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -35,6 +37,7 @@ public class PlayTestRunner : MonoBehaviour
     readonly List<string> failures = new List<string>();
     readonly List<string> errors = new List<string>();
     float t;
+    float phaseT;
     int phase;
     Vector3[] botStart;
     Vector3 camStart;
@@ -61,23 +64,23 @@ public class PlayTestRunner : MonoBehaviour
     void Update()
     {
         t += Time.deltaTime;
-        if (phase == 0 && t > 2f)
+        phaseT += Time.deltaTime;
+
+        if (phase == 0 && t > 0.5f)
         {
+            // Menu must be up almost immediately — before the map or
+            // characters are built (that work is deferred to Play so a
+            // weak phone never sits on a black screen).
             var menu = FindObjectOfType<MenuUI>();
             Check(menu != null, "MenuUI built at runtime");
-            Check(menu != null && menu.MenuVisible, "menu visible at start");
+            Check(menu != null && menu.MenuVisible, "menu visible at start (first frames)");
             Check(GameManager.Instance != null && GameManager.Instance.State == MatchState.Menu,
                 "match starts in Menu state");
+            var map = GameObject.Find("Map");
+            Check(map != null && map.transform.childCount == 0,
+                "map NOT built before Play (deferred)");
             var player = GameObject.Find("Player");
             Check(player != null, "Player exists");
-            Check(player != null && player.transform.childCount > 0, "player character model built");
-            int botModels = 0;
-            for (int i = 1; i <= 11; i++)
-            {
-                var b = FindBot(i);
-                if (b != null && b.transform.childCount > 0) botModels++;
-            }
-            Check(botModels == 11, $"all 11 bot character models built ({botModels}/11)");
             var cam = Camera.main;
             Check(cam != null, "main camera found (MainCamera tag works)");
             Check(cam != null && player != null && cam.transform.parent == player.transform,
@@ -88,23 +91,47 @@ public class PlayTestRunner : MonoBehaviour
 
             // Press Play through the same code path as the menu button.
             if (menu != null) menu.PressPlay();
-            botStart = new Vector3[11];
-            for (int i = 1; i <= 11; i++)
-            {
-                var b = FindBot(i);
-                botStart[i - 1] = b != null ? b.transform.position : Vector3.zero;
-            }
-            if (cam != null) camStart = cam.transform.position;
             phase = 1;
+            phaseT = 0f;
         }
-        else if (phase == 1 && t > 9f)
+        else if (phase == 1)
         {
-            // The match must have left the Menu state. It may already be
-            // over by now (Defeat) — the test player stands still in the
-            // open while 11 bots shoot at it, and a sniper hit does 90
-            // damage — so Playing, Victory or Defeat all prove the match
-            // started. (Bots only move while Playing, so the movement
-            // check below independently proves the match ran.)
+            // Deferred setup runs behind the loading screen; wait for
+            // the match to actually start (generous timeout — on the
+            // test VM this takes well under a second of frames).
+            var state = GameManager.Instance != null ? GameManager.Instance.State : MatchState.Menu;
+            if (state == MatchState.Playing || phaseT > 25f)
+            {
+                Check(state == MatchState.Playing,
+                    $"match started after Play + loading (now: {state})");
+                var player = GameObject.Find("Player");
+                Check(player != null && player.transform.childCount > 0,
+                    "player character model built");
+                int botModels = 0;
+                botStart = new Vector3[11];
+                for (int i = 1; i <= 11; i++)
+                {
+                    var b = FindBot(i);
+                    if (b != null && b.transform.childCount > 0) botModels++;
+                    botStart[i - 1] = b != null ? b.transform.position : Vector3.zero;
+                }
+                Check(botModels == 11, $"all 11 bot character models built ({botModels}/11)");
+                var map = GameObject.Find("Map");
+                Check(map != null && map.transform.childCount > 50,
+                    $"map built after Play ({(map != null ? map.transform.childCount : 0)} objects)");
+                var cam = Camera.main;
+                if (cam != null) camStart = cam.transform.position;
+                phase = 2;
+                phaseT = 0f;
+            }
+        }
+        else if (phase == 2 && phaseT > 5f)
+        {
+            // The match may already be over (Defeat) — the test player
+            // stands still in the open while 11 bots shoot at it, and a
+            // sniper hit does 90 damage — so Playing, Victory or Defeat
+            // all prove the match ran. Bots only move while Playing, so
+            // the movement check independently proves it too.
             var state = GameManager.Instance != null ? GameManager.Instance.State : MatchState.Menu;
             Check(state != MatchState.Menu, $"match left Menu state (now: {state})");
             int moved = 0;
@@ -118,9 +145,10 @@ public class PlayTestRunner : MonoBehaviour
             var player = GameObject.Find("Player");
             if (player != null)
                 player.transform.position = player.transform.position + player.transform.forward * 5f;
-            phase = 2;
+            phase = 3;
+            phaseT = 0f;
         }
-        else if (phase == 2 && t > 10f)
+        else if (phase == 3 && phaseT > 1f)
         {
             var cam = Camera.main;
             Check(cam != null && Vector3.Distance(cam.transform.position, camStart) > 3f,

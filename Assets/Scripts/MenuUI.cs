@@ -1,10 +1,15 @@
 // N Zone — MenuUI.cs
 // Builds the whole UI at runtime (the Phnom scene has no Canvas, no
 // buttons and no EventSystem): main menu with character select and
-// difficulty, in-game HUD (HP, ammo, alive, kills, zone, joystick, fire /
-// wall / reload buttons, pause), pause panel and victory/defeat panel.
-// Also wires the built controls into HUD and MobileControls, whose
-// references were never assigned in the scene.
+// difficulty, loading screen, in-game HUD (HP, ammo, alive, kills,
+// zone, joystick, fire / wall / reload buttons, pause), pause panel
+// and victory/defeat panel. Also wires the built controls into HUD
+// and MobileControls, whose references were never assigned in the
+// scene.
+//
+// Built from GameBootstrap.Awake so the menu is on the FIRST frame —
+// nothing heavy runs before it. Pressing Play shows the loading
+// screen while GameBootstrap builds the map/characters across frames.
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -19,6 +24,9 @@ public class MenuUI : MonoBehaviour
     CharacterSelect characterSelect;
     GameObject menuCanvas;
     GameObject hudCanvas;
+    GameObject loadingCanvas;
+    Text loadingText;
+    bool loading;
     Text charNameText;
     Button[] difficultyButtons;
     Difficulty selectedDifficulty = Difficulty.Normal;
@@ -38,6 +46,9 @@ public class MenuUI : MonoBehaviour
     {
         bootstrap = boot;
         characterSelect = FindObjectOfType<CharacterSelect>();
+        // Menu builds from GameBootstrap.Awake, before CharacterSelect's
+        // Start — make sure the roster exists so labels are correct.
+        characterSelect?.EnsureInitialized();
         if (FindObjectOfType<EventSystem>() == null)
         {
             var es = new GameObject("EventSystem");
@@ -47,7 +58,21 @@ public class MenuUI : MonoBehaviour
         BuildMenu();
         BuildHUD();
         hudCanvas.SetActive(false);
+        BuildLoading();
+        loadingCanvas.SetActive(false);
         RefreshMenuLabels();
+    }
+
+    void BuildLoading()
+    {
+        loadingCanvas = MakeCanvas("LoadingCanvas", 30);
+        MakePanel(loadingCanvas, "Background", new Color(0.05f, 0.08f, 0.05f, 1f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
+        MakeText(loadingCanvas, "Title", "N ZONE", 56, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(700f, 90f));
+        loadingText = MakeText(loadingCanvas, "LoadingText", Localization.Get("loading"), 32,
+            new Color(0.9f, 0.9f, 0.9f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(700f, 60f));
     }
 
     // ---------- helpers ----------
@@ -209,14 +234,29 @@ public class MenuUI : MonoBehaviour
         }
     }
 
-    // Same code path as the Play button — the editor play test calls this.
+    // Same code path as the Play button — the editor play test calls
+    // this. Match setup (map, characters, bots) is deferred to here
+    // and spread across frames behind the loading screen, so a weak
+    // phone never freezes on black.
     public void PressPlay()
     {
-        if (menuCanvas == null) return;
+        if (menuCanvas == null || loading) return;
+        loading = true;
         menuCanvas.SetActive(false);
+        if (loadingText != null) loadingText.text = Localization.Get("loading");
+        loadingCanvas.SetActive(true);
+        if (bootstrap != null)
+            bootstrap.BeginMatch(selectedDifficulty, OnMatchReady);
+        else
+            OnMatchReady();
+    }
+
+    void OnMatchReady()
+    {
+        loading = false;
+        loadingCanvas.SetActive(false);
         hudCanvas.SetActive(true);
         GameManager.Instance?.StartMatch(selectedDifficulty);
-        bootstrap?.StartMatchSetup(selectedDifficulty);
         var hud = HUD.Instance;
         if (hud != null)
         {
@@ -235,7 +275,10 @@ public class MenuUI : MonoBehaviour
     void BuildHUD()
     {
         hudCanvas = MakeCanvas("HUDCanvasRuntime", 0);
-        var hud = HUD.Instance;
+        // Menu builds from GameBootstrap.Awake (executionOrder -100),
+        // before HUD.Awake sets HUD.Instance — find the component in
+        // the scene instead of relying on the singleton.
+        var hud = FindObjectOfType<HUD>();
         var mobile = FindObjectOfType<MobileControls>();
 
         hud.hpText = MakeText(hudCanvas, "HPText", "", 26, Color.white,

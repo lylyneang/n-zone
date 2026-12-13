@@ -10,17 +10,30 @@
 //   Centre: village of Khmer stilt houses around a pond
 // Built procedurally from primitives so the project opens with no
 // external assets. Replace primitives with original modelled assets later.
+//
+// IMPORTANT: the map is NOT built in Start any more. Building ~200
+// primitives (plus everything else that used to run at startup) before
+// the first frame made weak phones (Vivo Y21 / Helio P35) sit on a
+// black screen. GameBootstrap now calls BuildRoutine() after the
+// player presses Play, spread across frames behind a loading screen.
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 public class MapBuilder : MonoBehaviour
 {
     [Header("Map size")]
     public float mapSize = 400f; // 400 x 400 m play area
 
-    void Start() { Build(); }
+    public bool Built { get; private set; }
 
+    // Build the whole map in one go (kept for compatibility; the game
+    // itself uses BuildRoutine so weak phones never block on it).
     public void Build()
     {
+        if (Built) return;
+        Built = true;
         BuildGround();
         BuildPhnomHill();            // north — hill + stairs, NO temple
         BuildMarket();               // south
@@ -30,14 +43,61 @@ public class MapBuilder : MonoBehaviour
         BuildPalmTrees();
     }
 
+    // Same map, one section per frame, so the loading screen stays
+    // alive on a weak CPU instead of freezing on black.
+    public IEnumerator BuildRoutine()
+    {
+        if (Built) yield break;
+        Built = true;
+        BuildGround();
+        yield return null;
+        BuildPhnomHill();
+        yield return null;
+        BuildMarket();
+        yield return null;
+        BuildRiceFields();
+        yield return null;
+        BuildBeach();
+        yield return null;
+        BuildVillage();
+        yield return null;
+        // Palms are the biggest batch — split them across frames too.
+        for (int batch = 0; batch < 4; batch++)
+        {
+            BuildPalmTrees(batch * 10, 10);
+            yield return null;
+        }
+    }
+
     // Headless-safe: with no graphics device (e.g. -batchmode -nographics)
     // Shader.Find returns null; return null instead of throwing so the
-    // game logic (map, NavMesh, bots) still runs. On a real phone the
-    // Standard shader is always present, so behaviour is unchanged there.
+    // game logic still runs. On a real phone the Standard shader is
+    // always present, so behaviour is unchanged there.
+    // Materials are cached per colour: hundreds of primitives sharing a
+    // handful of materials is far cheaper on a weak GPU (PowerVR
+    // GE8320) than a fresh material instance per object.
+    static readonly Dictionary<Color, Material> materialCache = new Dictionary<Color, Material>();
     static Material Mat(Color c)
     {
+        if (materialCache.TryGetValue(c, out var cached)) return cached;
         var shader = Shader.Find("Standard");
-        return shader == null ? null : new Material(shader) { color = c };
+        if (shader == null) return null;
+        var mat = new Material(shader) { color = c };
+        materialCache[c] = mat;
+        return mat;
+    }
+
+    static void Finish(GameObject go, Color c)
+    {
+        var renderer = go.GetComponent<Renderer>();
+        if (renderer == null) return;
+        var mat = Mat(c);
+        if (mat != null) renderer.sharedMaterial = mat;
+        // No real-time shadows anywhere: shadow maps are far too
+        // expensive for the target GPU and quality is forced to the
+        // lowest level at startup (see GameBootstrap).
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
     }
 
     GameObject Box(string name, Vector3 pos, Vector3 size, Color c, Transform parent = null)
@@ -47,8 +107,7 @@ public class MapBuilder : MonoBehaviour
         go.transform.SetParent(parent ? parent.transform : transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = size;
-        var mat = Mat(c);
-        if (mat != null) go.GetComponent<Renderer>().material = mat;
+        Finish(go, c);
         return go;
     }
 
@@ -59,8 +118,7 @@ public class MapBuilder : MonoBehaviour
         go.transform.SetParent(transform, false);
         go.transform.localPosition = pos;
         go.transform.localScale = size;
-        var mat = Mat(c);
-        if (mat != null) go.GetComponent<Renderer>().material = mat;
+        Finish(go, c);
         return go;
     }
 
@@ -70,8 +128,7 @@ public class MapBuilder : MonoBehaviour
         ground.name = "Ground";
         ground.transform.SetParent(transform, false);
         ground.transform.localScale = new Vector3(mapSize / 10f, 1f, mapSize / 10f);
-        var mat = Mat(new Color(0.45f, 0.65f, 0.3f));
-        if (mat != null) ground.GetComponent<Renderer>().material = mat;
+        Finish(ground, new Color(0.45f, 0.65f, 0.3f));
     }
 
     void BuildPhnomHill()
@@ -136,10 +193,12 @@ public class MapBuilder : MonoBehaviour
         Cylinder("VillagePond", new Vector3(0, 0.1f, 0), new Vector3(16, 0.2f, 16), new Color(0.2f, 0.5f, 0.6f));
     }
 
-    void BuildPalmTrees()
+    void BuildPalmTrees() => BuildPalmTrees(0, 40);
+
+    void BuildPalmTrees(int startIndex, int count)
     {
         // Scattered palms, avoiding the hill/market footprints.
-        for (int i = 0; i < 40; i++)
+        for (int i = startIndex; i < startIndex + count; i++)
         {
             float x = Random.Range(-170f, 170f), z = Random.Range(-170f, 170f);
             if (Mathf.Abs(z - 120f) < 40f && Mathf.Abs(x) < 40f) continue;

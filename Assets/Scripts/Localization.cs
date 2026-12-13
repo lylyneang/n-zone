@@ -17,6 +17,7 @@ public static class Localization
         { "pause", "Paused" }, { "resume", "Resume" }, { "select", "Select Character" },
         { "male", "Male" }, { "female", "Female" }, { "difficulty", "Difficulty" },
         { "reload", "Reloading..." }, { "loot", "Pick up" }, { "wall", "Cover Wall" },
+        { "loading", "Loading..." },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -27,6 +28,7 @@ public static class Localization
         { "pause", "ផ្អាក" }, { "resume", "បន្ត" }, { "select", "ជ្រើសតួអង្គ" },
         { "male", "ប្រុស" }, { "female", "ស្រី" }, { "difficulty", "កម្រិតលំបាក" },
         { "reload", "កំពុងបញ្ចូលគ្រាប់..." }, { "loot", "រើស" }, { "wall", "ជញ្ជាំងការពារ" },
+        { "loading", "កំពុងផ្ទុក..." },
     };
 
     public static string Get(string key)
