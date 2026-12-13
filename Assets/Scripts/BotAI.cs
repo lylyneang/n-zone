@@ -300,6 +300,11 @@ public class BotAI : MonoBehaviour
         weapon.Equip(weaponType);
         health.onDeath += _ =>
         {
+            GetComponentInChildren<HeroAnimatorDriver>()?.OnDeath();
+            // Lyly: loot box where the bot died.
+            DeathLootBox.Spawn(transform.position,
+                weapon != null && weapon.Current != null
+                    ? weapon.Current.type : WeaponType.AR);
             ClearMemoryAndPattern();
             GameManager.Instance?.RegisterDeath(false);
         };
@@ -334,6 +339,9 @@ public class BotAI : MonoBehaviour
     // within about ±7%, so EaseOff/PushHard never feel like a
     // different game and spawn safety distances are untouched.
     float EffectiveSpeed => speed * Mathf.Clamp(AggressionMult, 0.85f, 1.15f);
+    float currentSpeed; // acceleration-smoothed (research)
+    static BotAI[] allBots;
+    float speedScale = 1f; // arrival slowdown
     float EffectiveAttackRange =>
         attackRange * (1f + (Mathf.Clamp(AggressionMult, 0.85f, 1.15f) - 1f) * 0.5f);
 
@@ -540,6 +548,7 @@ public class BotAI : MonoBehaviour
         to.y = 0f;
         float dist = to.magnitude;
         if (dist < stopDistance) { hasTarget = false; return true; }
+        speedScale = Mathf.Clamp(dist / 4f, 0.35f, 1f);
         Step(to / dist, faceMovement: true);
         return false;
     }
@@ -562,8 +571,23 @@ public class BotAI : MonoBehaviour
             dir = AvoidObstacles(dir);
         }
 
+        // Acceleration + separation (research bot believability).
+        float targetSpeed = EffectiveSpeed * speedScale;
+        currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed,
+            (targetSpeed > currentSpeed ? 10f : 15f) * Time.deltaTime);
         Vector3 pos = transform.position;
-        pos += dir * EffectiveSpeed * Time.deltaTime;
+        pos += dir * currentSpeed * Time.deltaTime;
+        if (allBots == null || allBots.Length == 0)
+            allBots = FindObjectsOfType<BotAI>();
+        foreach (var other in allBots)
+        {
+            if (other == this || other == null) continue;
+            Vector3 away = pos - other.transform.position;
+            away.y = 0f;
+            float d = away.magnitude;
+            if (d > 0.01f && d < 1.2f)
+                pos += away / d * (1.2f - d) * 0.6f;
+        }
         pos.y = 0f; // flat ground everywhere on the Phnom map
         pos.x = Mathf.Clamp(pos.x, -MapBound, MapBound);
         pos.z = Mathf.Clamp(pos.z, -MapBound, MapBound);
@@ -687,6 +711,18 @@ public class BotAI : MonoBehaviour
         // more on Easy / EaseOff, less on Hard / PushHard — but the
         // miss floor means they always miss sometimes.
         float missChance = skillLevel == 1 ? 0.55f : skillLevel == 2 ? 0.35f : 0.15f;
+        // Smaller target: crouched/prone player is harder to hit,
+        // especially at range (Lyly stance system).
+        var pcStance = player != null
+            ? player.GetComponent<PlayerController>() : null;
+        if (pcStance != null)
+        {
+            float rangeFactor = Mathf.Clamp01(dist / 45f);
+            if (pcStance.Stance == PlayerStance.Prone)
+                missChance += 0.10f + 0.22f * rangeFactor;
+            else if (pcStance.Stance == PlayerStance.Crouch)
+                missChance += 0.05f + 0.10f * rangeFactor;
+        }
         missChance = Mathf.Clamp(missChance / Mathf.Max(0.1f, AccuracyMult),
             MissFloor, 0.90f);
         if (Random.value > missChance)

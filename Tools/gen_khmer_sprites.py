@@ -68,6 +68,9 @@ SPRITES = {
     "item_dara": "ឈុតក្រហមដារា", "item_coins": "កាក់ 500",
     "item_remove_ads": "ដកការផ្សាយពាណិជ្ជកម្ម",
     "run": "រត់",
+    "prone": "ដេក", "crouch": "អង្គុយ",
+    "snap": "គោលដៅ",
+    "enemy_detected": "រកឃើញសត្រូវ",
     "quit": "ចាកចេញ",
 }
 

@@ -45,6 +45,7 @@ public class PlayTestRunner : MonoBehaviour
     readonly List<string> errors = new List<string>();
     float t;
     float phaseT;
+    bool stanceTestSetup;
     int phase;
     Vector3[] botStart;
     Vector3 camStart;
@@ -1218,6 +1219,126 @@ public class PlayTestRunner : MonoBehaviour
 
             // Let the red-dot HUD screenshot capture this frame
             // before pause/victory panels cover it.
+            phase = 34;
+            phaseT = 0f;
+        }
+
+        else if (phase == 34 && phaseT > 0.15f && !stanceTestSetup)
+        {
+            // v1.4.0 stance/snap/detection setup: prone via the HUD
+            // button, snap held, nearby bot firing (auto-detect).
+            stanceTestSetup = true;
+            var proneBtnObj = GameObject.Find("ProneButton");
+            proneBtnObj?.GetComponent<Button>()?.onClick.Invoke();
+            var mobileStance = FindObjectOfType<MobileControls>();
+            mobileStance?.OnSnapDown();
+            var botD = FindBot(1);
+            var botWeaponD = botD != null
+                ? botD.GetComponent<WeaponSystem>() : null;
+            if (botD != null && botWeaponD != null)
+                botWeaponD.TryFire(
+                    botD.transform.position + Vector3.up * 1.5f,
+                    Vector3.up);
+            if (HUD.Instance != null)
+                HUD.Instance.UpdateEnemyMarkers(true);
+            phaseT = 0f;
+        }
+        else if (phase == 34 && stanceTestSetup && phaseT > 0.9f)
+        {
+            var playerS = GameObject.Find("Player");
+            var pcS = playerS != null
+                ? playerS.GetComponent<PlayerController>() : null;
+            var camS = Camera.main;
+            var hudS = HUD.Instance;
+            bool buttonsOk = GameObject.Find("CrouchButton") != null &&
+                GameObject.Find("ProneButton") != null &&
+                GameObject.Find("SnapButton") != null;
+            Check(buttonsOk && pcS != null &&
+                  pcS.Stance == PlayerStance.Prone &&
+                  pcS.ProneAmount > 0.75f &&
+                  pcS.StanceSpeedMultiplier < 0.4f &&
+                  pcS.SpreadMultiplier < 0.4f,
+                $"prone stance via HUD button (blend {(pcS != null ? pcS.ProneAmount : 0f):0.00}, speed x{(pcS != null ? pcS.StanceSpeedMultiplier : 1f):0.00})");
+            Check(pcS != null && pcS.IsSnapping && camS != null &&
+                  camS.fieldOfView < 52f,
+                $"snap aim held, FOV zoomed ({(camS != null ? camS.fieldOfView : 0f):0} deg)");
+            if (hudS != null) hudS.UpdateEnemyMarkers(true);
+            Check(hudS != null && hudS.DetectedCount > 0 &&
+                  hudS.detectedBanner != null &&
+                  hudS.detectedBanner.activeSelf,
+                $"auto enemy detection marks + banner ({(hudS != null ? hudS.DetectedCount : 0)} detected)");
+            if (hasGraphics)
+            {
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-hud-stance.png");
+                if (camS != null && playerS != null)
+                {
+                    Vector3 savedPos = camS.transform.localPosition;
+                    Quaternion savedRot = camS.transform.localRotation;
+                    camS.transform.localPosition =
+                        new Vector3(2.6f, 0.4f, 1.8f);
+                    camS.transform.LookAt(playerS.transform.position +
+                                          Vector3.up * 0.1f);
+                    CaptureTo("/tmp/nzone-prone.png");
+                    camS.transform.localPosition = savedPos;
+                    camS.transform.localRotation = savedRot;
+                }
+            }
+            // Death loot box (Lyly): kill a bot -> box at death
+            // spot -> loot it -> ammo up, box gone.
+            var botBox = FindBot(2);
+            var botBoxHealth = botBox != null
+                ? botBox.GetComponent<Health>() : null;
+            Vector3 deathPos = botBox != null
+                ? botBox.transform.position : Vector3.zero;
+            int boxesBefore = DeathLootBox.Active.Count;
+            if (botBoxHealth != null && !botBoxHealth.IsDead)
+                botBoxHealth.TakeDamage(9999, "PlayTest");
+            DeathLootBox spawnedBox = DeathLootBox.Active.Count > 0
+                ? DeathLootBox.Active[DeathLootBox.Active.Count - 1]
+                : null;
+            bool boxAtDeath = spawnedBox != null &&
+                DeathLootBox.Active.Count == boxesBefore + 1 &&
+                Vector3.Distance(new Vector3(
+                    spawnedBox.transform.position.x, 0f,
+                    spawnedBox.transform.position.z),
+                    new Vector3(deathPos.x, 0f, deathPos.z)) < 0.6f;
+            if (hasGraphics && spawnedBox != null && camS != null)
+            {
+                Vector3 savedPos2 = camS.transform.localPosition;
+                Quaternion savedRot2 = camS.transform.localRotation;
+                Transform savedParent2 = camS.transform.parent;
+                camS.transform.SetParent(null, true);
+                camS.transform.position = spawnedBox.transform.position +
+                    new Vector3(2.4f, 1.6f, -2.8f);
+                camS.transform.LookAt(spawnedBox.transform.position +
+                                      Vector3.up * 0.4f);
+                CaptureTo("/tmp/nzone-deathbox.png");
+                camS.transform.SetParent(savedParent2, false);
+                camS.transform.localPosition = savedPos2;
+                camS.transform.localRotation = savedRot2;
+            }
+            var weaponS = playerS != null
+                ? playerS.GetComponent<WeaponSystem>() : null;
+            int reserveBefore = weaponS != null
+                ? weaponS.ReserveAmmo : 0;
+            bool lootedBox = spawnedBox != null &&
+                spawnedBox.TryLoot(playerS);
+            Check(boxAtDeath && lootedBox && weaponS != null &&
+                  weaponS.ReserveAmmo >= reserveBefore + 60 &&
+                  DeathLootBox.Active.Count == boxesBefore,
+                "death loot box spawns at death spot, loots ammo, disappears");
+            // Crouch toggle + back to stand + snap release.
+            var crouchBtnObj = GameObject.Find("CrouchButton");
+            crouchBtnObj?.GetComponent<Button>()?.onClick.Invoke();
+            bool crouchOk = pcS != null &&
+                pcS.Stance == PlayerStance.Crouch &&
+                pcS.StanceSpeedMultiplier < 0.7f;
+            crouchBtnObj?.GetComponent<Button>()?.onClick.Invoke();
+            var mobileStance2 = FindObjectOfType<MobileControls>();
+            mobileStance2?.OnSnapUp();
+            Check(crouchOk && pcS != null &&
+                  pcS.Stance == PlayerStance.Stand,
+                "crouch toggle on/off back to stand");
             phase = 35;
             phaseT = 0f;
         }

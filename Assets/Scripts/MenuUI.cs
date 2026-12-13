@@ -154,6 +154,8 @@ public class MenuUI : MonoBehaviour
     GameObject hudJoystick;
     GameObject hudFireButton;
     Image hudFireImage;
+    Image hudCrouchImage, hudProneImage, hudSnapImage;
+    PlayerController hudPlayer;
     Button[] hudQualityButtons;
     static Sprite circleSprite;
     static Sprite ringSprite;
@@ -293,6 +295,29 @@ public class MenuUI : MonoBehaviour
             }
             HUD.Instance.SetReloading(playerWeapon != null &&
                                       playerWeapon.IsReloading);
+            if (hudPlayer == null)
+            {
+                var pObj = GameObject.Find("Player");
+                hudPlayer = pObj != null
+                    ? pObj.GetComponent<PlayerController>() : null;
+            }
+            if (hudPlayer != null)
+            {
+                if (hudCrouchImage != null)
+                    hudCrouchImage.color =
+                        hudPlayer.Stance == PlayerStance.Crouch
+                        ? AccentGold
+                        : new Color(0.08f, 0.48f, 0.50f, 0.94f);
+                if (hudProneImage != null)
+                    hudProneImage.color =
+                        hudPlayer.Stance == PlayerStance.Prone
+                        ? AccentGold
+                        : new Color(0.38f, 0.30f, 0.72f, 0.94f);
+                if (hudSnapImage != null)
+                    hudSnapImage.color = hudPlayer.IsSnapping
+                        ? new Color(1f, 0.30f, 0.12f, 0.98f)
+                        : new Color(0.92f, 0.58f, 0.10f, 0.94f);
+            }
             if (hudFireButton != null)
             {
                 float target = MobileControls.FireHeld ? 0.92f : 1f;
@@ -2046,6 +2071,17 @@ public class MenuUI : MonoBehaviour
                 dot.GetComponent<Image>().raycastTarget = false;
                 hud.minimapBotDots.Add(dot.GetComponent<RectTransform>());
             }
+            hud.minimapBoxDots.Clear();
+            for (int i = 0; i < 5; i++)
+            {
+                var dot = MakeCircle(minimap, "MinimapBoxDot" + (i + 1),
+                    new Color(1f, 0.80f, 0.28f, 0.98f),
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(11f, 11f));
+                dot.GetComponent<Image>().raycastTarget = false;
+                dot.SetActive(false);
+                hud.minimapBoxDots.Add(dot.GetComponent<RectTransform>());
+            }
         }
         RefreshProfile();
 
@@ -2134,6 +2170,110 @@ public class MenuUI : MonoBehaviour
         var wallBtn = wallGO.AddComponent<Button>();
         wallBtn.targetGraphic = wallGO.GetComponent<Image>();
         wallBtn.onClick.AddListener(() => mobile?.OnWallButton());
+
+        // v1.4.0 stance + snap buttons (Lyly): crouch/prone stacked
+        // right of the joystick, snap above FIRE. Round, colourful,
+        // active state recolours gold (see Update).
+        var crouchGO = MakeCircle(hudCanvas, "CrouchButton",
+            new Color(0.08f, 0.48f, 0.50f, 0.94f),
+            new Vector2(0f, 0f), new Vector2(302f, 104f),
+            new Vector2(92f, 92f));
+        MakeText(crouchGO, "CrouchIcon", "v", 40, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
+            new Vector2(92f, 54f));
+        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 16,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -28f), new Vector2(88f, 28f), 20f);
+        hudCrouchImage = crouchGO.GetComponent<Image>();
+        var crouchBtn = crouchGO.AddComponent<Button>();
+        crouchBtn.targetGraphic = hudCrouchImage;
+        crouchBtn.onClick.AddListener(() => mobile?.OnCrouchButton());
+        var proneGO = MakeCircle(hudCanvas, "ProneButton",
+            new Color(0.38f, 0.30f, 0.72f, 0.94f),
+            new Vector2(0f, 0f), new Vector2(302f, 214f),
+            new Vector2(92f, 92f));
+        MakeText(proneGO, "ProneIcon", "=", 40, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
+            new Vector2(92f, 54f));
+        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 16,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -28f), new Vector2(88f, 28f), 20f);
+        hudProneImage = proneGO.GetComponent<Image>();
+        var proneBtn = proneGO.AddComponent<Button>();
+        proneBtn.targetGraphic = hudProneImage;
+        proneBtn.onClick.AddListener(() => mobile?.OnProneButton());
+        var snapGO = MakeCircle(hudCanvas, "SnapButton",
+            new Color(0.92f, 0.58f, 0.10f, 0.94f),
+            new Vector2(1f, 0f), new Vector2(-272f, 352f),
+            new Vector2(96f, 96f));
+        MakeCircle(snapGO, "SnapRing",
+            new Color(1f, 1f, 1f, 0.85f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(104f, 104f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        MakeText(snapGO, "SnapIcon", "+", 44, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 14f),
+            new Vector2(104f, 56f));
+        MakeLocalizedLabel(snapGO, "SnapLabel", "snap", 15,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -30f), new Vector2(98f, 28f), 19f);
+        hudSnapImage = snapGO.GetComponent<Image>();
+        AddSnapHoldButton(snapGO, mobile);
+
+        // Auto-detection banner (top centre, under the zone pill)
+        // + scope overlay for DMR/sniper snap aim.
+        var banner = MakePanel(hudCanvas, "EnemyDetectedBanner",
+            new Color(0.72f, 0.10f, 0.08f, 0.92f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -118f),
+            new Vector2(380f, 56f));
+        StyleRounded(banner.GetComponent<Image>(),
+            new Color(0.88f, 0.18f, 0.12f, 0.95f),
+            new Color(0.55f, 0.06f, 0.05f, 0.95f), GoldTrim);
+        MakeText(banner, "DetectedIcon", "!", 30, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(-158f, 0f),
+            new Vector2(40f, 44f));
+        MakeLocalizedLabel(banner, "DetectedLabel", "enemy_detected",
+            24, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(18f, 0f), new Vector2(320f, 46f), 32f);
+        banner.SetActive(false);
+        if (hud != null) hud.detectedBanner = banner;
+        var lootPrompt = MakePanel(hudCanvas, "LootPrompt",
+            new Color(0.10f, 0.42f, 0.24f, 0.94f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 128f),
+            new Vector2(340f, 54f));
+        StyleRounded(lootPrompt.GetComponent<Image>(),
+            new Color(0.16f, 0.62f, 0.32f, 0.95f),
+            new Color(0.05f, 0.32f, 0.16f, 0.95f), GoldTrim);
+        MakeLocalizedLabel(lootPrompt, "LootPromptLabel", "loot",
+            24, Color.white, new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(320f, 46f), 32f);
+        lootPrompt.SetActive(false);
+        if (hud != null) hud.lootPrompt = lootPrompt;
+        var scope = new GameObject("ScopeOverlay");
+        scope.transform.SetParent(hudCanvas.transform, false);
+        var scopeRt = scope.AddComponent<RectTransform>();
+        scopeRt.anchorMin = Vector2.zero; scopeRt.anchorMax = Vector2.one;
+        scopeRt.offsetMin = Vector2.zero; scopeRt.offsetMax = Vector2.zero;
+        var scopeShade = MakePanel(scope, "ScopeShade",
+            new Color(0.01f, 0.02f, 0.03f, 0.55f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(2200f, 1300f));
+        scopeShade.GetComponent<Image>().raycastTarget = false;
+        var scopeRing = MakeCircle(scope, "ScopeRing",
+            new Color(0.02f, 0.03f, 0.04f, 0.95f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(760f, 760f), true);
+        scopeRing.GetComponent<Image>().raycastTarget = false;
+        MakePanel(scope, "ScopeLineH", new Color(0f, 0f, 0f, 0.85f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(720f, 3f))
+            .GetComponent<Image>().raycastTarget = false;
+        MakePanel(scope, "ScopeLineV", new Color(0f, 0f, 0f, 0.85f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(3f, 720f))
+            .GetComponent<Image>().raycastTarget = false;
+        scope.SetActive(false);
+        if (hud != null) hud.scopeOverlay = scope;
 
         debugText = MakeText(hudCanvas, "DebugOverlay", "", 17,
             new Color(1f, 1f, 1f, 0.8f),
@@ -2281,6 +2421,18 @@ public class MenuUI : MonoBehaviour
                 else
                     StyleRounded(b, SlateTop, SlateBottom, SoftTrim);
             }
+    }
+
+    static void AddSnapHoldButton(GameObject go, MobileControls mobile)
+    {
+        if (mobile == null) return;
+        var trigger = go.AddComponent<EventTrigger>();
+        var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+        down.callback.AddListener(_ => mobile.OnSnapDown());
+        trigger.triggers.Add(down);
+        var up = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
+        up.callback.AddListener(_ => mobile.OnSnapUp());
+        trigger.triggers.Add(up);
     }
 
     static void AddHoldButton(GameObject go, MobileControls mobile)

@@ -49,6 +49,9 @@ public class WeaponSystem : MonoBehaviour
     public int ReserveAmmo { get; private set; } = 120;
     public bool IsReloading { get; private set; }
     public float LastShotTime => lastShotTime;
+    // Stance/snap accuracy tradeoffs (player sets these; bots 1).
+    public float SpreadMultiplier = 1f;
+    public float RecoilMultiplier = 1f;
 
     float lastShotTime;
     float reloadEndTime;
@@ -113,9 +116,10 @@ public class WeaponSystem : MonoBehaviour
         bool fxFoundHit = false;
         for (int i = 0; i < Current.pellets; i++)
         {
+            float spread = Current.spread * SpreadMultiplier;
             Vector3 dir = direction + new Vector3(
-                Random.Range(-Current.spread, Current.spread),
-                Random.Range(-Current.spread, Current.spread), 0f);
+                Random.Range(-spread, spread),
+                Random.Range(-spread, spread), 0f);
             // RaycastAll + nearest non-self hit: the player's shots
             // start at the camera behind the player model and must
             // not hit the player's own body; same for bots.
@@ -149,6 +153,8 @@ public class WeaponSystem : MonoBehaviour
                 else if (health != null)
                 {
                     health.TakeDamage(Current.damage, gameObject.name);
+                    hit.collider.GetComponentInParent<HeroAnimatorDriver>()
+                        ?.OnHit();
                     // Anti-cheat hook: a hit landed (aimbot / accuracy checks).
                     if (isPlayer) AntiCheat.Instance?.NotifyShotHit();
                 }
@@ -162,7 +168,9 @@ public class WeaponSystem : MonoBehaviour
                 break; // first solid thing stops the bullet
             }
         }
-        Vector3 muzzle = transform.position + Vector3.up * 1.42f +
+        var pcStance = GetComponent<PlayerController>();
+        float muzzleY = pcStance != null ? pcStance.MuzzleHeight : 1.42f;
+        Vector3 muzzle = transform.position + Vector3.up * muzzleY +
                          transform.forward * 0.78f;
         WeaponFx.Fire(muzzle, fxEnd, Current.type, fxHitPerson,
                       fxNormal);

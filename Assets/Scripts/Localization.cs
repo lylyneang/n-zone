@@ -102,6 +102,10 @@ public static class Localization
         { "item_dara", "Dara Crimson Outfit" },
         { "item_coins", "500 Coins" },
         { "item_remove_ads", "Remove Ads" },
+        // v1.4.0 stance / snap / auto-detection (Lyly):
+        { "prone", "Prone" }, { "crouch", "Crouch" },
+        { "snap", "Snap Aim" },
+        { "enemy_detected", "Enemy Detected" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -145,6 +149,9 @@ public static class Localization
         { "item_dara", "ឈុតក្រហមដារា" },
         { "item_coins", "កាក់ 500" },
         { "item_remove_ads", "ដកការផ្សាយពាណិជ្ជកម្ម" },
+        { "prone", "ដេក" }, { "crouch", "អង្គុយ" },
+        { "snap", "គោលដៅ" },
+        { "enemy_detected", "រកឃើញសត្រូវ" },
     };
 
     public static string Get(string key)

@@ -11,6 +11,7 @@ public class MobileControls : MonoBehaviour
     public static Vector2 MoveStick { get; private set; }
     public static Vector2 LookDelta { get; private set; }
     public static bool FireHeld { get; private set; }
+    public static bool SnapHeld { get; private set; }
     public static bool WallPressed { get; private set; }
     public static float StickMagnitude => MoveStick.magnitude;
     public static bool IsRunning => StickMagnitude >= RunThreshold;
@@ -102,6 +103,12 @@ public class MobileControls : MonoBehaviour
     public void OnFireDown() => FireHeld = true;
     public void OnFireUp() => FireHeld = false;
     public void OnWallButton() => WallPressed = true;
+    public void OnSnapDown() => SnapHeld = true;
+    public void OnSnapUp() => SnapHeld = false;
+    public void OnCrouchButton() =>
+        FindObjectOfType<PlayerController>()?.ToggleCrouch();
+    public void OnProneButton() =>
+        FindObjectOfType<PlayerController>()?.ToggleProne();
     public void OnReloadButton()
     {
         var w = FindObjectOfType<PlayerController>()?.weapon;

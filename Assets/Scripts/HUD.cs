@@ -62,6 +62,29 @@ public class HUD : MonoBehaviour
         hitMarker.activeSelf;
     public bool LastHitMarkerKill { get; private set; }
     public int VisibleEnemyMarkerCount { get; private set; }
+    // Auto enemy-position detection (Lyly): firing / nearby /
+    // visible enemies are marked for a few seconds with marker +
+    // distance, minimap dot, edge indicator and a HUD banner.
+    public GameObject detectedBanner;
+    public GameObject lootPrompt;
+    public readonly List<RectTransform> minimapBoxDots =
+        new List<RectTransform>();
+    public void SetLootPrompt(bool show)
+    {
+        if (lootPrompt != null && lootPrompt.activeSelf != show)
+            lootPrompt.SetActive(show);
+    }
+    public GameObject scopeOverlay;
+    public int DetectedCount { get; private set; }
+    readonly float[] detectedUntil = new float[11];
+    public bool IsDetected(int botIndex) =>
+        botIndex >= 0 && botIndex < 11 &&
+        Time.time < detectedUntil[botIndex];
+    public void SetScope(bool show)
+    {
+        if (scopeOverlay != null && scopeOverlay.activeSelf != show)
+            scopeOverlay.SetActive(show);
+    }
     public int EdgeIndicatorCount { get; private set; }
     readonly bool[] markerVisible = new bool[11];
     readonly bool[] edgeVisible = new bool[11];
@@ -294,6 +317,17 @@ public class HUD : MonoBehaviour
             float d = Mathf.Clamp(zone.CurrentRadius * 2f / 320f, 0f, 1.4f) * size;
             minimapZoneRing.sizeDelta = new Vector2(d, d);
         }
+        for (int i = 0; i < minimapBoxDots.Count; i++)
+        {
+            var dot = minimapBoxDots[i];
+            if (dot == null) continue;
+            bool show = i < DeathLootBox.Active.Count &&
+                        DeathLootBox.Active[i] != null;
+            dot.gameObject.SetActive(show);
+            if (show)
+                dot.anchoredPosition =
+                    ToMap(DeathLootBox.Active[i].transform.position);
+        }
         for (int i = 0; i < minimapBotDots.Count; i++)
         {
             var bot = GameObject.Find("Bot" + (i + 1));
@@ -309,7 +343,7 @@ public class HUD : MonoBehaviour
             bool firing = botWeapon != null &&
                 Time.time - botWeapon.LastShotTime < 2.5f;
             bool show = bot != null && health != null && !health.IsDead &&
-                (dist <= 60f || (firing && dist <= 90f));
+                (dist <= 60f || (firing && dist <= 90f) || IsDetected(i));
             dot.gameObject.SetActive(show);
             if (show) dot.anchoredPosition = ToMap(bot.transform.position);
         }
@@ -371,6 +405,18 @@ public class HUD : MonoBehaviour
                     Time.time - botWeapon.LastShotTime < 2.5f;
                 edgeVisible[i] = alive && !markerVisible[i] &&
                     (dist <= 35f || (firing && dist <= 90f));
+                // Auto-detection: visible (<=80 m LOS), firing
+                // (<=95 m), or very close (<=28 m proximity sensor)
+                // refreshes a timed mark; it then persists briefly
+                // so the player can track the position.
+                if (alive && (markerVisible[i] ||
+                              (firing && dist <= 95f) || dist <= 28f))
+                    detectedUntil[i] = Time.time +
+                        (firing ? 3.5f : 2f);
+                if (alive && IsDetected(i) && onScreen)
+                    markerVisible[i] = true;
+                if (alive && IsDetected(i) && !markerVisible[i])
+                    edgeVisible[i] = true;
             }
             var marker = enemyMarkers[i];
             if (marker != null)
@@ -415,6 +461,22 @@ public class HUD : MonoBehaviour
         }
         VisibleEnemyMarkerCount = visibleCount;
         EdgeIndicatorCount = edgeCount;
+        int detected = 0;
+        for (int i = 0; i < 11; i++) if (IsDetected(i)) detected++;
+        DetectedCount = detected;
+        if (detectedBanner != null)
+        {
+            bool show = detected > 0;
+            if (detectedBanner.activeSelf != show)
+                detectedBanner.SetActive(show);
+            if (show)
+            {
+                float pulse = 1f + 0.06f *
+                    Mathf.Sin(Time.unscaledTime * 6f);
+                detectedBanner.transform.localScale =
+                    new Vector3(pulse, pulse, 1f);
+            }
+        }
     }
 
     public void ShowEndScreen(bool victory, int kills, float time)
