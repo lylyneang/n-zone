@@ -39,7 +39,8 @@ public class WeaponSystem : MonoBehaviour
     float lastShotTime;
     float reloadEndTime;
     Camera cam;
-    CharacterAnimator bodyAnim;   // recoil impulse (lazy: model built later)
+    CharacterAnimator bodyAnim;   // procedural recoil (lazy: model built later)
+    HeroAnimatorDriver heroAnim;  // sculpted-hero recoil + weapon visual
 
     void Awake()
     {
@@ -52,6 +53,9 @@ public class WeaponSystem : MonoBehaviour
         foreach (var w in AllWeapons) if (w.type == type) { Current = w; break; }
         AmmoInMag = Current.magazineSize;
         IsReloading = false;
+        // Hand-parented rifle visual follows the equipped weapon.
+        if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
+        if (heroAnim != null) heroAnim.SetWeapon(Current.type);
         RefreshHudAmmo();
     }
 
@@ -72,6 +76,8 @@ public class WeaponSystem : MonoBehaviour
         // Visible recoil through the body animator (player + bots).
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.OnFire();
+        if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
+        if (heroAnim != null) heroAnim.OnFire();
         if (isPlayer) NZoneHaptics.Shoot(Current.type == WeaponType.Sniper);
         // Modest mobile aim assist (player only, centre direction
         // before pellet spread): bend toward a bot the player is
@@ -131,7 +137,10 @@ public class WeaponSystem : MonoBehaviour
     void RefreshHudAmmo()
     {
         if (CompareTag("Player") && HUD.Instance != null)
+        {
             HUD.Instance.RefreshAmmo(AmmoInMag, ReserveAmmo);
+            HUD.Instance.RefreshWeapon(Current.type);
+        }
     }
 
     public void StartReload()

@@ -37,6 +37,9 @@ public class HUD : MonoBehaviour
     public Image endTitleImage;
     public Text endStatsText;
     public Image endStatsLabel;
+    public Text weaponText;
+    public Image weaponLabel;
+    public GameObject reloadIndicator;  // container, toggled while reloading
     public Button languageButton;
 
     // Cached values so a language toggle can re-render everything.
@@ -45,6 +48,8 @@ public class HUD : MonoBehaviour
     int lastAlive = 12, lastKills;
     float lastZoneSeconds, lastZoneRadius;
     int lastWalls = 2;
+    WeaponType lastWeapon = WeaponType.Pistol;
+    bool reloading;
     float endTime;
     string endTitleKey; // "victory" / "defeat" once the match ends
     float hurtAlpha;    // decaying flash from FlashHurt()
@@ -69,6 +74,7 @@ public class HUD : MonoBehaviour
         SetLabel(killLabel); SetLabel(zoneLabel); SetLabel(wallLabel);
         SetLabel(endStatsLabel);
         ApplyHealth(); ApplyAmmo(); ApplyCounts(); ApplyZone(); ApplyWalls();
+        ApplyWeapon(); ApplyReloading();
         ApplyEndTitle(); ApplyEndStats();
     }
 
@@ -148,6 +154,45 @@ public class HUD : MonoBehaviour
         if (wallText == null) return;
         wallText.text = Khmer ? $": {lastWalls}"
             : $"{Localization.GetEnglish("wall")}: {lastWalls}";
+    }
+
+    // Equipped-weapon name next to the ammo counter, both languages
+    // (Khmer sprite weapon_<type>, English text).
+    public void RefreshWeapon(WeaponType type)
+    {
+        lastWeapon = type;
+        ApplyWeapon();
+    }
+
+    void ApplyWeapon()
+    {
+        string key = "weapon_" + lastWeapon.ToString().ToLowerInvariant();
+        if (weaponLabel != null)
+        {
+            weaponLabel.sprite = KhmerSprites.Get(key);
+            SetLabel(weaponLabel);
+            // Sprite aspect differs per weapon; keep the pill snug.
+            var le = weaponLabel.GetComponent<UnityEngine.UI.LayoutElement>();
+            if (le != null && weaponLabel.sprite != null)
+                le.preferredWidth = le.preferredHeight *
+                    weaponLabel.sprite.rect.width / weaponLabel.sprite.rect.height;
+        }
+        if (weaponText != null)
+            weaponText.text = Khmer ? "" : Localization.GetEnglish(key);
+    }
+
+    public void SetReloading(bool value)
+    {
+        if (reloading == value && reloadIndicator != null &&
+            reloadIndicator.activeSelf == value) return;
+        reloading = value;
+        ApplyReloading();
+    }
+
+    void ApplyReloading()
+    {
+        if (reloadIndicator != null)
+            reloadIndicator.SetActive(reloading);
     }
 
     public void ShowPause(bool show) { if (pausePanel != null) pausePanel.SetActive(show); }

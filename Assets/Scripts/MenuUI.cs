@@ -18,6 +18,7 @@
 // Khmer labels are pre-shaped sprites (see KhmerSprites). English
 // uses normal Text. The EN/ខ្មែរ toggle switches both ways.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
@@ -39,6 +40,34 @@ public class MenuUI : MonoBehaviour
     public bool PlayLabelTextVisible =>
         playLabel?.Text != null && playLabel.Text.gameObject.activeSelf;
     public Difficulty SelectedDifficulty => selectedDifficulty;
+    // Play-test accessors for the bilingual audit.
+    public bool LabelSpriteVisible(string key)
+    {
+        foreach (var l in labels)
+            if (l.Key == key)
+                return l.Image != null && l.Image.gameObject.activeSelf &&
+                       l.Image.sprite != null;
+        return false;
+    }
+    public bool LabelTextVisible(string key)
+    {
+        foreach (var l in labels)
+            if (l.Key == key)
+                return l.Text != null && l.Text.gameObject.activeSelf &&
+                       l.Text.text == Localization.GetEnglish(key);
+        return false;
+    }
+    public string SoundLabelKey =>
+        soundLabels.Count > 0 ? soundLabels[0].Key : "";
+    public string VibrateLabelKey =>
+        vibrateLabels.Count > 0 ? vibrateLabels[0].Key : "";
+    public bool LobbyReady { get; private set; }
+    public string LobbyHeroName { get; private set; } = "";
+    public bool LobbyBackdropPresent =>
+        lobbyStage != null && lobbyStage.transform.childCount > 10;
+    public string StepLabelKey => stepLabel?.Key ?? "";
+    public bool LoadingErrorVisible =>
+        errorTitle != null && errorTitle.activeSelf;
     public string SelectedCharacterName =>
         characterSelect != null && characterSelect.Selected != null
             ? characterSelect.Selected.characterName : "";
@@ -68,17 +97,28 @@ public class MenuUI : MonoBehaviour
     Button langButton;
     Button soundToggleButton;
     Button vibrateToggleButton;
-    Text soundToggleLabel;
-    Text vibrateToggleLabel;
+    readonly List<LocalizedLabel> soundLabels = new List<LocalizedLabel>();
+    readonly List<LocalizedLabel> vibrateLabels = new List<LocalizedLabel>();
+    Button lobbySoundButton;
+    Button lobbyVibrateButton;
+    GameObject lobbyStage;
+    GameObject lobbyHero;
+    float lobbyTime;
+    LocalizedLabel stepLabel;
+    string lastStepKey = "";
+    WeaponSystem playerWeapon;
     readonly List<LocalizedLabel> labels = new List<LocalizedLabel>();
 
     // Unity 2022.3 removed Arial.ttf as a built-in font; the legacy
     // runtime font is LegacyRuntime.ttf (Arial.ttf throws).
     Font Font => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-    static readonly Color PanelDark = new Color(0f, 0f, 0f, 0.6f);
-    static readonly Color ButtonDark = new Color(0.12f, 0.12f, 0.14f, 0.9f);
-    static readonly Color ButtonGreen = new Color(0.1f, 0.65f, 0.2f, 1f);
-    static readonly Color ButtonRed = new Color(0.75f, 0.15f, 0.12f, 0.9f);
+    // Deep teal-slate panels + gold accent (v1.3.0 beauty pass);
+    // translucent so the Phnom scenery glows through the menu.
+    static readonly Color PanelDark = new Color(0.02f, 0.09f, 0.11f, 0.62f);
+    static readonly Color ButtonDark = new Color(0.08f, 0.16f, 0.20f, 0.92f);
+    static readonly Color ButtonGreen = new Color(0.10f, 0.62f, 0.30f, 1f);
+    static readonly Color ButtonRed = new Color(0.85f, 0.28f, 0.12f, 0.92f);
+    static readonly Color AccentGold = new Color(0.98f, 0.72f, 0.25f, 1f);
 
     // A label that is either English Text or a pre-shaped Khmer
     // sprite, depending on the current language.
@@ -88,12 +128,25 @@ public class MenuUI : MonoBehaviour
         public string EnglishText;
         public Text Text;
         public Image Image;
+        public Vector2 Size;
+        public float ImageHeight;
 
-        public void SetKey(string key, string englishText)
+        public void SetKey(string key, string englishText = null)
         {
             Key = key;
             EnglishText = englishText;
-            if (Image != null) Image.sprite = KhmerSprites.Get(key);
+            if (Image != null)
+            {
+                Image.sprite = KhmerSprites.Get(key);
+                if (Image.sprite != null && ImageHeight > 0f)
+                {
+                    float aspect = Image.sprite.rect.width /
+                                   Image.sprite.rect.height;
+                    float w = Mathf.Min(ImageHeight * aspect, Size.x);
+                    var rt = Image.GetComponent<RectTransform>();
+                    if (rt != null) rt.sizeDelta = new Vector2(w, w / aspect);
+                }
+            }
             Refresh();
         }
 
@@ -131,18 +184,52 @@ public class MenuUI : MonoBehaviour
         try { BuildLoading(); if (loadingCanvas != null) loadingCanvas.SetActive(false); }
         catch (Exception e) { Debug.LogException(e); }
         RefreshAllLabels();
+        // Lobby 3D stage loads AFTER the UI's first frames so the
+        // lobby UI is on screen immediately even on the Vivo Y21.
+        StartCoroutine(BuildLobbyStage());
     }
 
     void Update()
     {
         UpdateDebugOverlay();
+        if (MenuVisible && lobbyHero != null)
+        {
+            // Slow turntable sway: hero stays mostly facing camera.
+            lobbyTime += Time.unscaledDeltaTime;
+            lobbyHero.transform.localRotation = Quaternion.Euler(
+                0f, 180f + Mathf.Sin(lobbyTime * 0.35f) * 26f, 0f);
+        }
+        // Reloading indicator follows the player's weapon state.
+        if (hudCanvas != null && hudCanvas.activeSelf && HUD.Instance != null)
+        {
+            if (playerWeapon == null)
+            {
+                var player = GameObject.Find("Player");
+                playerWeapon = player != null
+                    ? player.GetComponent<WeaponSystem>() : null;
+            }
+            HUD.Instance.SetReloading(playerWeapon != null &&
+                                      playerWeapon.IsReloading);
+        }
         if (!loading || progressText == null) return;
         // Animated dots prove the main thread is alive; the stall
         // timer shows how long the current step has been running, so
         // a screenshot pinpoints where loading stopped.
         string dots = new string('.', 1 + (int)(Time.realtimeSinceStartup * 2f) % 3);
         float stall = Time.realtimeSinceStartup - lastProgressTime;
-        progressText.text = $"{Mathf.RoundToInt(progressValue * 100f)}% — {progressStep}{dots}" +
+        // Step name is a localized label (Khmer sprite / English
+        // text); the progress line itself is just % + stall seconds.
+        string stepKey = "step_" + (progressStep.StartsWith("bot") ||
+                                    progressStep == "roster" ? "bots" :
+                                    progressStep == "seed" ? "start" :
+                                    progressStep);
+        if (stepLabel != null && stepKey != lastStepKey &&
+            Localization.HasEnglish(stepKey))
+        {
+            lastStepKey = stepKey;
+            stepLabel.SetKey(stepKey);
+        }
+        progressText.text = $"{Mathf.RoundToInt(progressValue * 100f)}%{dots}" +
             (stall > 3f ? $"  ({stall:0}s)" : "");
     }
 
@@ -181,8 +268,10 @@ public class MenuUI : MonoBehaviour
     void BuildLoading()
     {
         loadingCanvas = MakeCanvas("LoadingCanvas", 30);
-        MakePanel(loadingCanvas, "Background", new Color(0.05f, 0.08f, 0.05f, 1f),
+        MakePanel(loadingCanvas, "Background", new Color(0.02f, 0.07f, 0.09f, 1f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
+        MakePanel(loadingCanvas, "AccentBar", AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 168f), new Vector2(420f, 5f));
         MakeText(loadingCanvas, "Title", "N ZONE", 56, Color.white,
             new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(700f, 90f));
         MakeLocalizedLabel(loadingCanvas, "LoadingLabel", "loading", 32, Color.white,
@@ -190,6 +279,9 @@ public class MenuUI : MonoBehaviour
         progressText = MakeText(loadingCanvas, "ProgressText", "0%", 26,
             new Color(0.9f, 0.9f, 0.9f),
             new Vector2(0.5f, 0.5f), new Vector2(0f, -45f), new Vector2(700f, 40f));
+        stepLabel = MakeLocalizedLabel(loadingCanvas, "StepLabel", "step_start",
+            24, AccentGold, new Vector2(0.5f, 0.5f), new Vector2(0f, -88f),
+            new Vector2(500f, 40f), 34f);
         var errLabel = MakeLocalizedLabel(loadingCanvas, "ErrorTitle", "error", 30,
             new Color(1f, 0.45f, 0.4f),
             new Vector2(0.5f, 0.5f), new Vector2(0f, -115f), new Vector2(500f, 48f), 40f);
@@ -197,12 +289,12 @@ public class MenuUI : MonoBehaviour
         errorText = MakeText(loadingCanvas, "ErrorText", "", 22,
             new Color(1f, 0.6f, 0.55f),
             new Vector2(0.5f, 0.5f), new Vector2(0f, -200f), new Vector2(1050f, 110f));
-        continueButton = MakeLocalizedButton(loadingCanvas, "ContinueButton", "resume",
+        continueButton = MakeLocalizedButton(loadingCanvas, "ContinueButton", "continue",
             30, ButtonGreen, new Vector2(0.5f, 0.5f), new Vector2(-175f, -300f),
             new Vector2(300f, 80f), ProceedToMatch, 48f);
-        menuButton = MakeButton(loadingCanvas, "MenuButton", "MENU", 30, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(175f, -300f), new Vector2(300f, 80f),
-            BackToMenu);
+        menuButton = MakeLocalizedButton(loadingCanvas, "MenuButton", "menu",
+            30, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(175f, -300f),
+            new Vector2(300f, 80f), BackToMenu, 44f);
         ShowLoadingError(null);
     }
 
@@ -224,6 +316,7 @@ public class MenuUI : MonoBehaviour
         loading = false;
         if (loadingCanvas != null) loadingCanvas.SetActive(false);
         if (menuCanvas != null) menuCanvas.SetActive(true);
+        StartCoroutine(BuildLobbyStage());
     }
 
     // ---------- helpers ----------
@@ -339,6 +432,8 @@ public class MenuUI : MonoBehaviour
             EnglishText = englishText,
             Text = text,
             Image = image,
+            Size = size,
+            ImageHeight = imageHeight,
         };
         labels.Add(label);
         label.Refresh();
@@ -375,7 +470,11 @@ public class MenuUI : MonoBehaviour
         rt.anchorMax = anchor;
         rt.pivot = pivot;
         rt.anchoredPosition = pos;
+        var pill = container.AddComponent<Image>();
+        pill.color = new Color(0.02f, 0.08f, 0.10f, 0.55f);
+        pill.raycastTarget = false;
         var layout = container.AddComponent<HorizontalLayoutGroup>();
+        layout.padding = new RectOffset(10, 10, 3, 3);
         layout.spacing = 2f;
         layout.childAlignment = align;
         layout.childControlWidth = true;
@@ -412,48 +511,348 @@ public class MenuUI : MonoBehaviour
 
     // ---------- main menu ----------
 
+    // Battle-royale lobby (original N Zone design): 3D hero on a
+    // Phnom stage centre-frame, logo top-left, language/settings
+    // top-right, character select left, difficulty + big PLAY
+    // bottom-right. UI builds instantly; the 3D stage fades in
+    // behind it over the next frames (BuildLobbyStage).
     void BuildMenu()
     {
         menuCanvas = MakeCanvas("MenuCanvas", 20);
-        MakePanel(menuCanvas, "Background", PanelDark,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
-        MakeText(menuCanvas, "Title", "N ZONE", 64, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -70f), new Vector2(700f, 100f));
-        MakeText(menuCanvas, "Subtitle", "PHNOM  •  SOLO vs 11 BOTS", 24, new Color(0.9f, 0.9f, 0.9f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(700f, 40f));
+        // Translucent top bar + gold rule; centre stays open so the
+        // 3D hero/backdrop shows through.
+        MakePanel(menuCanvas, "TopBar", new Color(0.02f, 0.07f, 0.09f, 0.72f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -62f), new Vector2(2000f, 124f));
+        MakePanel(menuCanvas, "AccentBar", AccentGold,
+            new Vector2(0.5f, 1f), new Vector2(0f, -126f), new Vector2(2000f, 4f));
+        MakeText(menuCanvas, "TitleShadow", "N ZONE", 62,
+            new Color(0f, 0f, 0f, 0.55f),
+            new Vector2(0f, 1f), new Vector2(223f, -53f), new Vector2(430f, 86f));
+        MakeText(menuCanvas, "Title", "N ZONE", 62, Color.white,
+            new Vector2(0f, 1f), new Vector2(220f, -50f), new Vector2(430f, 86f));
+        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 22, AccentGold,
+            new Vector2(0f, 1f), new Vector2(220f, -104f),
+            new Vector2(430f, 38f), 30f);
 
+        // Language + settings (sound/haptics) top-right.
+        langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 22,
+            ButtonDark, new Vector2(1f, 1f), new Vector2(-100f, -42f),
+            new Vector2(180f, 56f), ToggleLanguage, 38f);
+        lobbySoundButton = MakeLocalizedButton(menuCanvas, "LobbySoundButton",
+            "sound_on", 20, ButtonDark, new Vector2(1f, 1f),
+            new Vector2(-100f, -108f), new Vector2(180f, 50f), ToggleSound, 34f);
+        soundLabels.Add(labels[labels.Count - 1]);
+        lobbyVibrateButton = MakeLocalizedButton(menuCanvas, "LobbyVibrateButton",
+            "vibrate_on", 20, ButtonDark, new Vector2(1f, 1f),
+            new Vector2(-100f, -166f), new Vector2(180f, 50f), ToggleVibrate, 34f);
+        vibrateLabels.Add(labels[labels.Count - 1]);
+
+        // Character select panel (left).
+        MakePanel(menuCanvas, "CharPanel", new Color(0.02f, 0.08f, 0.10f, 0.66f),
+            new Vector2(0f, 0.5f), new Vector2(185f, -30f), new Vector2(350f, 310f));
+        MakePanel(menuCanvas, "CharPanelAccent", AccentGold,
+            new Vector2(0f, 0.5f), new Vector2(185f, 127f), new Vector2(350f, 4f));
         MakeLocalizedLabel(menuCanvas, "CharLabel", "select", 24, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -215f), new Vector2(500f, 40f), 34f);
-        MakeButton(menuCanvas, "CharPrev", "<", 36, ButtonDark,
-            new Vector2(0.5f, 1f), new Vector2(-260f, -280f), new Vector2(80f, 80f),
+            new Vector2(0f, 0.5f), new Vector2(185f, 82f),
+            new Vector2(330f, 42f), 34f);
+        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 32,
+            AccentGold, new Vector2(0f, 0.5f), new Vector2(185f, 22f),
+            new Vector2(330f, 72f), 48f);
+        MakeButton(menuCanvas, "CharPrev", "<", 38, ButtonDark,
+            new Vector2(0f, 0.5f), new Vector2(82f, -72f), new Vector2(76f, 76f),
             () => CycleCharacter(-1));
-        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 30, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -280f), new Vector2(420f, 80f), 44f);
-        MakeButton(menuCanvas, "CharNext", ">", 36, ButtonDark,
-            new Vector2(0.5f, 1f), new Vector2(260f, -280f), new Vector2(80f, 80f),
+        MakeButton(menuCanvas, "CharNext", ">", 38, ButtonDark,
+            new Vector2(0f, 0.5f), new Vector2(288f, -72f), new Vector2(76f, 76f),
             () => CycleCharacter(1));
 
-        MakeLocalizedLabel(menuCanvas, "DiffLabel", "difficulty", 24, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -380f), new Vector2(500f, 40f), 34f);
+        // Difficulty panel + big PLAY (bottom-right).
+        MakePanel(menuCanvas, "DiffPanel", new Color(0.02f, 0.08f, 0.10f, 0.66f),
+            new Vector2(1f, 0f), new Vector2(-232f, 218f), new Vector2(444f, 148f));
+        MakeLocalizedLabel(menuCanvas, "DiffLabel", "difficulty", 23, Color.white,
+            new Vector2(1f, 0f), new Vector2(-232f, 262f),
+            new Vector2(400f, 40f), 32f);
         difficultyButtons = new Button[3];
-        difficultyButtons[0] = MakeButton(menuCanvas, "DiffEasy", "Easy", 26, ButtonDark,
-            new Vector2(0.5f, 1f), new Vector2(-220f, -440f), new Vector2(180f, 70f),
-            () => SelectDifficulty(Difficulty.Easy));
-        difficultyButtons[1] = MakeButton(menuCanvas, "DiffNormal", "Normal", 26, ButtonDark,
-            new Vector2(0.5f, 1f), new Vector2(0f, -440f), new Vector2(180f, 70f),
-            () => SelectDifficulty(Difficulty.Normal));
-        difficultyButtons[2] = MakeButton(menuCanvas, "DiffHard", "Hard", 26, ButtonDark,
-            new Vector2(0.5f, 1f), new Vector2(220f, -440f), new Vector2(180f, 70f),
-            () => SelectDifficulty(Difficulty.Hard));
+        difficultyButtons[0] = MakeLocalizedButton(menuCanvas, "DiffEasy", "easy",
+            25, ButtonDark, new Vector2(1f, 0f), new Vector2(-372f, 198f),
+            new Vector2(132f, 62f), () => SelectDifficulty(Difficulty.Easy), 38f);
+        difficultyButtons[1] = MakeLocalizedButton(menuCanvas, "DiffNormal", "normal",
+            25, ButtonDark, new Vector2(1f, 0f), new Vector2(-232f, 198f),
+            new Vector2(132f, 62f), () => SelectDifficulty(Difficulty.Normal), 38f);
+        difficultyButtons[2] = MakeLocalizedButton(menuCanvas, "DiffHard", "hard",
+            25, ButtonDark, new Vector2(1f, 0f), new Vector2(-92f, 198f),
+            new Vector2(132f, 62f), () => SelectDifficulty(Difficulty.Hard), 38f);
         UpdateDifficultyButtons();
 
-        MakeLocalizedButton(menuCanvas, "PlayButton", "play", 36, ButtonGreen,
-            new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(340f, 90f), PressPlay, 52f);
+        MakePanel(menuCanvas, "PlayFrame", AccentGold,
+            new Vector2(1f, 0f), new Vector2(-232f, 80f), new Vector2(452f, 124f));
+        MakeLocalizedButton(menuCanvas, "PlayButton", "play", 46, ButtonGreen,
+            new Vector2(1f, 0f), new Vector2(-232f, 80f),
+            new Vector2(436f, 108f), PressPlay, 66f);
         playLabel = labels[labels.Count - 1];
+    }
 
-        langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 22, ButtonDark,
-            new Vector2(1f, 1f), new Vector2(-85f, -40f), new Vector2(160f, 54f),
-            ToggleLanguage, 38f);
+    // ---------- lobby 3D stage (deferred, never blocks UI) ----------
+
+    IEnumerator BuildLobbyStage()
+    {
+        // Let the lobby UI render first.
+        yield return null;
+        yield return null;
+        if (!MenuVisible) yield break;
+        var player = GameObject.Find("Player");
+        if (player == null) yield break;
+        lobbyStage = new GameObject("LobbyStage");
+        Vector3 origin = player.transform.position;
+        origin.y = 0f;
+        lobbyStage.transform.position = origin;
+        // Lobby camera framing (restored on Play).
+        var cam = Camera.main;
+        if (cam != null && cam.transform.parent == player.transform)
+        {
+            cam.transform.localPosition = new Vector3(0.05f, 0.48f, -0.55f);
+            cam.transform.localRotation = Quaternion.Euler(5f, 0f, 0f);
+        }
+        BuildLobbyHero();
+        yield return null;
+        BuildLobbyBackdropA();
+        yield return null;
+        BuildLobbyBackdropB();
+        LobbyReady = true;
+    }
+
+    void BuildLobbyHero()
+    {
+        if (lobbyStage == null || characterSelect == null ||
+            characterSelect.Selected == null) return;
+        if (lobbyHero != null) Destroy(lobbyHero);
+        var data = characterSelect.Selected;
+        lobbyHero = HeroFactory.Build(data, "LobbyHero_" + data.characterName);
+        lobbyHero.transform.SetParent(lobbyStage.transform, false);
+        lobbyHero.transform.localPosition = new Vector3(0.45f, 0f, 2.95f);
+        lobbyHero.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+        LobbyHeroName = data.characterName;
+        var driver = lobbyHero.GetComponent<HeroAnimatorDriver>();
+        if (driver != null && driver.animator != null)
+            driver.animator.SetFloat("Speed", 0f); // AimIdle
+    }
+
+    GameObject LobbyPart(string name, Mesh mesh, Vector3 pos, Vector3 scale,
+                         string tex, Color c, NZMatKind kind = NZMatKind.Diffuse,
+                         Quaternion? rot = null, Vector2? tiling = null)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(lobbyStage.transform, false);
+        go.transform.localPosition = pos;
+        go.transform.localScale = scale;
+        if (rot.HasValue) go.transform.localRotation = rot.Value;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var rend = go.AddComponent<MeshRenderer>();
+        NZoneMaterials.Apply(go, tex, c, tiling ?? Vector2.one, kind);
+        rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        rend.receiveShadows = false;
+        return go;
+    }
+
+    void BuildLobbyBackdropA()
+    {
+        // Sky, ground stage, hills, stilt houses.
+        LobbyPart("LobbySky", MeshGen.Sphere(150f, 24, 12),
+            new Vector3(0f, 0f, 30f), Vector3.one, "sky", Color.white,
+            NZMatKind.Sky);
+        LobbyPart("LobbySun", MeshGen.Quad(42f, 42f),
+            new Vector3(34f, 34f, 95f), Vector3.one, "sunGlow",
+            new Color(1f, 0.90f, 0.68f, 0.95f), NZMatKind.Transparent,
+            Quaternion.Euler(0f, 180f, 0f));
+        LobbyPart("LobbyGround", MeshGen.Quad(110f, 80f),
+            new Vector3(0f, 0f, 26f), Vector3.one, "grass",
+            new Color(0.94f, 1.04f, 0.84f), NZMatKind.Diffuse,
+            Quaternion.Euler(-90f, 0f, 0f), new Vector2(26f, 20f));
+        LobbyPart("LobbyPlaza", MeshGen.Quad(6.4f, 6.4f),
+            new Vector3(0.45f, 0.03f, 2.95f), Vector3.one, "dirt",
+            new Color(1.0f, 0.94f, 0.84f), NZMatKind.Diffuse,
+            Quaternion.Euler(-90f, 0f, 0f), new Vector2(3f, 3f));
+        for (int i = 0; i < 14; i++)
+        {
+            float a = i / 14f * Mathf.PI * 2f;
+            LobbyPart("LobbyStone", MeshGen.SoftBox(0.85f, 0.14f, 0.42f),
+                new Vector3(0.45f + Mathf.Cos(a) * 3.3f, 0.07f,
+                            2.95f + Mathf.Sin(a) * 3.3f),
+                Vector3.one, "stone",
+                i % 2 == 0 ? Color.white : new Color(0.88f, 0.86f, 0.82f),
+                NZMatKind.Diffuse, Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f));
+        }
+        LobbyPart("LobbyHill", MeshGen.Sphere(1f, 20, 12),
+            new Vector3(-19f, -3.5f, 46f), new Vector3(28f, 9f, 15f),
+            "distantHill", new Color(0.52f, 0.68f, 0.62f),
+            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
+        LobbyPart("LobbyHill", MeshGen.Sphere(1f, 20, 12),
+            new Vector3(21f, -4f, 52f), new Vector3(33f, 11f, 17f),
+            "distantHill", new Color(0.46f, 0.64f, 0.60f),
+            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
+        LobbyHouse(new Vector3(-9.5f, 0f, 19f), 28f, "wallPlaster",
+                   new Color(1.06f, 0.96f, 0.82f), "roofTile");
+        LobbyHouse(new Vector3(10.5f, 0f, 21f), -24f, "wood",
+                   new Color(1.0f, 0.88f, 0.74f), "thatch");
+        LobbyHouse(new Vector3(-15f, 0f, 28f), 14f, "wood",
+                   new Color(0.95f, 0.85f, 0.72f), "thatch");
+    }
+
+    void LobbyHouse(Vector3 pos, float yaw, string wallTex, Color wall,
+                    string roofTex)
+    {
+        var house = new GameObject("LobbyHouse");
+        house.transform.SetParent(lobbyStage.transform, false);
+        house.transform.localPosition = pos;
+        house.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        void Part(string n, Mesh m, Vector3 p, Vector3 sc, string tex, Color c)
+        {
+            var go = new GameObject(n);
+            go.transform.SetParent(house.transform, false);
+            go.transform.localPosition = p;
+            go.transform.localScale = sc;
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            go.AddComponent<MeshRenderer>();
+            NZoneMaterials.Apply(go, tex, c, new Vector2(2f, 1f));
+        }
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                Part("Stilt", MeshGen.TaperedCyl(0.09f, 0.09f, 1.6f, 8),
+                     new Vector3(sx * 1.5f, 0.8f, sz * 1.2f), Vector3.one,
+                     "woodDark", Color.white);
+        Part("Walls", MeshGen.Box(3.6f, 2.0f, 2.9f),
+             new Vector3(0f, 2.6f, 0f), Vector3.one, wallTex, wall);
+        Part("Roof", MeshGen.Prism(4.4f, 1.5f, 3.7f),
+             new Vector3(0f, 4.35f, 0f), Vector3.one, roofTex, Color.white);
+        Part("WindowGlow", MeshGen.Quad(0.7f, 0.8f),
+             new Vector3(-0.8f, 2.7f, -1.47f), Vector3.one, "fabric",
+             new Color(1.15f, 0.82f, 0.42f));
+        Part("WindowGlow", MeshGen.Quad(0.7f, 0.8f),
+             new Vector3(0.8f, 2.7f, -1.47f), Vector3.one, "fabric",
+             new Color(1.15f, 0.82f, 0.42f));
+        Part("Door", MeshGen.Box(0.85f, 1.7f, 0.08f),
+             new Vector3(0f, 2.45f, -1.47f), Vector3.one, "woodDark",
+             Color.white);
+        Part("Trim", MeshGen.Box(3.7f, 0.16f, 3.0f),
+             new Vector3(0f, 3.62f, 0f), Vector3.one, "woodDark",
+             Color.white);
+        Part("Porch", MeshGen.Box(3.4f, 0.12f, 1.1f),
+             new Vector3(0f, 1.62f, -1.95f), Vector3.one, "wood",
+             Color.white);
+    }
+
+    void BuildLobbyBackdropB()
+    {
+        // Palms, broadleaf, lanterns + bunting, bushes, clouds.
+        LobbyPalm(new Vector3(-4.6f, 0f, 7.5f), 1.0f);
+        LobbyPalm(new Vector3(5.6f, 0f, 9f), 1.15f);
+        LobbyPalm(new Vector3(-9f, 0f, 19f), 1.3f);
+        LobbyPalm(new Vector3(12f, 0f, 24f), 1.25f);
+        // Broadleaf canopy right-mid.
+        LobbyPart("LobbyTrunk", MeshGen.TaperedCyl(0.32f, 0.2f, 3.4f, 9),
+            new Vector3(7.5f, 1.7f, 20f), Vector3.one, "treeBark", Color.white);
+        for (int i = 0; i < 5; i++)
+        {
+            float a = i / 5f * Mathf.PI * 2f;
+            LobbyPart("LobbyCanopy", MeshGen.CanopyBlob(i % 6),
+                new Vector3(7.5f + Mathf.Cos(a) * 1.5f, 4.3f + (i % 2) * 0.7f,
+                            20f + Mathf.Sin(a) * 1.5f),
+                new Vector3(1.7f, 1.35f, 1.7f), "leaf",
+                new Color(0.76f, 1.0f, 0.70f), NZMatKind.Diffuse, null,
+                new Vector2(2f, 2f));
+        }
+        // Lanterns flanking the hero + bunting overhead.
+        LobbyLantern(new Vector3(-2.7f, 0f, 4.9f),
+                     new Color(1.15f, 0.72f, 0.30f));
+        LobbyLantern(new Vector3(3.6f, 0f, 4.9f),
+                     new Color(1.10f, 0.42f, 0.30f));
+        Color[] flags = { new Color(0.88f, 0.32f, 0.26f),
+            new Color(0.16f, 0.52f, 0.78f), new Color(0.98f, 0.72f, 0.20f),
+            new Color(0.22f, 0.70f, 0.42f), new Color(0.96f, 0.90f, 0.80f) };
+        for (int i = 0; i < 9; i++)
+        {
+            float t = (i + 0.5f) / 9f;
+            Vector3 p = Vector3.Lerp(new Vector3(-2.7f, 3.25f, 4.9f),
+                                     new Vector3(3.6f, 3.25f, 4.9f), t);
+            p.y -= Mathf.Sin(t * Mathf.PI) * 0.45f;
+            LobbyPart("LobbyFlag", MeshGen.Box(0.30f, 0.42f, 0.03f), p,
+                Vector3.one, "fabric", flags[i % flags.Length],
+                NZMatKind.Diffuse,
+                Quaternion.Euler(0f, 90f, i % 2 == 0 ? 6f : -6f));
+        }
+        // Bushes + grass tufts + flowers around the stage.
+        Vector3[] bushPos = { new Vector3(-3.4f, 0f, 5.5f),
+            new Vector3(4.4f, 0f, 6f), new Vector3(-6f, 0f, 11f),
+            new Vector3(7f, 0f, 12f), new Vector3(-2.8f, 0f, 1.2f),
+            new Vector3(3.8f, 0f, 0.8f) };
+        foreach (var bp in bushPos)
+        {
+            LobbyPart("LobbyBush", MeshGen.CanopyBlob(2),
+                bp + Vector3.up * 0.5f, new Vector3(0.85f, 0.65f, 0.85f),
+                "leaf", new Color(0.68f, 0.96f, 0.72f), NZMatKind.Diffuse,
+                null, new Vector2(2f, 1f));
+            for (int i = 0; i < 2; i++)
+                LobbyPart("LobbyTuft", MeshGen.Quad(1.0f, 0.7f),
+                    bp + new Vector3(0.9f, 0.32f, 0.4f), Vector3.one,
+                    "grassTuft", Color.white, NZMatKind.Cutout,
+                    Quaternion.Euler(0f, i * 70f + 20f, 0f));
+        }
+        for (int i = 0; i < 7; i++)
+        {
+            float x = -45f + i * 15f;
+            LobbyPart("LobbyCloud", MeshGen.Quad(26f, 8f),
+                new Vector3(x, 24f + (i % 3) * 5f, 85f), Vector3.one,
+                "cloud", new Color(1f, 0.98f, 0.94f, 0.5f),
+                NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
+        }
+    }
+
+    void LobbyPalm(Vector3 pos, float s)
+    {
+        var trunk = LobbyPart("LobbyPalmTrunk",
+            MeshGen.TaperedCyl(0.26f, 0.14f, 6.4f, 10),
+            pos + Vector3.up * 3.2f * s, Vector3.one * s, "palmBark",
+            new Color(0.9f, 0.83f, 0.74f), NZMatKind.Diffuse,
+            Quaternion.Euler(4f, 0f, 3f), new Vector2(2f, 2f));
+        Vector3 crown = pos + new Vector3(0.35f * s, 6.5f * s, 0f);
+        for (int i = 0; i < 12; i++)
+        {
+            float a = i / 12f * 360f;
+            int tier = i % 3;
+            float lift = tier == 0 ? 34f : tier == 1 ? 14f : -8f;
+            LobbyPart("LobbyFrond", MeshGen.FrondStrip(3.6f, 1.4f, 0.3f),
+                crown, Vector3.one * s, "frond",
+                tier == 0 ? new Color(0.78f, 0.95f, 0.72f)
+                          : new Color(0.84f, 0.94f, 0.78f),
+                NZMatKind.Cutout,
+                Quaternion.Euler(0f, a, 0f) * Quaternion.Euler(0f, 0f, lift));
+        }
+    }
+
+    void LobbyLantern(Vector3 pos, Color glow)
+    {
+        LobbyPart("LobbyLanternPole", MeshGen.Box(0.09f, 3f, 0.09f),
+            pos + Vector3.up * 1.5f, Vector3.one, "woodDark", Color.white);
+        LobbyPart("LobbyLantern", MeshGen.Sphere(0.24f, 10, 8),
+            pos + Vector3.up * 3.05f, new Vector3(1f, 1.25f, 1f),
+            "fabric", glow);
+        LobbyPart("LobbyLanternCap", MeshGen.Cone(0.30f, 0.22f, 10),
+            pos + Vector3.up * 3.42f, Vector3.one, "thatch",
+            new Color(1.05f, 0.9f, 0.65f));
+    }
+
+    void TeardownLobby()
+    {
+        LobbyReady = false;
+        LobbyHeroName = "";
+        if (lobbyStage != null) Destroy(lobbyStage);
+        lobbyStage = null;
+        lobbyHero = null;
+        var cam = Camera.main;
+        if (cam != null)
+        {
+            cam.transform.localPosition = new Vector3(0f, 2.6f, -6.5f);
+            cam.transform.localRotation = Quaternion.identity;
+        }
     }
 
     public void CycleCharacter(int dir)
@@ -463,6 +862,7 @@ public class MenuUI : MonoBehaviour
             % characterSelect.characters.Count;
         characterSelect.Select(selectedCharIndex);
         bootstrap?.RebuildPlayerModel();
+        if (MenuVisible && lobbyStage != null) BuildLobbyHero();
         RefreshCharName();
     }
 
@@ -491,6 +891,7 @@ public class MenuUI : MonoBehaviour
     public void RefreshAllLabels()
     {
         foreach (var label in labels) label.Refresh();
+        RefreshToggleLabels();
         RefreshCharName();
         if (HUD.Instance != null) HUD.Instance.RefreshLanguage();
     }
@@ -503,17 +904,7 @@ public class MenuUI : MonoBehaviour
         string key = "char_" + d.characterName.ToLowerInvariant();
         string english = d.characterName + "  •  " +
             (d.gender == Gender.Male ? "Male" : "Female");
-        // Sprite aspect may differ per character; resize the image.
         charLabel.SetKey(key, english);
-        var sprite = KhmerSprites.Get(key);
-        if (sprite != null && charLabel.Image != null)
-        {
-            float aspect = sprite.rect.width / sprite.rect.height;
-            float h = 44f;
-            float w = Mathf.Min(h * aspect, 420f);
-            Rect(charLabel.Image.gameObject, new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(w, w / aspect));
-        }
     }
 
     // Same code path as the Play button — the editor play test calls
@@ -529,6 +920,7 @@ public class MenuUI : MonoBehaviour
         NZoneAudio.EnsureStarted();
         loading = true;
         loadingErrorCount = 0;
+        TeardownLobby();
         menuCanvas.SetActive(false);
         ShowLoadingError(null);
         if (loadingCanvas != null) loadingCanvas.SetActive(true);
@@ -568,7 +960,11 @@ public class MenuUI : MonoBehaviour
                 var health = player != null ? player.GetComponent<Health>() : null;
                 if (health != null) hud.RefreshHealth(health.CurrentHealth, health.maxHealth, 0);
                 var weapon = player != null ? player.GetComponent<WeaponSystem>() : null;
-                if (weapon != null) hud.RefreshAmmo(weapon.AmmoInMag, weapon.ReserveAmmo);
+                if (weapon != null)
+                {
+                    hud.RefreshAmmo(weapon.AmmoInMag, weapon.ReserveAmmo);
+                    hud.RefreshWeapon(weapon.Current.type);
+                }
                 hud.RefreshWalls(2);
                 hud.RefreshLanguage();
             }
@@ -627,6 +1023,13 @@ public class MenuUI : MonoBehaviour
         var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 22, 28f,
             new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-20f, 220f),
             TextAnchor.MiddleRight);
+        var weaponCounter = MakeCounter(hudCanvas, "WeaponCounter", "weapon_ar",
+            24, 30f, new Vector2(1f, 0f), new Vector2(1f, 0.5f),
+            new Vector2(-20f, 322f), TextAnchor.MiddleRight);
+        var reloadLabel = MakeLocalizedLabel(hudCanvas, "ReloadIndicator",
+            "reload", 28, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -170f), new Vector2(600f, 52f), 42f);
+        reloadLabel.Text.transform.parent.gameObject.SetActive(false);
         if (hud != null)
         {
             hud.hpLabel = hp.label; hud.hpText = hp.value;
@@ -635,6 +1038,10 @@ public class MenuUI : MonoBehaviour
             hud.killLabel = kills.label; hud.killText = kills.value;
             hud.ammoLabel = ammo.label; hud.ammoText = ammo.value;
             hud.wallLabel = wall.label; hud.wallText = wall.value;
+            hud.weaponLabel = weaponCounter.label;
+            hud.weaponText = weaponCounter.value;
+            hud.reloadIndicator =
+                reloadLabel.Text.transform.parent.gameObject;
         }
 
         // Virtual joystick, bottom-left. MobileControls anchors it to the
@@ -652,8 +1059,8 @@ public class MenuUI : MonoBehaviour
         // FIRE (hold), WALL and RELOAD buttons, bottom-right.
         var fireGO = MakePanel(hudCanvas, "FireButton", ButtonRed,
             new Vector2(1f, 0f), new Vector2(-150f, 150f), new Vector2(140f, 140f));
-        MakeText(fireGO, "Label", "FIRE", 28, Color.white,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(140f, 60f));
+        MakeLocalizedLabel(fireGO, "Label", "fire", 28, Color.white,
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(140f, 60f), 44f);
         AddHoldButton(fireGO, mobile);
         MakeLocalizedButton(hudCanvas, "WallButton", "wall", 20, ButtonDark,
             new Vector2(1f, 0f), new Vector2(-355f, 120f), new Vector2(170f, 80f),
@@ -677,16 +1084,16 @@ public class MenuUI : MonoBehaviour
         MakeLocalizedButton(pausePanel, "ResumeButton", "resume", 30, ButtonGreen,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(280f, 80f),
             () => GameManager.Instance?.TogglePause(false), 48f);
-        // Sound / vibrate toggles (English labels: no Khmer sprites
-        // exist for these and legacy Text cannot shape Khmer).
-        soundToggleButton = MakeButton(pausePanel, "SoundToggleButton", "SOUND: ON",
-            26, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(0f, -135f),
-            new Vector2(280f, 64f), ToggleSound);
-        soundToggleLabel = soundToggleButton.GetComponentInChildren<Text>();
-        vibrateToggleButton = MakeButton(pausePanel, "VibrateToggleButton",
-            "VIBRATE: ON", 26, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -220f), new Vector2(280f, 64f), ToggleVibrate);
-        vibrateToggleLabel = vibrateToggleButton.GetComponentInChildren<Text>();
+        // Sound / vibrate toggles, localized both ways (dynamic
+        // sound_on/off + vibrate_on/off keys with Khmer sprites).
+        soundToggleButton = MakeLocalizedButton(pausePanel, "SoundToggleButton",
+            "sound_on", 26, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -135f), new Vector2(320f, 64f), ToggleSound, 42f);
+        soundLabels.Add(labels[labels.Count - 1]);
+        vibrateToggleButton = MakeLocalizedButton(pausePanel, "VibrateToggleButton",
+            "vibrate_on", 26, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -220f), new Vector2(320f, 64f), ToggleVibrate, 42f);
+        vibrateLabels.Add(labels[labels.Count - 1]);
         RefreshToggleLabels();
         pausePanel.SetActive(false);
         if (hud != null) hud.pausePanel = pausePanel;
@@ -708,7 +1115,7 @@ public class MenuUI : MonoBehaviour
         var endStats = MakeCounter(endPanel, "EndStats", "kills", 28, 34f,
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f),
             TextAnchor.MiddleCenter);
-        MakeLocalizedButton(endPanel, "PlayAgainButton", "play", 30, ButtonGreen,
+        MakeLocalizedButton(endPanel, "PlayAgainButton", "play_again", 30, ButtonGreen,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(300f, 80f),
             () => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex), 48f);
         endPanel.SetActive(false);
@@ -746,20 +1153,24 @@ public class MenuUI : MonoBehaviour
 
     void RefreshToggleLabels()
     {
-        if (soundToggleLabel != null)
-            soundToggleLabel.text = NZoneAudio.IsMuted ? "SOUND: OFF" : "SOUND: ON";
-        if (soundToggleButton != null)
-        {
-            var img = soundToggleButton.GetComponent<Image>();
-            if (img != null) img.color = NZoneAudio.IsMuted ? ButtonDark : ButtonGreen;
-        }
-        if (vibrateToggleLabel != null)
-            vibrateToggleLabel.text = NZoneHaptics.IsEnabled ? "VIBRATE: ON" : "VIBRATE: OFF";
-        if (vibrateToggleButton != null)
-        {
-            var img = vibrateToggleButton.GetComponent<Image>();
-            if (img != null) img.color = NZoneHaptics.IsEnabled ? ButtonGreen : ButtonDark;
-        }
+        foreach (var l in soundLabels)
+            l.SetKey(NZoneAudio.IsMuted ? "sound_off" : "sound_on");
+        foreach (var b in new[] { soundToggleButton, lobbySoundButton })
+            if (b != null)
+            {
+                var img = b.GetComponent<Image>();
+                if (img != null)
+                    img.color = NZoneAudio.IsMuted ? ButtonDark : ButtonGreen;
+            }
+        foreach (var l in vibrateLabels)
+            l.SetKey(NZoneHaptics.IsEnabled ? "vibrate_on" : "vibrate_off");
+        foreach (var b in new[] { vibrateToggleButton, lobbyVibrateButton })
+            if (b != null)
+            {
+                var img = b.GetComponent<Image>();
+                if (img != null)
+                    img.color = NZoneHaptics.IsEnabled ? ButtonGreen : ButtonDark;
+            }
     }
 
     static void AddHoldButton(GameObject go, MobileControls mobile)

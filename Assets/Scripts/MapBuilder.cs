@@ -32,14 +32,17 @@ public class MapBuilder : MonoBehaviour
     Mesh unitCube;
     // Small fixed palettes: material cache keys on colour+tiling, so
     // reusing a few tints keeps merged draw calls low.
-    static readonly Color[] LeafTints = { new Color(0.82f, 0.98f, 0.8f),
-        new Color(1f, 1.04f, 0.86f), new Color(0.66f, 0.88f, 0.66f),
-        new Color(0.92f, 1.02f, 0.72f), new Color(0.74f, 0.94f, 0.82f) };
-    static readonly Color[] FabricTints = { new Color(0.9f, 0.35f, 0.3f),
-        new Color(0.25f, 0.55f, 0.85f), new Color(0.95f, 0.75f, 0.25f),
-        new Color(0.35f, 0.75f, 0.45f), new Color(0.95f, 0.9f, 0.85f) };
-    static readonly Color[] PatchTints = { new Color(1f, 0.92f, 0.7f, 0.26f),
-        new Color(0.75f, 0.62f, 0.45f, 0.24f), new Color(0.45f, 0.65f, 0.35f, 0.22f) };
+    // v1.3.0 beauty pass: richer tropical greens, harmonious fabric
+    // colours, warmer ground patches (still small fixed palettes so
+    // merged draw calls stay low).
+    static readonly Color[] LeafTints = { new Color(0.76f, 1.0f, 0.70f),
+        new Color(0.94f, 1.05f, 0.76f), new Color(0.58f, 0.90f, 0.58f),
+        new Color(0.86f, 1.02f, 0.66f), new Color(0.68f, 0.96f, 0.76f) };
+    static readonly Color[] FabricTints = { new Color(0.88f, 0.32f, 0.26f),
+        new Color(0.16f, 0.52f, 0.78f), new Color(0.98f, 0.72f, 0.20f),
+        new Color(0.22f, 0.70f, 0.42f), new Color(0.96f, 0.90f, 0.80f) };
+    static readonly Color[] PatchTints = { new Color(1f, 0.90f, 0.62f, 0.28f),
+        new Color(0.78f, 0.62f, 0.42f, 0.24f), new Color(0.36f, 0.68f, 0.30f, 0.26f) };
 
     void Update()
     {
@@ -421,18 +424,18 @@ public class MapBuilder : MonoBehaviour
              null, false);
         sky.GetComponent<Renderer>().enabled = true;
         // Sun glow billboard-ish quad high in the sun direction.
-        var sun = Part("SunGlow", MeshGen.Quad(115f, 115f),
+        var sun = Part("SunGlow", MeshGen.Quad(150f, 150f),
              new Vector3(190f, 330f, 150f), Vector3.one, "sunGlow",
-             new Color(1f, 0.95f, 0.8f, 0.95f), Vector2.one,
+             new Color(1f, 0.90f, 0.68f, 0.95f), Vector2.one,
              NZMatKind.Transparent, null, false);
         sun.transform.LookAt(Vector3.zero);
         // Cloud billboards inside the dome (merged, 3 shared tints).
         string cloudTex = TexOr("cloud", "blobShadow");
-        Color[] cloudTints = { new Color(1f, 1f, 1f, 0.34f),
-            new Color(1f, 0.98f, 0.94f, 0.46f), new Color(0.94f, 0.96f, 1f, 0.58f) };
-        for (int i = 0; i < 26; i++)
+        Color[] cloudTints = { new Color(1f, 0.99f, 0.96f, 0.30f),
+            new Color(1f, 0.96f, 0.90f, 0.42f), new Color(0.96f, 0.97f, 1f, 0.52f) };
+        for (int i = 0; i < 30; i++)
         {
-            float a = i / 26f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.12f, 0.12f);
+            float a = i / 30f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.12f, 0.12f);
             float rad = UnityEngine.Random.Range(300f, 430f);
             float y = UnityEngine.Random.Range(140f, 240f);
             float w = Mathf.Round(UnityEngine.Random.Range(70f, 145f) / 5f) * 5f;
@@ -466,8 +469,8 @@ public class MapBuilder : MonoBehaviour
     void BuildHorizon()
     {
         string hillTex = TexOr("distantHill", "leaf");
-        Color[] haze = { new Color(0.55f, 0.68f, 0.62f),
-            new Color(0.45f, 0.62f, 0.58f), new Color(0.65f, 0.75f, 0.68f) };
+        Color[] haze = { new Color(0.42f, 0.62f, 0.58f),
+            new Color(0.34f, 0.56f, 0.54f), new Color(0.52f, 0.68f, 0.62f) };
         for (int i = 0; i < 12; i++)
         {
             float a = i / 12f * Mathf.PI * 2f + 0.18f;
@@ -497,10 +500,10 @@ public class MapBuilder : MonoBehaviour
             float a = i / 8f * Mathf.PI * 2f + 0.42f;
             if (Mathf.Cos(a) < -0.62f) continue; // keep the sea horizon open
             float h = 24f + (i * 29) % 16;
-            Part("DistantRidge", MeshGen.Prism(175f, h, 46f),
-                 new Vector3(Mathf.Cos(a) * 288f, -4f, Mathf.Sin(a) * 288f),
-                 Vector3.one, hillTex, haze[(i + 1) % 3], new Vector2(8f, 2f),
-                 NZMatKind.Diffuse, null, true,
+            Part("DistantRidge", MeshGen.Sphere(1f, 18, 10),
+                 new Vector3(Mathf.Cos(a) * 288f, -h * 0.30f, Mathf.Sin(a) * 288f),
+                 new Vector3(96f, h, 52f), hillTex, haze[(i + 1) % 3],
+                 new Vector2(8f, 2f), NZMatKind.Diffuse, null, true,
                  Quaternion.Euler(0, a * Mathf.Rad2Deg, 0));
         }
         // Near tree line just outside the ground edge (not over the sea).
@@ -518,7 +521,7 @@ public class MapBuilder : MonoBehaviour
                  tp + Vector3.up * (h * 0.62f - 2f),
                  new Vector3(UnityEngine.Random.Range(4.5f, 7f), h * 0.42f,
                              UnityEngine.Random.Range(4.5f, 7f)),
-                 "leaf", new Color(0.55f, 0.72f, 0.55f),
+                 "leaf", new Color(0.44f, 0.68f, 0.46f),
                  new Vector2(3f, 2f));
         }
     }
@@ -530,7 +533,7 @@ public class MapBuilder : MonoBehaviour
         ground.transform.SetParent(transform, false);
         ground.transform.localScale = new Vector3(mapSize / 10f, 1f, mapSize / 10f);
         // Grass texture tiled every ~4 m.
-        NZoneMaterials.Apply(ground, "grass", Color.white, new Vector2(100f, 100f));
+        NZoneMaterials.Apply(ground, "grass", new Color(0.94f, 1.04f, 0.84f), new Vector2(100f, 100f));
         EnsureCollider<MeshCollider>(ground);
     }
 
@@ -544,8 +547,9 @@ public class MapBuilder : MonoBehaviour
         Path(new Vector3(-14, 0.02f, 0), new Vector3(-108, 0.02f, 0), 3f);
         // Village plaza around the pond.
         Part("Plaza", MeshGen.TaperedCyl(20f, 20f, 0.05f, 28),
-             new Vector3(0, 0.025f, 0), Vector3.one, "dirt", Color.white,
-             new Vector2(10f, 10f));
+             new Vector3(0, 0.025f, 0), Vector3.one, "dirt",
+             new Color(0.92f, 0.86f, 0.78f),
+             new Vector2(18f, 18f));
     }
 
     void Path(Vector3 a, Vector3 b, float width)
@@ -698,12 +702,79 @@ public class MapBuilder : MonoBehaviour
                 Quaternion.Euler(0, 18f, 0), true);
         Jar(new Vector3(-70.6f, 0, -54.2f), 1.1f);
         Basket(new Vector3(-72.3f, 0, -53.6f), 1.1f);
+        BuildFestivalDressing();
         for (int i = 0; i < 10; i++)
         {
             float a = i / 10f * Mathf.PI * 2f + 0.3f;
             GrassTuft(new Vector3(-80 + Mathf.Cos(a) * 8.5f, 0,
                                   -60 + Mathf.Sin(a) * 8.5f), 1.2f, true);
         }
+    }
+
+    // Warm lanterns + colourful bunting (merged, shared fabric
+    // tints): the village plaza and market path read as a living
+    // Cambodian festival space, and the warm points of colour give
+    // the eye somewhere to land in third-person view.
+    void Lantern(Vector3 pos, Color glow)
+    {
+        PropBox("LanternPole", pos + Vector3.up * 1.5f,
+                new Vector3(0.09f, 3f, 0.09f), "woodDark", Color.white);
+        Part("Lantern", MeshGen.Sphere(0.24f, 10, 8),
+             pos + Vector3.up * 3.05f, new Vector3(1f, 1.25f, 1f),
+             "fabric", glow, Vector2.one);
+        Part("LanternCap", MeshGen.Cone(0.30f, 0.22f, 10),
+             pos + Vector3.up * 3.42f, Vector3.one, "thatch",
+             new Color(1.05f, 0.9f, 0.65f), Vector2.one);
+        Blob(pos, 1.1f, 0.22f);
+    }
+
+    void Bunting(Vector3 a, Vector3 b)
+    {
+        int flags = 9;
+        for (int i = 0; i < flags; i++)
+        {
+            float t = (i + 0.5f) / flags;
+            Vector3 p = Vector3.Lerp(a, b, t);
+            p.y -= Mathf.Sin(t * Mathf.PI) * 0.55f; // catenary sag
+            float yaw = Mathf.Atan2(b.x - a.x, b.z - a.z) * Mathf.Rad2Deg;
+            PropBox("BuntingFlag", p, new Vector3(0.34f, 0.44f, 0.03f),
+                    "fabric", FabricTints[i % FabricTints.Length], null,
+                    Quaternion.Euler(0, yaw, (i % 2 == 0 ? 6f : -6f)));
+        }
+        Beam(a, (a + b) / 2f + Vector3.down * 0.5f, 0.015f, "fabric",
+             new Color(0.3f, 0.26f, 0.22f));
+        Beam((a + b) / 2f + Vector3.down * 0.5f, b, 0.015f, "fabric",
+             new Color(0.3f, 0.26f, 0.22f));
+    }
+
+    void BuildFestivalDressing()
+    {
+        Color[] glow = { new Color(1.15f, 0.72f, 0.30f),
+                         new Color(1.10f, 0.42f, 0.30f),
+                         new Color(1.12f, 0.88f, 0.42f) };
+        var tops = new List<Vector3>();
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i / 8f * Mathf.PI * 2f + 0.39f;
+            var pos = new Vector3(Mathf.Cos(a) * 17.5f, 0,
+                                  Mathf.Sin(a) * 17.5f);
+            Lantern(pos, glow[i % 3]);
+            tops.Add(pos + Vector3.up * 3.3f);
+        }
+        for (int i = 0; i < tops.Count; i += 2)
+            Bunting(tops[i], tops[(i + 1) % tops.Count]);
+        // Lantern pairs + bunting down the market path.
+        for (int i = 0; i < 4; i++)
+        {
+            float z = -34f - i * 20f;
+            Lantern(new Vector3(-3.4f, 0, z), glow[i % 3]);
+            Lantern(new Vector3(3.4f, 0, z), glow[(i + 1) % 3]);
+            Bunting(new Vector3(-3.4f, 3.3f, z), new Vector3(3.4f, 3.3f, z));
+        }
+        // Market front bunting between stalls.
+        for (int i = 0; i < 5; i++)
+            Bunting(new Vector3(-27.5f + i * 11f + 2.4f, 3.6f, -116.5f),
+                    new Vector3(-27.5f + (i + 1) * 11f - 2.4f, 3.6f, -116.5f));
     }
 
     void BuildPhnomHill()
@@ -844,9 +915,9 @@ public class MapBuilder : MonoBehaviour
     {
         string[] stalls = { "Psar_BanhChao", "Psar_Fruit", "Psar_Fish",
                             "Psar_Clothes", "Psar_Drinks", "Psar_Tools" };
-        Color[] canopy = { new Color(0.85f, 0.3f, 0.25f), new Color(0.2f, 0.5f, 0.75f),
-                           new Color(0.25f, 0.65f, 0.35f), new Color(0.9f, 0.6f, 0.15f),
-                           new Color(0.6f, 0.3f, 0.7f), new Color(0.85f, 0.45f, 0.2f) };
+        Color[] canopy = { new Color(0.88f, 0.28f, 0.22f), new Color(0.12f, 0.50f, 0.78f),
+                           new Color(0.16f, 0.68f, 0.36f), new Color(0.98f, 0.66f, 0.14f),
+                           new Color(0.55f, 0.30f, 0.72f), new Color(0.92f, 0.42f, 0.18f) };
         for (int i = 0; i < stalls.Length; i++)
         {
             float x = -27.5f + i * 11f;
@@ -1003,7 +1074,7 @@ public class MapBuilder : MonoBehaviour
                 var plot = Box($"RiceField_{r}_{c}",
                     new Vector3(112 + c * 23f, 0.12f, -42 + r * 26f),
                     new Vector3(19, 0.24f, 22), "rice",
-                    new Color(0.70f, 0.84f, 0.60f), 0.35f,
+                    new Color(0.68f, 0.88f, 0.54f), 0.35f,
                     null, false);
                 plot.GetComponent<Renderer>().enabled = true;
             }
@@ -1022,7 +1093,7 @@ public class MapBuilder : MonoBehaviour
             for (int c = 0; c < 3; c++)
             {
                 float cx = 112 + c * 23f, cz = -42 + r * 26f;
-                Color bund = new Color(0.62f, 0.72f, 0.48f);
+                Color bund = new Color(0.56f, 0.76f, 0.44f);
                 Box("Bund", new Vector3(cx, 0.2f, cz - 11.2f),
                         new Vector3(19.8f, 0.42f, 0.85f), "grass", bund, 0.5f, null, false);
                 Box("Bund", new Vector3(cx, 0.2f, cz + 11.2f),
@@ -1075,7 +1146,8 @@ public class MapBuilder : MonoBehaviour
         go.transform.localScale = size;
         var col = go.GetComponent<Collider>(); if (col) Destroy(col);
         // Own material instance so the offset can scroll (not merged).
-        var mat = new Material(NZoneMaterials.For("water", Color.white,
+        var mat = new Material(NZoneMaterials.For("water",
+                        new Color(0.40f, 0.70f, 0.82f),
                         new Vector2(size.x / 4f, size.z / 4f)));
         go.GetComponent<Renderer>().sharedMaterial = mat;
         waterMats.Add(mat);
@@ -1084,7 +1156,8 @@ public class MapBuilder : MonoBehaviour
     void BuildBeach()
     {
         var sand = Box("BeachSand", new Vector3(-142, 0.08f, 0),
-            new Vector3(64, 0.16f, 210), "sand", Color.white, 0.25f, null, false);
+            new Vector3(64, 0.16f, 210), "sand",
+            new Color(0.94f, 0.84f, 0.68f), 0.25f, null, false);
         sand.GetComponent<Renderer>().enabled = true;
         Water(new Vector3(-188, 0.05f, 0), new Vector3(28f, 0.1f, 220f));
         for (int i = 0; i < 3; i++)
@@ -1171,8 +1244,8 @@ public class MapBuilder : MonoBehaviour
 
     void BuildVillage(int startHouse, int houseCount)
     {
-        Color[] walls = { new Color(1f, 0.95f, 0.85f), new Color(0.95f, 0.85f, 0.75f),
-                          new Color(0.85f, 0.9f, 0.95f), new Color(1f, 0.9f, 0.8f) };
+        Color[] walls = { new Color(1.06f, 0.96f, 0.82f), new Color(1.0f, 0.86f, 0.72f),
+                          new Color(0.86f, 0.92f, 0.98f), new Color(1.06f, 0.90f, 0.76f) };
         for (int i = startHouse; i < startHouse + houseCount; i++)
         {
             float a = i * Mathf.PI * 2f / 8f + 0.39f;
@@ -1191,7 +1264,8 @@ public class MapBuilder : MonoBehaviour
         {
             // Village pond with animated water + reeds.
             var pond = Part("VillagePond", MeshGen.TaperedCyl(11f, 11f, 0.14f, 28),
-                 new Vector3(0, 0.07f, 0), Vector3.one, "water", Color.white,
+                 new Vector3(0, 0.07f, 0), Vector3.one, "water",
+                 new Color(0.40f, 0.70f, 0.82f),
                  new Vector2(6f, 6f), NZMatKind.Diffuse, null, false);
             var pondMat = new Material(pond.GetComponent<Renderer>().sharedMaterial);
             pond.GetComponent<Renderer>().sharedMaterial = pondMat;
@@ -1480,7 +1554,7 @@ public class MapBuilder : MonoBehaviour
         // Deterministic scatter; avoid village plaza, market, rice,
         // beach water, hill footprint and the player spawn.
         int placed = 0, guard = 0;
-        while (placed < 16 && guard++ < 300)
+        while (placed < 20 && guard++ < 340)
         {
             float x = UnityEngine.Random.Range(-175f, 175f);
             float z = UnityEngine.Random.Range(-175f, 175f);
@@ -1492,7 +1566,7 @@ public class MapBuilder : MonoBehaviour
             else Bush(new Vector3(x, 0, z), UnityEngine.Random.Range(0.9f, 1.6f));
             placed++;
         }
-        for (int i = 0; i < 42; i++)
+        for (int i = 0; i < 58; i++)
         {
             float x = UnityEngine.Random.Range(-175f, 175f);
             float z = UnityEngine.Random.Range(-175f, 175f);
@@ -1501,13 +1575,13 @@ public class MapBuilder : MonoBehaviour
         }
         // v1.2 density where the camera actually is: village ring,
         // spawn clearing and market front (off paths/houses/plaza).
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 32; i++)
         {
             float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float r = UnityEngine.Random.Range(23f, 62f);
             float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
             if (NearPath(x, z, 3.4f) || NearHouse(x, z)) continue;
-            if (i % 6 == 5) FlowerPatch(new Vector3(x, 0, z), 1.15f);
+            if (i % 4 == 3) FlowerPatch(new Vector3(x, 0, z), 1.25f);
             else if (i % 7 == 6) Bush(new Vector3(x, 0, z),
                                       UnityEngine.Random.Range(0.9f, 1.4f));
             else GrassTuft(new Vector3(x, 0, z),

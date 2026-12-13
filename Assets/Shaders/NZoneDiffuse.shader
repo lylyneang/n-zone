@@ -112,8 +112,8 @@ Shader "NZone/Diffuse"
                 // still a floor — never black. AO darkens ambient
                 // more than direct sun (contact shadow).
                 half hemiT = n.y * 0.5 + 0.5;
-                half3 ambient = lerp(half3(0.30, 0.27, 0.22),
-                                     half3(0.36, 0.44, 0.57), hemiT);
+                half3 ambient = lerp(half3(0.31, 0.27, 0.20),
+                                     half3(0.34, 0.45, 0.60), hemiT);
 
                 // Coloured wrap diffuse: per-channel wrap makes the
                 // terminator glow warm on skin (red scatters
@@ -121,7 +121,7 @@ Shader "NZone/Diffuse"
                 half3 wrapRGB = _WrapRGB.rgb;
                 half3 diffRGB = saturate((ndl + wrapRGB) / (1.0 + wrapRGB));
                 diffRGB = diffRGB * diffRGB * (3.0 - 2.0 * diffRGB);
-                half3 sunCol = half3(1.08, 0.99, 0.84);
+                half3 sunCol = half3(1.14, 1.00, 0.80); // warmer late-afternoon sun
                 half3 col = albedo * (ambient * ao
                             + sunCol * diffRGB * (0.72 * (0.55 + 0.45 * ao)));
 
@@ -194,26 +194,26 @@ Shader "NZone/Diffuse"
                 // Gentle photographic grade (softened: the old
                 // exposure/saturation pushed skin and jackets to
                 // toy colours).
-                col *= 1.06; // exposure
+                col *= 1.09; // exposure
                 half gLum = dot(col, half3(0.299, 0.587, 0.114));
                 // Split tone: slightly cool shadows, warm highlights.
                 col *= lerp(half3(0.985, 1.0, 1.03), half3(1.04, 1.0, 0.94),
                             saturate(gLum));
-                col = lerp(half3(gLum, gLum, gLum), col, 1.05); // saturation
+                col = lerp(half3(gLum, gLum, gLum), col, 1.13); // saturation
                 half3 sc = saturate(col);
                 col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.24); // S-curve
 
                 // Height-aware fog with sun inscatter: denser near the
                 // ground, warm glow when looking toward the sun, capped
                 // at 0.88 so distant silhouettes never fully vanish.
-                half fogF = saturate((dist - 65.0) / 285.0);
+                half fogF = saturate((dist - 55.0) / 265.0);
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
                 fogF *= lerp(1.12, 0.50, saturate(i.wp.y / 50.0));
                 half sv = saturate(dot(-v, sun));
                 half sv2 = sv * sv;
                 half inscatter = sv2 * sv2 * sv2; // pow6, no pow()
-                half3 fogCol = lerp(half3(0.74, 0.85, 0.92),
-                                    half3(1.0, 0.82, 0.58), inscatter * 0.55);
+                half3 fogCol = lerp(half3(0.72, 0.84, 0.92),
+                                    half3(1.0, 0.80, 0.52), inscatter * 0.62);
                 fogCol = lerp(fogCol, half3(0.62, 0.76, 0.90),
                               saturate(i.wp.y / 80.0) * 0.35);
                 col = lerp(col, fogCol, min(fogF * 0.88, 0.88));

@@ -266,7 +266,7 @@ public class GameBootstrap : MonoBehaviour
                 RunSync(() =>
                 {
                     if (HasModel(bots[index], "BotModel")) return;
-                    var model = CharacterBuilder.Build(roster[index],
+                    var model = HeroFactory.Build(roster[index],
                         "BotModel_" + roster[index].characterName);
                     model.transform.SetParent(bots[index].transform, false);
                     model.transform.localPosition = Vector3.zero;
@@ -341,7 +341,7 @@ public class GameBootstrap : MonoBehaviour
             if (child.name.StartsWith("PlayerModel"))
                 Destroy(child.gameObject);
         var data = characterSelect.Selected;
-        var model = CharacterBuilder.Build(data, "PlayerModel_" + data.characterName);
+        var model = HeroFactory.Build(data, "PlayerModel_" + data.characterName);
         model.transform.SetParent(player.transform, false);
         // Player transform sits 1 m up (CharacterController capsule spans
         // -1..1), so the model drops 1 m to put its feet on the ground.

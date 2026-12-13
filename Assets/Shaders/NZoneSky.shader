@@ -60,8 +60,8 @@ Shader "NZone/Sky"
                 // zenith deep blue, below-horizon warm haze (seen
                 // over the sea / past the map edge).
                 half y = dir.y;
-                half3 horizon = half3(0.74, 0.85, 0.92);
-                half3 zenith  = half3(0.16, 0.42, 0.82);
+                half3 horizon = half3(0.76, 0.86, 0.92);
+                half3 zenith  = half3(0.09, 0.36, 0.80); // deeper tropical blue
                 half3 below   = half3(0.80, 0.85, 0.88);
                 half3 grad = lerp(lerp(horizon, below, saturate(-y * 3.0)),
                                   lerp(horizon, zenith, sqrt(saturate(y))),
@@ -73,7 +73,7 @@ Shader "NZone/Sky"
 
                 // Warm haze band hugging the horizon.
                 half haze = 1.0 / (1.0 + abs(y) * 10.0);
-                col = lerp(col, half3(0.88, 0.90, 0.92), haze * 0.40);
+                col = lerp(col, half3(0.95, 0.88, 0.78), haze * 0.42); // warm haze
 
                 // Sun halo + disc in the fixed sun direction
                 // (multiplies only, no pow()).
@@ -85,7 +85,7 @@ Shader "NZone/Sky"
                 half s16 = s8 * s8;
                 half s64 = s16 * s16;
                 s64 = s64 * s64;
-                col += half3(1.0, 0.82, 0.55) * (s16 * 0.30 + s64 * 0.90);
+                col += half3(1.0, 0.80, 0.50) * (s16 * 0.38 + s64 * 1.0);
 
                 // Slight saturation to match the graded world.
                 half lum = dot(col, half3(0.299, 0.587, 0.114));

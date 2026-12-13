@@ -45,4 +45,14 @@ public class CharacterData : ScriptableObject
     public Color scarfColor = new Color(0.85f, 0.25f, 0.2f); // krama check tint
     public Color gloveColor = new Color(0.18f, 0.17f, 0.16f);
     public bool camoPants = false;
+
+    // Blender-sculpted hero asset name under Resources/Heroes/
+    // ("Sokha" -> Resources/Heroes/Sokha.fbx). Empty = use
+    // characterName. HeroFactory falls back to the Sokha placeholder
+    // (tinted per hero) and then to the procedural model if the asset
+    // is missing, so a missing hero can never break the game.
+    public string heroAsset = "";
+    // Extra yaw (degrees) if a licensed hero FBX faces a different
+    // way than the pipeline's auto-detection expects.
+    public float heroYawOffset = 0f;
 }

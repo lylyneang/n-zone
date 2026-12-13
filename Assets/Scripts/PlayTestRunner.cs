@@ -49,6 +49,8 @@ public class PlayTestRunner : MonoBehaviour
     Vector3 camStart;
     bool hasGraphics;
     bool screenshotDone;
+    float playerAnimTimeAtStart = -1f;
+    float[] botAnimTimesAtStart;
 
     void Start()
     {
@@ -120,11 +122,20 @@ public class PlayTestRunner : MonoBehaviour
         t += Time.deltaTime;
         phaseT += Time.deltaTime;
 
-        if (phase == 0 && t > 0.5f)
+        if (phase == 0 && t > 0.5f &&
+            ((FindObjectOfType<MenuUI>()?.LobbyReady ?? false) || t > 5f))
         {
             var menu = FindObjectOfType<MenuUI>();
             Check(menu != null, "MenuUI built at runtime");
-            Check(menu != null && menu.MenuVisible, "menu visible at start (first frames)");
+            Check(menu != null && menu.MenuVisible, "lobby UI visible at start (first frames)");
+            Check(menu != null && menu.LobbyReady && menu.LobbyBackdropPresent &&
+                  menu.LobbyHeroName.Length > 0,
+                $"lobby 3D hero + backdrop ready ({(menu != null ? menu.LobbyHeroName : "?")})");
+            if (hasGraphics)
+            {
+                CaptureTo("/tmp/nzone-lobby.png");
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-ui.png");
+            }
             Check(GameManager.Instance != null && GameManager.Instance.State == MatchState.Menu,
                 "match starts in Menu state");
             var map = GameObject.Find("Map");
@@ -161,40 +172,82 @@ public class PlayTestRunner : MonoBehaviour
             Check(mat != null && mat.shader != null && mat.shader.name.Contains("NZone"),
                 $"tiny diffuse shader material ({(mat != null && mat.shader != null ? mat.shader.name : "null")})");
 
-            string[] khmerKeys =
+            // Bilingual completeness audit: every localization key
+            // has English + Khmer text and a pre-shaped Khmer sprite
+            // (except "title" — N ZONE is Latin in both languages).
+            int keyCount = 0, keysOk = 0, spritesOk = 0;
+            foreach (var key in Localization.Keys)
             {
-                "play", "alive", "kills", "zone", "health", "ammo", "victory",
-                "defeat", "pause", "resume", "select", "male", "female",
-                "difficulty", "reload", "loot", "wall", "loading", "error",
-                "lang", "char_sokha", "char_vannak", "char_dara", "char_rith",
-                "char_maly", "char_piseth",
-            };
-            int khmerFound = 0;
-            foreach (var key in khmerKeys)
-                if (KhmerSprites.Exists(key)) khmerFound++;
-            Check(khmerFound == khmerKeys.Length,
-                $"Khmer text sprites present ({khmerFound}/{khmerKeys.Length})");
+                keyCount++;
+                if (Localization.HasEnglish(key) && Localization.HasKhmer(key))
+                    keysOk++;
+                if (key == "title" || KhmerSprites.Exists(key)) spritesOk++;
+            }
+            string[] charKeys = { "char_sokha", "char_vannak", "char_dara",
+                "char_rith", "char_maly", "char_piseth" };
+            int charSprites = 0;
+            foreach (var key in charKeys)
+                if (KhmerSprites.Exists(key)) charSprites++;
+            Check(keysOk == keyCount && spritesOk == keyCount &&
+                  charSprites == charKeys.Length,
+                $"bilingual keys complete ({keysOk}/{keyCount} EN+KM, " +
+                $"{spritesOk}/{keyCount} Khmer sprites, " +
+                $"{charSprites}/{charKeys.Length} character names)");
 
             if (menu != null)
             {
+                // Start from Khmer regardless of a persisted choice
+                // from a previous test run.
+                Localization.Current = Language.Khmer;
+                menu.RefreshAllLabels();
                 Check(Localization.Current == Language.Khmer && menu.PlayLabelSpriteVisible,
                     "Khmer play label sprite visible by default");
+                string[] khmerLabels = { "subtitle", "select", "difficulty",
+                    "easy", "normal", "hard", "fire", "wall", "pause",
+                    "resume", "play_again", "menu", "continue", "error",
+                    "loading", "reload", "step_start" };
+                int kmVisible = 0;
+                foreach (var key in khmerLabels)
+                    if (menu.LabelSpriteVisible(key)) kmVisible++;
+                Check(kmVisible == khmerLabels.Length &&
+                      menu.LabelSpriteVisible(menu.SoundLabelKey) &&
+                      menu.LabelSpriteVisible(menu.VibrateLabelKey),
+                    $"Khmer sprites on all menu/HUD/pause/loading labels " +
+                    $"({kmVisible}/{khmerLabels.Length} + sound/vibrate)");
                 menu.ToggleLanguage();
-                Check(Localization.Current == Language.English && menu.PlayLabelTextVisible,
-                    "English play label text visible after toggle");
+                int enVisible = 0;
+                foreach (var key in khmerLabels)
+                    if (menu.LabelTextVisible(key)) enVisible++;
+                Check(Localization.Current == Language.English &&
+                      menu.PlayLabelTextVisible &&
+                      enVisible == khmerLabels.Length &&
+                      menu.LabelTextVisible(menu.SoundLabelKey) &&
+                      menu.LabelTextVisible(menu.VibrateLabelKey),
+                    $"English text on all labels after toggle " +
+                    $"({enVisible}/{khmerLabels.Length} + sound/vibrate)");
+                // Persistence: the choice survives a prefs reload
+                // (what a restart does).
+                Localization.ReloadFromPrefs();
+                Check(Localization.Current == Language.English,
+                    "language choice persists (PlayerPrefs)");
                 menu.ToggleLanguage();
-                Check(Localization.Current == Language.Khmer && menu.PlayLabelSpriteVisible,
-                    "Khmer play label sprite visible after toggling back");
+                Localization.ReloadFromPrefs();
+                menu.RefreshAllLabels();
+                Check(Localization.Current == Language.Khmer &&
+                      menu.PlayLabelSpriteVisible,
+                    "Khmer restored + persisted after toggling back");
 
                 // Character select cycles to a different character.
                 string first = menu.SelectedCharacterName;
                 menu.CycleCharacter(1);
                 Check(menu.SelectedCharacterName.Length > 0 &&
-                      menu.SelectedCharacterName != first,
-                    $"character select cycles ({first} -> {menu.SelectedCharacterName})");
+                      menu.SelectedCharacterName != first &&
+                      menu.LobbyHeroName == menu.SelectedCharacterName,
+                    $"lobby character cycles + hero updates ({first} -> {menu.SelectedCharacterName})");
                 menu.CycleCharacter(-1);
-                Check(menu.SelectedCharacterName == first,
-                    "character select cycles back");
+                Check(menu.SelectedCharacterName == first &&
+                      menu.LobbyHeroName == first,
+                    "lobby character cycles back");
 
                 // Difficulty select sticks.
                 menu.SelectDifficulty(Difficulty.Easy);
@@ -203,6 +256,23 @@ public class PlayTestRunner : MonoBehaviour
                 Check(menu.SelectedDifficulty == Difficulty.Normal, "difficulty Normal selectable");
             }
 
+            if (hasGraphics)
+            {
+                // Give ScreenCapture a few frames to write the lobby
+                // UI shot before Play replaces it with loading.
+                phase = 4;
+                phaseT = 0f;
+            }
+            else
+            {
+                if (menu != null) menu.PressPlay();
+                phase = 1;
+                phaseT = 0f;
+            }
+        }
+        else if (phase == 4 && phaseT > 0.6f)
+        {
+            var menu = FindObjectOfType<MenuUI>();
             if (menu != null) menu.PressPlay();
             phase = 1;
             phaseT = 0f;
@@ -292,20 +362,71 @@ public class PlayTestRunner : MonoBehaviour
                 Check(groundRenderer != null && groundRenderer.sharedMaterial != null &&
                       groundRenderer.sharedMaterial.mainTexture != null,
                     "ground uses grass texture (not flat colour)");
-                // Character realism: face texture, animator, gun, limbs.
-                var headT = player != null ? FindDeep(player.transform, "Head") : null;
-                var headR = headT != null ? headT.GetComponent<Renderer>() : null;
-                Check(headR != null && headR.sharedMaterial != null &&
-                      headR.sharedMaterial.mainTexture != null &&
-                      headR.sharedMaterial.mainTexture.name.StartsWith("face_"),
-                    $"player head has painted face texture ({(headR != null && headR.sharedMaterial != null && headR.sharedMaterial.mainTexture != null ? headR.sharedMaterial.mainTexture.name : "none")})");
+                // Sculpted hero: driver + Animator blend tree, skinned
+                // mesh on the NZone shader with textures, hand-bone
+                // rifle, blob shadow, LODGroup.
+                var driver = player != null
+                    ? player.GetComponentInChildren<HeroAnimatorDriver>() : null;
+                var heroAnimator = driver != null ? driver.animator : null;
+                bool hasSpeedParam = false;
+                if (heroAnimator != null)
+                    foreach (var param in heroAnimator.parameters)
+                        if (param.name == "Speed") hasSpeedParam = true;
+                Check(driver != null && heroAnimator != null &&
+                      heroAnimator.runtimeAnimatorController != null &&
+                      hasSpeedParam && driver.handBone != null,
+                    $"player is sculpted hero ({(driver != null ? driver.heroName + " <- " + driver.assetUsed : "none")}, " +
+                    $"Animator Speed blend, hand bone {(driver != null && driver.handBone != null ? driver.handBone.name : "missing")})");
+                if (heroAnimator != null)
+                    playerAnimTimeAtStart =
+                        heroAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                var smr = player != null
+                    ? player.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+                int heroMats = 0, heroMatsOk = 0, heroTextured = 0;
+                if (smr != null)
+                    foreach (var m in smr.sharedMaterials)
+                    {
+                        heroMats++;
+                        if (m != null && m.shader != null &&
+                            m.shader.name.Contains("NZone")) heroMatsOk++;
+                        if (m != null && m.mainTexture != null) heroTextured++;
+                    }
+                Check(smr != null && heroMats >= 3 &&
+                      heroMatsOk == heroMats && heroTextured == heroMats,
+                    $"sculpted mesh on NZone shader, textured ({heroTextured} textured / {heroMats} materials)");
+                // Hero's own rifle is skinned to the hand bone (IK
+                // grip baked in); procedural fallback parents to it.
+                var rifleRenderer = driver != null && driver.rifle != null
+                    ? driver.rifle.GetComponentInChildren<Renderer>() : null;
+                Check(driver != null && driver.rifle != null &&
+                      driver.handBone != null &&
+                      (driver.rifle.transform.IsChildOf(driver.handBone) ||
+                       (rifleRenderer != null && rifleRenderer.enabled)),
+                    "rifle held in hand (hero rifle skinned / hand-parented)");
                 Check(player != null &&
-                      player.GetComponentInChildren<CharacterAnimator>() != null,
-                    "player has procedural limb animator");
-                Check(player != null && FindDeep(player.transform, "Gun") != null &&
-                      FindDeep(player.transform, "ArmL") != null &&
-                      FindDeep(player.transform, "LegR") != null,
-                    "player model has arms/legs/gun");
+                      FindDeep(player.transform, "BlobShadow") != null &&
+                      player.GetComponentInChildren<LODGroup>() != null,
+                    "blob shadow + LODGroup present");
+                int botDrivers = 0;
+                for (int i = 1; i <= 11; i++)
+                {
+                    var b = FindBot(i);
+                    if (b != null &&
+                        b.GetComponentInChildren<HeroAnimatorDriver>() != null)
+                        botDrivers++;
+                }
+                Check(botDrivers == 11,
+                    $"all 11 bots are sculpted heroes ({botDrivers}/11)");
+                botAnimTimesAtStart = new float[11];
+                for (int i = 1; i <= 11; i++)
+                {
+                    var b = FindBot(i);
+                    var bd = b != null
+                        ? b.GetComponentInChildren<HeroAnimatorDriver>() : null;
+                    botAnimTimesAtStart[i - 1] = bd != null && bd.animator != null
+                        ? bd.animator.GetCurrentAnimatorStateInfo(0).normalizedTime
+                        : -1f;
+                }
                 var sky = GameObject.Find("SkyDome");
                 Check(sky != null && sky.GetComponent<Renderer>() != null &&
                       sky.GetComponent<Renderer>().enabled,
@@ -325,8 +446,8 @@ public class PlayTestRunner : MonoBehaviour
                     $"v1.2.0 realism textures present ({realismFound}/{realismTextures.Length})");
                 int playerRenderers = player != null
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
-                Check(playerRenderers >= 45,
-                    $"detailed character model parts ({playerRenderers} renderers)");
+                Check(playerRenderers >= 3 && playerRenderers <= 8,
+                    $"sculpted character draw calls bounded ({playerRenderers} renderers)");
                 // Hero outfit identity: every selectable character
                 // has distinct headgear + krama scarf + jacket, and
                 // the new outfit textures ship.
@@ -350,7 +471,40 @@ public class PlayTestRunner : MonoBehaviour
                     }
                 }
                 Check(heroCount == 6 && heroesWithGear == 6,
-                    $"all 6 heroes have headgear + krama scarf + radio ({heroesWithGear}/{heroCount})");
+                    $"procedural fallback heroes intact ({heroesWithGear}/{heroCount} with gear)");
+                // Sculpted factory: all six slots build with their
+                // OWN licensed hero asset (no placeholder fallback),
+                // clips present.
+                int sculptedOk = 0;
+                int ownAssetOk = 0;
+                if (rosterSel != null)
+                    foreach (var heroData in rosterSel.characters)
+                    {
+                        var probe = HeroFactory.Build(heroData,
+                            "SculptedProbe_" + heroData.characterName);
+                        var d = probe.GetComponent<HeroAnimatorDriver>();
+                        bool clipsOk = false;
+                        if (d != null && d.animator != null &&
+                            d.animator.runtimeAnimatorController != null)
+                        {
+                            int found = 0;
+                            foreach (var clip in d.animator
+                                         .runtimeAnimatorController.animationClips)
+                                if (clip.name.Contains("Walk") ||
+                                    clip.name.Contains("Run") ||
+                                    clip.name.Contains("AimIdle")) found++;
+                            clipsOk = found >= 3;
+                        }
+                        if (d != null && clipsOk) sculptedOk++;
+                        if (d != null && !d.isPlaceholder &&
+                            d.assetUsed == heroData.characterName)
+                            ownAssetOk++;
+                        Destroy(probe);
+                    }
+                Check(sculptedOk == 6,
+                    $"all 6 hero slots build sculpted with Walk/Run/AimIdle ({sculptedOk}/6)");
+                Check(ownAssetOk == 6,
+                    $"all 6 heroes load their own licensed asset, no placeholder ({ownAssetOk}/6)");
                 Check(jacketColours.Count == 6,
                     $"6 distinct hero jacket colours ({jacketColours.Count})");
                 Check(NZoneMaterials.Tex("krama") != null &&
@@ -359,18 +513,21 @@ public class PlayTestRunner : MonoBehaviour
                     "hero outfit textures present (krama/camo/jacket)");
                 // Realistic-humans pass: separate eyeballs + lids,
                 // eye texture, spring secondary-motion parts.
-                var pAnim = player != null
-                    ? player.GetComponentInChildren<CharacterAnimator>() : null;
-                Check(player != null &&
-                      FindDeep(player.transform, "EyeballL") != null &&
-                      FindDeep(player.transform, "EyeballR") != null &&
-                      FindDeep(player.transform, "UpperLidL") != null &&
+                var fallbackProbe = rosterSel != null &&
+                                    rosterSel.characters.Count > 0
+                    ? CharacterBuilder.Build(rosterSel.characters[0],
+                                             "FallbackProbe") : null;
+                var pAnim = fallbackProbe != null
+                    ? fallbackProbe.GetComponent<CharacterAnimator>() : null;
+                Check(fallbackProbe != null &&
+                      FindDeep(fallbackProbe.transform, "EyeballL") != null &&
+                      FindDeep(fallbackProbe.transform, "UpperLidL") != null &&
                       NZoneMaterials.Tex("eye") != null,
-                    "realistic eyes (eyeballs + lids + eye texture)");
+                    "procedural fallback eyes intact");
                 Check(pAnim != null && pAnim.eyeL != null &&
-                      pAnim.lidL != null && pAnim.springParts != null &&
-                      pAnim.springParts.Length >= 3,
-                    "animator eyes/lids/spring parts wired");
+                      pAnim.springParts != null && pAnim.springParts.Length >= 3,
+                    "fallback animator eyes/spring parts wired");
+                if (fallbackProbe != null) Destroy(fallbackProbe);
                 Check(enabledRenderers <= 220,
                     $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
                 // Secret research tech: bot memory + AI Director.
@@ -517,6 +674,62 @@ public class PlayTestRunner : MonoBehaviour
                   hud.hpText.text.Contains(pHealth.CurrentHealth.ToString()),
                 $"HUD HP matches player HP ({(hud != null && hud.hpText != null ? hud.hpText.text : "?")})");
 
+            // Sculpted animation is advancing + bots are animated.
+            var pDriver = player != null
+                ? player.GetComponentInChildren<HeroAnimatorDriver>() : null;
+            float animNow = pDriver != null && pDriver.animator != null
+                ? pDriver.animator.GetCurrentAnimatorStateInfo(0).normalizedTime
+                : -1f;
+            int botsAnimated = 0;
+            for (int i = 1; i <= 11; i++)
+            {
+                var b = FindBot(i);
+                var bd = b != null
+                    ? b.GetComponentInChildren<HeroAnimatorDriver>() : null;
+                // Animated = speed-driven now, or clip time advanced
+                // since match start (bots may be in a combat stance
+                // at the sampled instant on slow GL frames).
+                if (bd != null && (bd.CurrentSpeed > 0.3f ||
+                    (botAnimTimesAtStart != null && bd.animator != null &&
+                     bd.animator.GetCurrentAnimatorStateInfo(0).normalizedTime >
+                     botAnimTimesAtStart[i - 1] + 0.5f))) botsAnimated++;
+            }
+            Check(animNow > playerAnimTimeAtStart && botsAnimated >= 3,
+                $"hero animation advancing ({playerAnimTimeAtStart:0.00} -> {animNow:0.00}), " +
+                $"bots speed-animated ({botsAnimated}/11)");
+
+            // Weapon switching drives the hand-rifle visual + HUD name.
+            var weapon0 = player != null ? player.GetComponent<WeaponSystem>() : null;
+            if (weapon0 != null && pDriver != null && pDriver.rifle != null)
+            {
+                weapon0.Equip(WeaponType.Sniper);
+                float sniperLen = pDriver.rifle.transform.localScale.z;
+                weapon0.Equip(WeaponType.AR);
+                float arLen = pDriver.rifle.transform.localScale.z;
+                Check(pDriver.CurrentWeapon == WeaponType.AR &&
+                      sniperLen > arLen &&
+                      hud != null && hud.weaponLabel != null &&
+                      hud.weaponLabel.sprite != null,
+                    $"weapon switching visual + HUD name (sniper {sniperLen:0.00} > AR {arLen:0.00})");
+            }
+            else Check(false, "weapon/driver present for switching test");
+
+            // In-match bilingual toggle both ways (HUD counters).
+            var menuLang = FindObjectOfType<MenuUI>();
+            if (menuLang != null && hud != null)
+            {
+                menuLang.ToggleLanguage(); // -> English
+                bool enHud = hud.hpText.text.Contains("HP") &&
+                             hud.weaponText.text.Length > 0;
+                menuLang.ToggleLanguage(); // -> Khmer
+                bool kmHud = hud.hpLabel != null &&
+                             hud.hpLabel.gameObject.activeSelf;
+                Check(enHud && kmHud &&
+                      Localization.Current == Language.Khmer,
+                    "in-match HUD toggles English <-> Khmer");
+            }
+            else Check(false, "menu/HUD present for language test");
+
             // Shooting works: ammo decreases.
             var weapon = player != null ? player.GetComponent<WeaponSystem>() : null;
             var cam = Camera.main;
@@ -590,6 +803,8 @@ public class PlayTestRunner : MonoBehaviour
                         new Vector3(-92f, 16f, 42f), new Vector3(-168f, 1f, -14f));
                     Scenic("/tmp/nzone-rice.png",
                         new Vector3(82f, 6f, -18f), new Vector3(138f, 1f, 8f));
+                    Scenic("/tmp/nzone-plaza.png",
+                        new Vector3(0f, 3.2f, -34f), new Vector3(0f, 1.6f, 0f));
                     // Hero lineup: all six original N Zone characters
                     // side by side at the market for visual inspection.
                     var lineupSel = FindObjectOfType<CharacterSelect>();
@@ -599,26 +814,21 @@ public class PlayTestRunner : MonoBehaviour
                         var lineup = new System.Collections.Generic.List<GameObject>();
                         for (int hi = 0; hi < lineupSel.characters.Count; hi++)
                         {
-                            var hero = CharacterBuilder.Build(
+                            var hero = HeroFactory.Build(
                                 lineupSel.characters[hi],
                                 "Lineup_" + lineupSel.characters[hi].characterName);
                             hero.transform.position =
                                 new Vector3(3.75f - hi * 1.5f, 0.02f, -110f);
                             hero.transform.rotation =
                                 Quaternion.Euler(0f, (hi - 2.5f) * 4f, 0f);
-                            // Pose the rifle carry (animator has not
-                            // ticked yet for these fresh models).
-                            void Pose(string part, Vector3 eul)
+                            // Pose via the Animator (AimIdle) — fresh
+                            // models have not ticked yet.
+                            var hd = hero.GetComponent<HeroAnimatorDriver>();
+                            if (hd != null && hd.animator != null)
                             {
-                                var t = FindDeep(hero.transform, part);
-                                if (t != null) t.localRotation = Quaternion.Euler(eul);
+                                hd.animator.SetFloat("Speed", 0f);
+                                hd.animator.Update(0.6f);
                             }
-                            Pose("Chest", new Vector3(5f, 16f, 0f));
-                            Pose("HeadGroup", new Vector3(-3f, -12f, 0f));
-                            Pose("ArmR", new Vector3(-29f, -22f, -14f));
-                            Pose("ForeR", new Vector3(-66f, 0f, 6f));
-                            Pose("ArmL", new Vector3(-50f, 4f, 10f));
-                            Pose("ForeL", new Vector3(-38f, 0f, 3f));
                             lineup.Add(hero);
                         }
                         Scenic("/tmp/nzone-heroes.png",

@@ -129,7 +129,7 @@ public static class NZoneMaterials
         }
         if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
             Set(0.35f, 0f, 0f, 1f, 0f, 8f);
-        else if (n.StartsWith("face") || n == "skin")
+        else if (n.StartsWith("face") || n.Contains("skin"))
         {
             // Skin: coloured wrap (red scatters furthest), SSS
             // translucency, white dual-lobe specular, weak fresnel.
@@ -141,29 +141,33 @@ public static class NZoneMaterials
             Set(0.60f, 0.80f, 0f, 0.45f, 0.20f, 26f);
             s.wrapRGB = new Vector4(0.70f, 0.48f, 0.32f, 0f);
         }
-        else if (n == "lips")
+        else if (n.Contains("lips"))
         {
             Set(0.60f, 0.50f, 0f, 0.50f, 0.45f, 48f);
             s.wrapRGB = new Vector4(0.68f, 0.46f, 0.32f, 0f);
         }
-        else if (n == "eye")
+        else if (n.Contains("eye"))
             Set(0.30f, 0.15f, 0f, 1f, 0.90f, 96f);   // wet eyeball
-        else if (n == "hair")
+        else if (n.Contains("hair"))
         {
             Set(0.25f, 0.10f, 0f, 0.6f, 0.30f, 42f);
             s.hairAniso = 1f;                          // Kajiya-Kay
         }
-        else if (n == "jacketdetail" || n == "shirtdetail" ||
-                 n == "fabric" || n == "krama" || n == "camo" ||
-                 n == "pantsdetail" || n == "stripes")
+        else if (n.Contains("jacket") || n.Contains("shirt") ||
+                 n.Contains("fabric") || n.Contains("krama") ||
+                 n.Contains("camo") || n.Contains("pants") ||
+                 n.Contains("sleeve") || n.Contains("cap") ||
+                 n.Contains("backpack") || n.Contains("cloth") ||
+                 n.Contains("glove") || n.Contains("belt") ||
+                 n.Contains("hat") || n.Contains("bag") || n == "stripes")
             Set(0.15f, 0f, 0.50f, 0.3f, 0.03f, 8f);   // cotton cloth
-        else if (n == "denim" || n == "vest")
+        else if (n.Contains("denim") || n.Contains("vest"))
             Set(0.12f, 0f, 0.35f, 0.3f, 0.04f, 10f);  // webbing/denim
-        else if (n == "boot")
+        else if (n.Contains("boot") || n.Contains("shoe"))
             Set(0.20f, 0f, 0.10f, 0.6f, 0.30f, 30f);  // leather
         else if (n == "gunpolymer")
             Set(0.10f, 0f, 0.15f, 0.4f, 0.08f, 14f);  // polymer
-        else if (n == "gunmetal" || n == "metal")
+        else if (n.Contains("gunmetal") || n.Contains("rifle") || n == "metal")
         {
             Set(0f, 0f, 0f, 1f, 0.75f, 40f);          // metal
             s.specColor = new Color(0.80f, 0.82f, 0.85f);
@@ -229,6 +233,54 @@ public static class NZoneMaterials
             mat.SetFloat("_DiffuseScale", s.diffuseScale);
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
         cache[key] = mat;
+        return mat;
+    }
+
+    // Sculpted-hero material remap: same NZone/Diffuse shader (with
+    // its vertex-colour AO multiply and cannot-render-black floor),
+    // but the texture comes from the imported FBX material / hero
+    // texture folder instead of Resources/Textures. Surface
+    // parameters are picked from the material name (Face/Skin/Eye/
+    // Hair/Jacket/...), so placeholder (15 materials) and final
+    // atlased heroes (<=3) both get material separation for free.
+    // Shared/cached like For(): 12 characters reuse a handful of
+    // materials instead of cloning per character.
+    public static Material ForTexture(Texture tex, Color c, string surfaceKey)
+    {
+        c = new Color(Mathf.Round(c.r * 20f) / 20f, Mathf.Round(c.g * 20f) / 20f,
+                      Mathf.Round(c.b * 20f) / 20f, 1f);
+        string key = "hero|" + (tex != null ? tex.GetInstanceID().ToString() : "none") +
+                     "|" + surfaceKey + "|" + c.r.ToString("0.00") + "," +
+                     c.g.ToString("0.00") + "," + c.b.ToString("0.00");
+        if (cache.TryGetValue(key, out var cached)) return cached;
+        var t = Template(NZMatKind.Diffuse);
+        if (t == null) return null;
+        Surface s = SurfaceFor(surfaceKey, NZMatKind.Diffuse);
+        var mat = new Material(t) { color = c, name = "Hero_" + surfaceKey };
+        if (tex != null) mat.mainTexture = tex;
+        if (mat.HasProperty("_Specular")) mat.SetFloat("_Specular", s.specular);
+        if (mat.HasProperty("_Gloss")) mat.SetFloat("_Gloss", s.gloss);
+        if (mat.HasProperty("_Surface")) mat.SetVector("_Surface", s.surf);
+        if (mat.HasProperty("_WrapRGB")) mat.SetVector("_WrapRGB", s.wrapRGB);
+        if (mat.HasProperty("_SpecColor")) mat.SetColor("_SpecColor", s.specColor);
+        if (mat.HasProperty("_DiffuseScale"))
+            mat.SetFloat("_DiffuseScale", s.diffuseScale);
+        if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
+        cache[key] = mat;
+        return mat;
+    }
+
+    // Fully transparent material used to hide a merged-in rifle
+    // submesh when the hand-parented weapon visual replaces it.
+    // Same draw call count as the submesh it hides, writes no depth.
+    public static Material Invisible()
+    {
+        if (cache.TryGetValue("invisible", out var cached)) return cached;
+        var t = Template(NZMatKind.Transparent);
+        if (t == null) return null;
+        var mat = new Material(t) { color = new Color(0f, 0f, 0f, 0f),
+                                    name = "Hero_Invisible" };
+        cache["invisible"] = mat;
         return mat;
     }
 

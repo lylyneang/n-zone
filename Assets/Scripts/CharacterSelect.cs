@@ -97,7 +97,7 @@ public class CharacterSelect : MonoBehaviour
         if (previewAnchor != null)
         {
             foreach (Transform c in previewAnchor) Destroy(c.gameObject);
-            CharacterBuilder.Build(Selected, "Preview_" + Selected.characterName)
+            HeroFactory.Build(Selected, "Preview_" + Selected.characterName)
                 .transform.SetParent(previewAnchor, false);
         }
     }

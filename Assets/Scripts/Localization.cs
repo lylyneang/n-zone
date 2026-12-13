@@ -1,5 +1,15 @@
 // N Zone — Localization.cs
-// English + Khmer UI strings. Switchable at runtime from HUD / menu.
+// English + Khmer UI strings, switchable at runtime from the menu
+// EN/ខ្មែរ toggle and persisted across restarts in PlayerPrefs
+// (nzone_language; default Khmer — Lyly's language first).
+//
+// Khmer is displayed as pre-shaped sprites (KhmerSprites) because
+// Unity 2022.3 legacy Text/TMP cannot shape Khmer complex script;
+// the km table below is the source text those sprites were rendered
+// from (Tools/gen_khmer_sprites.py) and must stay in sync with
+// Assets/Resources/KhmerText/*.png. Every key here has a sprite
+// except "title" (N ZONE is Latin in both languages) and the
+// char_* name sprites (name + gender, rendered earlier).
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,7 +17,49 @@ public enum Language { English, Khmer }
 
 public static class Localization
 {
-    public static Language Current = Language.Khmer;
+    const string PrefsKey = "nzone_language";
+    static Language current = Language.Khmer;
+    static bool loaded;
+
+    public static Language Current
+    {
+        get { EnsureLoaded(); return current; }
+        set
+        {
+            current = value;
+            loaded = true;
+            PlayerPrefs.SetInt(PrefsKey, (int)value);
+            PlayerPrefs.Save();
+        }
+    }
+
+    static void EnsureLoaded()
+    {
+        if (loaded) return;
+        loaded = true;
+        current = PlayerPrefs.GetInt(PrefsKey, (int)Language.Khmer)
+                  == (int)Language.English
+            ? Language.English : Language.Khmer;
+    }
+
+    // Re-read the persisted choice (used by the play test to prove
+    // persistence without restarting the player).
+    public static void ReloadFromPrefs()
+    {
+        loaded = false;
+        EnsureLoaded();
+    }
+
+    public static void Toggle()
+    {
+        Current = Current == Language.Khmer
+            ? Language.English : Language.Khmer;
+    }
+
+    // All localizable keys (play test audits both tables + sprites).
+    public static IEnumerable<string> Keys => en.Keys;
+    public static bool HasEnglish(string key) => en.ContainsKey(key);
+    public static bool HasKhmer(string key) => km.ContainsKey(key);
 
     static readonly Dictionary<string, string> en = new Dictionary<string, string>
     {
@@ -18,6 +70,20 @@ public static class Localization
         { "male", "Male" }, { "female", "Female" }, { "difficulty", "Difficulty" },
         { "reload", "Reloading..." }, { "loot", "Pick up" }, { "wall", "Cover Wall" },
         { "loading", "Loading..." }, { "error", "Error" },
+        // v1.3.0 bilingual-completeness additions:
+        { "subtitle", "PHNOM  •  SOLO vs 11 BOTS" },
+        { "easy", "Easy" }, { "normal", "Normal" }, { "hard", "Hard" },
+        { "menu", "MENU" }, { "continue", "Continue" }, { "fire", "FIRE" },
+        { "sound_on", "SOUND: ON" }, { "sound_off", "SOUND: OFF" },
+        { "vibrate_on", "VIBRATE: ON" }, { "vibrate_off", "VIBRATE: OFF" },
+        { "play_again", "PLAY AGAIN" }, { "lang", "EN / KM" },
+        { "step_start", "Starting" }, { "step_map", "Map" },
+        { "step_loot", "Loot" }, { "step_player", "Character" },
+        { "step_bots", "Bots" }, { "step_setup", "Setup" },
+        { "step_done", "Done" },
+        { "weapon_pistol", "Pistol" }, { "weapon_ar", "AR" },
+        { "weapon_smg", "SMG" }, { "weapon_shotgun", "Shotgun" },
+        { "weapon_sniper", "Sniper" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -29,6 +95,19 @@ public static class Localization
         { "male", "ប្រុស" }, { "female", "ស្រី" }, { "difficulty", "កម្រិតលំបាក" },
         { "reload", "កំពុងបញ្ចូលគ្រាប់..." }, { "loot", "រើស" }, { "wall", "ជញ្ជាំងការពារ" },
         { "loading", "កំពុងផ្ទុក..." }, { "error", "កំហុស" },
+        { "subtitle", "ភ្នំ • លេងម្នាក់ឯង ទល់នឹងបូត 11" },
+        { "easy", "ងាយ" }, { "normal", "ធម្មតា" }, { "hard", "លំបាក" },
+        { "menu", "ម៉ឺនុយ" }, { "continue", "បន្ត" }, { "fire", "បាញ់" },
+        { "sound_on", "សំឡេង៖ បើក" }, { "sound_off", "សំឡេង៖ បិទ" },
+        { "vibrate_on", "រំញ័រ៖ បើក" }, { "vibrate_off", "រំញ័រ៖ បិទ" },
+        { "play_again", "លេងម្ដងទៀត" }, { "lang", "EN / ខ្មែរ" },
+        { "step_start", "ចាប់ផ្តើម" }, { "step_map", "ផែនទី" },
+        { "step_loot", "របស់របរ" }, { "step_player", "តួអង្គ" },
+        { "step_bots", "បូត" }, { "step_setup", "រៀបចំ" },
+        { "step_done", "រួចរាល់" },
+        { "weapon_pistol", "កាំភ្លើងខ្លី" }, { "weapon_ar", "កាំភ្លើងវែង" },
+        { "weapon_smg", "កាំភ្លើង SMG" }, { "weapon_shotgun", "កាំភ្លើងបាញ់រាយ" },
+        { "weapon_sniper", "កាំភ្លើងឆ្មក់" },
     };
 
     public static string Get(string key)
@@ -42,9 +121,4 @@ public static class Localization
     // only ever need the English wording.
     public static string GetEnglish(string key)
         => en.TryGetValue(key, out var v) ? v : key;
-
-    public static void Toggle()
-    {
-        Current = Current == Language.Khmer ? Language.English : Language.Khmer;
-    }
 }
