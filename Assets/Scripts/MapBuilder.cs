@@ -28,6 +28,8 @@ public class MapBuilder : MonoBehaviour
         new List<(Mesh, Matrix4x4, Material, Renderer)>();
     readonly List<Material> waterMats = new List<Material>();
     float waterScroll;
+    Transform ambientMotes;
+    float moteTime;
     int houseCounter;
     Mesh unitCube;
     // Small fixed palettes: material cache keys on colour+tiling, so
@@ -52,6 +54,18 @@ public class MapBuilder : MonoBehaviour
             waterScroll += Time.deltaTime * 0.015f;
             foreach (var m in waterMats)
                 m.mainTextureOffset = new Vector2(waterScroll, waterScroll * 0.6f);
+        }
+        // Drifting golden dust motes over the village/market: one
+        // combined mesh, slow bob + rotation, no particles.
+        if (ambientMotes != null)
+        {
+            moteTime += Time.deltaTime;
+            ambientMotes.localPosition = new Vector3(
+                Mathf.Sin(moteTime * 0.11f) * 1.6f,
+                Mathf.Sin(moteTime * 0.23f) * 0.35f,
+                Mathf.Cos(moteTime * 0.09f) * 1.6f);
+            ambientMotes.localRotation =
+                Quaternion.Euler(0f, moteTime * 0.55f, 0f);
         }
     }
 
@@ -710,6 +724,7 @@ public class MapBuilder : MonoBehaviour
         Jar(new Vector3(-70.6f, 0, -54.2f), 1.1f);
         Basket(new Vector3(-72.3f, 0, -53.6f), 1.1f);
         BuildFestivalDressing();
+        BuildAmbientMotes();
         for (int i = 0; i < 10; i++)
         {
             float a = i / 10f * Mathf.PI * 2f + 0.3f;
@@ -784,16 +799,52 @@ public class MapBuilder : MonoBehaviour
                     new Vector3(-27.5f + (i + 1) * 11f - 2.4f, 3.6f, -116.5f));
     }
 
+
+    void BuildAmbientMotes()
+    {
+        var parts = new List<CombineInstance>();
+        var rng = new System.Random(20261214);
+        for (int i = 0; i < 110; i++)
+        {
+            float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+            float rad = 4f + (float)rng.NextDouble() * 42f;
+            float y = 0.6f + (float)rng.NextDouble() * 3.4f;
+            float sc = 0.035f + (float)rng.NextDouble() * 0.05f;
+            parts.Add(new CombineInstance
+            {
+                mesh = MeshGen.Sphere(1f, 6, 5),
+                transform = Matrix4x4.TRS(
+                    new Vector3(Mathf.Cos(a) * rad, y,
+                                Mathf.Sin(a) * rad - 18f),
+                    Quaternion.identity, Vector3.one * sc),
+            });
+        }
+        var mesh = new Mesh { name = "AmbientMotes" };
+        mesh.CombineMeshes(parts.ToArray(), true, true);
+        var go = new GameObject("AmbientMotes");
+        go.transform.SetParent(transform, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var rend = go.AddComponent<MeshRenderer>();
+        var mat = NZoneMaterials.For("sunGlow",
+            new Color(1f, 0.80f, 0.46f, 0.55f), Vector2.one,
+            NZMatKind.Transparent);
+        if (mat != null) rend.sharedMaterial = mat;
+        rend.shadowCastingMode =
+            UnityEngine.Rendering.ShadowCastingMode.Off;
+        rend.receiveShadows = false;
+        ambientMotes = go.transform;
+    }
+
     void BuildPhnomHill()
     {
         // Stepped, textured hill north (0,0,120). NO temple (Lyly).
         var baseHill = Part("PhnomHillBase", MeshGen.TaperedCyl(38f, 26f, 9f, 24),
              new Vector3(0, 4.5f, 120), Vector3.one, "grass",
-             new Color(0.92f, 0.98f, 0.88f), new Vector2(18f, 3f), NZMatKind.Diffuse, null, false);
+             new Color(1.10f, 1.16f, 1.00f), new Vector2(18f, 3f), NZMatKind.Diffuse, null, false);
         EnsureCollider<MeshCollider>(baseHill);
         var topHill = Part("PhnomHillTop", MeshGen.TaperedCyl(24f, 15f, 7f, 24),
              new Vector3(0, 12f, 120), Vector3.one, "grass",
-             new Color(0.95f, 1f, 0.9f), new Vector2(12f, 3f), NZMatKind.Diffuse, null, false);
+             new Color(1.12f, 1.18f, 1.02f), new Vector2(12f, 3f), NZMatKind.Diffuse, null, false);
         EnsureCollider<MeshCollider>(topHill);
         // Rocky band + summit lookout platform (stone).
         Part("HillRockBand", MeshGen.TaperedCyl(27f, 24.5f, 2.2f, 24),
@@ -1176,10 +1227,20 @@ public class MapBuilder : MonoBehaviour
 
     void BuildBeach()
     {
-        var sand = Box("BeachSand", new Vector3(-142, 0.08f, 0),
-            new Vector3(64, 0.16f, 210), "sand",
-            new Color(0.98f, 0.92f, 0.80f), 0.55f, null, false);
-        sand.GetComponent<Renderer>().enabled = true;
+        // Flat quad with true planar tiling (a scaled cube's top
+        // face stretched the sand into corduroy stripes).
+        Part("BeachSand", MeshGen.Quad(64f, 210f),
+             new Vector3(-142f, 0.14f, 0f), Vector3.one, "sand",
+             new Color(0.98f, 0.92f, 0.80f), new Vector2(6f, 20f),
+             NZMatKind.Diffuse, null, true, Quaternion.Euler(-90f, 0f, 0f));
+        Part("BeachWetBand", MeshGen.Quad(9f, 210f),
+             new Vector3(-171f, 0.16f, 0f), Vector3.one, "sand",
+             new Color(0.72f, 0.62f, 0.48f), new Vector2(2f, 20f),
+             NZMatKind.Diffuse, null, true, Quaternion.Euler(-90f, 0f, 0f));
+        Part("BeachFoam", MeshGen.Quad(2.2f, 210f),
+             new Vector3(-175.2f, 0.18f, 0f), Vector3.one, "fabric",
+             new Color(0.96f, 0.99f, 0.98f), new Vector2(1f, 60f),
+             NZMatKind.Diffuse, null, true, Quaternion.Euler(-90f, 0f, 0f));
         Water(new Vector3(-188, 0.05f, 0), new Vector3(28f, 0.1f, 220f));
         for (int i = 0; i < 3; i++)
         {
@@ -1671,12 +1732,12 @@ public class MapBuilder : MonoBehaviour
                       Quaternion? rot = null)
     {
         PropBox("VehicleGlass", pos, size, "glass",
-                new Color(0.62f, 0.82f, 0.92f), parent, rot);
+                new Color(0.42f, 0.58f, 0.70f), parent, rot);
     }
 
     void Pickup(Vector3 pos, float yaw, Color paint)
     {
-        paint *= 1.55f; paint.a = 1f;
+        paint *= 1.12f; paint.a = 1f;
         var v = VehicleRoot("Vehicle_Pickup", pos, yaw,
             new Vector3(2.0f, 1.9f, 5.2f), new Vector3(0f, 0.95f, 0f));
         var t = v.transform;
@@ -1737,7 +1798,7 @@ public class MapBuilder : MonoBehaviour
 
     void Sedan(Vector3 pos, float yaw, Color paint)
     {
-        paint *= 1.55f; paint.a = 1f;
+        paint *= 1.12f; paint.a = 1f;
         var v = VehicleRoot("Vehicle_Sedan", pos, yaw,
             new Vector3(1.9f, 1.55f, 4.6f), new Vector3(0f, 0.78f, 0f));
         var t = v.transform;
@@ -1786,7 +1847,7 @@ public class MapBuilder : MonoBehaviour
 
     void Motorbike(Vector3 pos, float yaw, Color paint)
     {
-        paint *= 1.55f; paint.a = 1f;
+        paint *= 1.12f; paint.a = 1f;
         var v = VehicleRoot("Vehicle_Motorbike", pos, yaw,
             new Vector3(0.7f, 1.25f, 2.1f), new Vector3(0f, 0.62f, 0f));
         var t = v.transform;
@@ -1824,7 +1885,7 @@ public class MapBuilder : MonoBehaviour
 
     void TukTuk(Vector3 pos, float yaw, Color paint)
     {
-        paint *= 1.55f; paint.a = 1f;
+        paint *= 1.12f; paint.a = 1f;
         var v = VehicleRoot("Vehicle_TukTuk", pos, yaw,
             new Vector3(1.7f, 1.95f, 3.1f), new Vector3(0f, 0.98f, 0f));
         var t = v.transform;

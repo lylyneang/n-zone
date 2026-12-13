@@ -59,6 +59,7 @@ public class WeaponSystem : MonoBehaviour
     void Awake()
     {
         cam = Camera.main;
+        if (CompareTag("Player")) WeaponFx.Prewarm();
         Equip(WeaponType.Pistol);
     }
 
@@ -92,7 +93,7 @@ public class WeaponSystem : MonoBehaviour
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.OnFire();
         if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
-        if (heroAnim != null) heroAnim.OnFire();
+        if (heroAnim != null) heroAnim.OnFire(Current.type);
         if (isPlayer) NZoneHaptics.Shoot(
             Current.type == WeaponType.Sniper ||
             Current.type == WeaponType.DMR ||
@@ -105,6 +106,11 @@ public class WeaponSystem : MonoBehaviour
             direction = ApplyAimAssist(origin, direction, Current.range,
                 Current.type == WeaponType.Sniper ||
                 Current.type == WeaponType.DMR ? 4f : 7f);
+        Vector3 fxEnd = origin + direction.normalized *
+                        Mathf.Min(Current.range, 95f);
+        Vector3 fxNormal = -direction.normalized;
+        bool fxHitPerson = false;
+        bool fxFoundHit = false;
         for (int i = 0; i < Current.pellets; i++)
         {
             Vector3 dir = direction + new Vector3(
@@ -118,8 +124,15 @@ public class WeaponSystem : MonoBehaviour
             foreach (var hit in hits)
             {
                 if (hit.collider.transform.root == transform.root) continue;
+                if (!fxFoundHit)
+                {
+                    fxFoundHit = true;
+                    fxEnd = hit.point;
+                    fxNormal = hit.normal;
+                }
                 var pc = hit.collider.GetComponentInParent<PlayerController>();
                 var health = hit.collider.GetComponentInParent<Health>();
+                if (health != null) fxHitPerson = true;
                 // HP before/after drives hit/kill feedback: spawn
                 // protection (no HP change) gives no tick, and the
                 // kill confirm fires once on the dead transition
@@ -149,6 +162,10 @@ public class WeaponSystem : MonoBehaviour
                 break; // first solid thing stops the bullet
             }
         }
+        Vector3 muzzle = transform.position + Vector3.up * 1.42f +
+                         transform.forward * 0.78f;
+        WeaponFx.Fire(muzzle, fxEnd, Current.type, fxHitPerson,
+                      fxNormal);
         RefreshHudAmmo();
         return true;
     }
@@ -170,6 +187,8 @@ public class WeaponSystem : MonoBehaviour
         if (IsReloading || AmmoInMag == Current.magazineSize || ReserveAmmo <= 0) return;
         IsReloading = true;
         reloadEndTime = Time.time + Current.reloadTime;
+        if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
+        if (heroAnim != null) heroAnim.OnReload(Current.reloadTime);
         if (CompareTag("Player")) NZoneAudio.PlayReload();
     }
 

@@ -16,6 +16,8 @@ public class HeroAnimatorDriver : MonoBehaviour
     public Transform chestBone;
     public Transform handBone;
     public GameObject rifle;
+    public Transform krama;
+    public Transform kramaTail;
     public string heroName = "";
     public string assetUsed = "";       // FBX actually loaded
     public bool isPlaceholder;          // Sokha standing in for another hero
@@ -27,12 +29,36 @@ public class HeroAnimatorDriver : MonoBehaviour
     float smoothSpeed;
     float recoil, recoilVel;            // degrees of chest kick
     Vector3 rifleBaseScale = Vector3.one;
+    Quaternion rifleBaseRotation = Quaternion.identity;
+    float reloadStart = -10f;
+    float reloadDuration = 1f;
+    float lastYaw;
+    bool hasLastYaw;
+    float lean;
+    float animTime;
 
     // Recoil impulse: call on every shot (WeaponSystem does).
-    public void OnFire()
+    // Heavy weapons kick the chest/rifle visibly harder than an SMG.
+    public void OnFire(WeaponType type = WeaponType.AR)
     {
-        recoilVel = Mathf.Min(recoilVel + 90f, 260f);
+        float impulse = type == WeaponType.Sniper ? 190f :
+            type == WeaponType.Shotgun ? 175f :
+            type == WeaponType.DMR || type == WeaponType.Revolver ? 155f :
+            type == WeaponType.Ranger || type == WeaponType.LMG ? 125f :
+            type == WeaponType.SMG || type == WeaponType.Pistol ? 72f : 96f;
+        recoilVel = Mathf.Min(recoilVel + impulse * 0.62f, 215f);
     }
+
+    // Reload body language: chest dips/rolls and the rifle tips
+    // down-in while the magazine changes, then settles back.
+    public void OnReload(float duration)
+    {
+        reloadStart = Time.time;
+        reloadDuration = Mathf.Max(0.25f, duration);
+    }
+
+    public bool IsReloadPosing =>
+        Time.time - reloadStart < reloadDuration;
 
     // Weapon switching visual: one hand-parented rifle mesh, scaled
     // per weapon (short pistol, long sniper...). The sculpted mesh's
@@ -61,7 +87,11 @@ public class HeroAnimatorDriver : MonoBehaviour
 
     public void InitRifleBaseScale()
     {
-        if (rifle != null) rifleBaseScale = rifle.transform.localScale;
+        if (rifle != null)
+        {
+            rifleBaseScale = rifle.transform.localScale;
+            rifleBaseRotation = rifle.transform.localRotation;
+        }
     }
 
     void Start()
@@ -79,6 +109,7 @@ public class HeroAnimatorDriver : MonoBehaviour
     {
         float dt = Mathf.Min(Time.deltaTime, 0.05f);
         if (dt <= 0f) return;
+        animTime += dt;
         Vector3 pos = transform.position;
         if (!hasLastPos) { lastPos = pos; hasLastPos = true; }
         Vector3 delta = pos - lastPos; delta.y = 0f;
@@ -88,6 +119,14 @@ public class HeroAnimatorDriver : MonoBehaviour
         smoothSpeed = Mathf.Lerp(smoothSpeed, rawSpeed,
                                  1f - Mathf.Exp(-10f * dt));
         CurrentSpeed = smoothSpeed;
+        float yaw = transform.eulerAngles.y;
+        if (!hasLastYaw) { lastYaw = yaw; hasLastYaw = true; }
+        float yawRate = Mathf.DeltaAngle(lastYaw, yaw) / dt;
+        lastYaw = yaw;
+        float targetLean = Mathf.Clamp(-yawRate * 0.018f, -4.5f, 4.5f) *
+                           Mathf.Clamp01(smoothSpeed / 4f);
+        lean = Mathf.Lerp(lean, targetLean,
+                          1f - Mathf.Exp(-7f * dt));
         if (animator != null)
         {
             animator.SetFloat("Speed", smoothSpeed);
@@ -105,9 +144,51 @@ public class HeroAnimatorDriver : MonoBehaviour
         if (dt <= 0f) return;
         // Recoil spring (~90 ms decay, same feel as procedural rig).
         recoilVel += (-260f * recoil - 29f * recoilVel) * dt;
-        recoil = Mathf.Clamp(recoil + recoilVel * dt, -2f, 7f);
-        if (chestBone != null && Mathf.Abs(recoil) > 0.01f)
-            chestBone.localRotation *=
-                Quaternion.Euler(-recoil, 0f, 0f);
+        recoil = Mathf.Clamp(recoil + recoilVel * dt, -2f, 5.5f);
+        float reloadT = reloadDuration > 0f
+            ? (Time.time - reloadStart) / reloadDuration : 1f;
+        float reloadPose = reloadT >= 0f && reloadT < 1f
+            ? Mathf.Sin(reloadT * Mathf.PI) : 0f;
+        // Breathing/aim sway at idle, stride bob while moving, and
+        // a small turn lean — secondary motion that keeps the
+        // licensed mocap from feeling frozen between poses.
+        float idle = 1f - Mathf.Clamp01(smoothSpeed / 2.5f);
+        float breath = Mathf.Sin(animTime * 1.55f) * 0.55f * idle;
+        float sway = Mathf.Sin(animTime * 0.83f + 1.2f) * 0.45f * idle;
+        float stride = Mathf.Sin(animTime * (5.2f + smoothSpeed * 0.55f)) *
+                       Mathf.Clamp(smoothSpeed * 0.16f, 0f, 1.15f);
+        if (chestBone != null)
+            chestBone.localRotation *= Quaternion.Euler(
+                -recoil + breath + stride + reloadPose * 7f +
+                Mathf.Clamp(smoothSpeed * 0.55f, 0f, 4.5f),
+                sway - reloadPose * 10f,
+                lean + reloadPose * 5f);
+        if (krama != null && chestBone != null)
+        {
+            // Follow the animated chest in world space, but keep
+            // the wrap upright in character space (bone local axes
+            // vary by rig; world-space placement never twists it).
+            Vector3 chestWorld = chestBone.position;
+            Vector3 local = transform.InverseTransformPoint(chestWorld);
+            float neckY = Mathf.Clamp(local.y + 0.13f, 1.27f, 1.43f);
+            krama.localPosition = new Vector3(local.x * 0.35f, neckY,
+                                              0.01f + local.z * 0.25f);
+            krama.localRotation = Quaternion.Euler(
+                breath * 0.35f, sway * 0.4f, lean * 0.35f);
+            if (kramaTail != null)
+                kramaTail.localRotation = Quaternion.Euler(
+                    Mathf.Sin(animTime * 2.1f) * (1.2f + smoothSpeed * 0.55f),
+                    0f,
+                    Mathf.Sin(animTime * 1.7f + 0.8f) *
+                    (1f + smoothSpeed * 0.45f));
+        }
+        if (rifle != null)
+        {
+            Quaternion reloadRot = Quaternion.Euler(
+                reloadPose * 24f, -reloadPose * 13f,
+                reloadPose * 9f);
+            rifle.transform.localRotation =
+                rifleBaseRotation * reloadRot;
+        }
     }
 }

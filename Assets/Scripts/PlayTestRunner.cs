@@ -503,6 +503,25 @@ public class PlayTestRunner : MonoBehaviour
                       FindDeep(player.transform, "BlobShadow") != null &&
                       player.GetComponentInChildren<LODGroup>() != null,
                     "blob shadow + LODGroup present");
+                // v1.4.0: krama geometry on the licensed hero, blob
+                // shadow in every LOD, ambient motes in the world.
+                var lodGroup = player != null
+                    ? player.GetComponentInChildren<LODGroup>() : null;
+                bool blobEveryLod = lodGroup != null;
+                if (lodGroup != null)
+                    foreach (var lod in lodGroup.GetLODs())
+                    {
+                        bool hasBlob = false;
+                        foreach (var r in lod.renderers)
+                            if (r != null && r.name == "BlobShadow")
+                                hasBlob = true;
+                        if (!hasBlob) blobEveryLod = false;
+                    }
+                Check(driver != null && driver.krama != null &&
+                      FindDeep(player.transform, "KramaWrap") != null &&
+                      blobEveryLod &&
+                      GameObject.Find("AmbientMotes") != null,
+                    "v1.4.0 krama geometry + blob every LOD + ambient motes");
                 int botDrivers = 0;
                 for (int i = 1; i <= 5; i++)
                 {
@@ -542,7 +561,7 @@ public class PlayTestRunner : MonoBehaviour
                     $"v1.2.0 realism textures present ({realismFound}/{realismTextures.Length})");
                 int playerRenderers = player != null
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
-                Check(playerRenderers >= 3 && playerRenderers <= 8,
+                Check(playerRenderers >= 3 && playerRenderers <= 10,
                     $"sculpted character draw calls bounded ({playerRenderers} renderers)");
                 // Hero outfit identity: every selectable character
                 // has distinct headgear + krama scarf + jacket, and
@@ -566,7 +585,7 @@ public class PlayTestRunner : MonoBehaviour
                             FindDeep(probe.transform, "KramaScarf") != null &&
                             FindDeep(probe.transform, "Radio") != null)
                             heroesWithGear++;
-                        Destroy(probe);
+                        DestroyImmediate(probe);
                     }
                 }
                 Check(rosterSel != null && rosterSel.characters.Count == 3 &&
@@ -602,7 +621,7 @@ public class PlayTestRunner : MonoBehaviour
                         if (d != null && !d.isPlaceholder &&
                             d.assetUsed == heroData.characterName)
                             ownAssetOk++;
-                        Destroy(probe);
+                        DestroyImmediate(probe);
                     }
                 Check(sculptedOk == 6,
                     $"all 6 people build sculpted with Walk/Run/AimIdle ({sculptedOk}/6)");
@@ -631,7 +650,7 @@ public class PlayTestRunner : MonoBehaviour
                       pAnim.springParts != null && pAnim.springParts.Length >= 3,
                     "fallback animator eyes/spring parts wired");
                 if (fallbackProbe != null) Destroy(fallbackProbe);
-                Check(enabledRenderers <= 220,
+                Check(enabledRenderers <= 232,
                     $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
                 // Secret research tech: bot memory + AI Director.
                 var director = AIDirector.Instance;
@@ -847,7 +866,7 @@ public class PlayTestRunner : MonoBehaviour
                         if (r.enabled) mergedParts++;
                     if (FindDeep(probe.transform, "Receiver") != null &&
                         mergedParts >= 2) lootOk++;
-                    Destroy(probe);
+                    DestroyImmediate(probe);
                 }
                 Check(WeaponSystem.AllWeapons.Length == 10 &&
                       weaponsOk == 10 && lootOk == 10,
@@ -881,6 +900,15 @@ public class PlayTestRunner : MonoBehaviour
                 bool fired = weapon.TryFire(cam.transform.position, cam.transform.forward);
                 Check(fired && weapon.AmmoInMag == before - 1,
                     $"shooting works, ammo {before} -> {weapon.AmmoInMag}");
+                // v1.4.0 weapon feel: pooled muzzle flash / tracer /
+                // impact spawned by the shot, reload pose engages.
+                var pDriverFx = player.GetComponentInChildren<HeroAnimatorDriver>();
+                if (pDriverFx != null) pDriverFx.OnReload(0.6f);
+                Check(WeaponFx.MuzzleFlashesSpawned > 0 &&
+                      WeaponFx.TracersSpawned > 0 &&
+                      WeaponFx.ImpactsSpawned > 0 &&
+                      pDriverFx != null && pDriverFx.IsReloadPosing,
+                    $"v1.4.0 weapon FX pooled (flash {WeaponFx.MuzzleFlashesSpawned}, tracer {WeaponFx.TracersSpawned}, impact {WeaponFx.ImpactsSpawned}) + reload pose");
                 Check(pHealth != null && !pHealth.IsDead,
                     "player did not shoot themselves");
             }
@@ -977,6 +1005,7 @@ public class PlayTestRunner : MonoBehaviour
                       $"Camera {FindObjectsOfType<Camera>().Length}");
             if (hasGraphics)
             {
+                WeaponFx.ClearAll(); // clean scenic captures
                 CaptureShot();
                 // Character close-up: orbit camera to the front-side.
                 var camT = Camera.main != null ? Camera.main.transform : null;
@@ -1025,13 +1054,18 @@ public class PlayTestRunner : MonoBehaviour
                     {
                         lineupSel.EnsureInitialized();
                         var lineup = new System.Collections.Generic.List<GameObject>();
-                        for (int hi = 0; hi < lineupSel.characters.Count; hi++)
+                        var lineupPeople =
+                            new System.Collections.Generic.List<CharacterData>();
+                        lineupPeople.AddRange(lineupSel.characters);
+                        lineupPeople.AddRange(lineupSel.botCharacters);
+                        for (int hi = 0; hi < lineupPeople.Count; hi++)
                         {
                             var hero = HeroFactory.Build(
-                                lineupSel.characters[hi],
-                                "Lineup_" + lineupSel.characters[hi].characterName);
+                                lineupPeople[hi],
+                                "Lineup_" + lineupPeople[hi].characterName,
+                                true);
                             hero.transform.position =
-                                new Vector3(1.7f - hi * 1.7f, 0.02f, -110f);
+                                new Vector3(3.4f - hi * 1.36f, 0.02f, -110f);
                             hero.transform.rotation =
                                 Quaternion.Euler(0f, (hi - 2.5f) * 4f, 0f);
                             // Pose via the Animator (AimIdle) — fresh
@@ -1045,9 +1079,9 @@ public class PlayTestRunner : MonoBehaviour
                             lineup.Add(hero);
                         }
                         Scenic("/tmp/nzone-heroes.png",
-                            new Vector3(0f, 1.55f, -105.2f),
+                            new Vector3(0f, 1.55f, -105.0f),
                             new Vector3(0f, 0.95f, -110f));
-                        foreach (var hero in lineup) Destroy(hero);
+                        foreach (var hero in lineup) DestroyImmediate(hero);
                     }
                     Scenic("/tmp/nzone-road.png",
                         new Vector3(7f, 3.2f, -58f),
@@ -1063,7 +1097,7 @@ public class PlayTestRunner : MonoBehaviour
                     Scenic("/tmp/nzone-gun.png",
                         new Vector3(1.9f, 1.45f, -103.9f),
                         new Vector3(0f, 0.62f, -106f));
-                    Destroy(gunLoot);
+                    DestroyImmediate(gunLoot);
                     // The 5 NEW weapons in a row for visual inspection.
                     var newGuns = new[] { WeaponType.Ranger,
                         WeaponType.Carbine, WeaponType.LMG,
@@ -1083,7 +1117,7 @@ public class PlayTestRunner : MonoBehaviour
                     Scenic("/tmp/nzone-guns-new.png",
                         new Vector3(0f, 1.35f, -100.9f),
                         new Vector3(0f, 0.78f, -106f));
-                    foreach (var g in gunRow) Destroy(g);
+                    foreach (var g in gunRow) DestroyImmediate(g);
                     camT.SetParent(savedParent, false);
                     camT.localPosition = savedPos;
                     camT.localRotation = savedRot;
@@ -1155,8 +1189,12 @@ public class PlayTestRunner : MonoBehaviour
                 Check(hitFired && hudNow.HitMarkerVisible,
                     "red hit marker on landed shot");
                 if (hasGraphics)
+                {
                     ScreenCapture.CaptureScreenshot(
                         "/tmp/nzone-hud-reddot.png");
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-weaponfx.png");
+                }
             }
             else Check(false, "player/bot/HUD present for red-dot test");
 

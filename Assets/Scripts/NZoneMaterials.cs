@@ -133,21 +133,29 @@ public static class NZoneMaterials
         // default: skin/hair/eyes on head, cloth + hands on body,
         // fabric/gear on gear. Fill is a gentle portrait light so
         // camera-facing heroes are not backlit silhouettes.
-        if (n.EndsWith("_head"))
+        if (n == "herorifle")
         {
-            Set(0.55f, 0.30f, 0f, 0.5f, 0.20f, 34f);
+            // Textured held rifle: metal/polymer separation without
+            // the gear atlas cloth sheen or an over-dark diffuse.
+            Set(0.05f, 0f, 0f, 0.85f, 0.50f, 36f);
+            s.specColor = new Color(0.82f, 0.84f, 0.87f);
+            s.diffuseScale = 0.88f; s.fill = 0.08f;
+        }
+        else if (n.EndsWith("_head"))
+        {
+            Set(0.55f, 0.18f, 0f, 0.5f, 0.16f, 48f);
             s.wrapRGB = new Vector4(0.65f, 0.45f, 0.30f, 0f);
-            s.diffuseScale = 1.10f; s.fill = 0.22f;
+            s.diffuseScale = 1.00f; s.fill = 0.15f;
         }
         else if (n.EndsWith("_body"))
         {
-            Set(0.22f, 0.06f, 0.45f, 0.35f, 0.05f, 12f);
-            s.diffuseScale = 1.12f; s.fill = 0.18f;
+            Set(0.22f, 0.06f, 0.32f, 0.35f, 0.05f, 12f);
+            s.diffuseScale = 1.04f; s.fill = 0.12f;
         }
         else if (n.EndsWith("_gear"))
         {
-            Set(0.18f, 0f, 0.35f, 0.40f, 0.08f, 16f);
-            s.diffuseScale = 1.10f; s.fill = 0.18f;
+            Set(0.18f, 0f, 0.25f, 0.40f, 0.12f, 24f);
+            s.diffuseScale = 1.03f; s.fill = 0.12f;
         }
         else if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
             Set(0.35f, 0f, 0f, 1f, 0f, 8f);

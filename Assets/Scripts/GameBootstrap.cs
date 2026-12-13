@@ -345,7 +345,7 @@ public class GameBootstrap : MonoBehaviour
             if (child.name.StartsWith("PlayerModel"))
                 Destroy(child.gameObject);
         var data = characterSelect.Selected;
-        var model = HeroFactory.Build(data, "PlayerModel_" + data.characterName);
+        var model = HeroFactory.Build(data, "PlayerModel_" + data.characterName, true); // player always LOD0
         model.transform.SetParent(player.transform, false);
         // Player transform sits 1 m up (CharacterController capsule spans
         // -1..1), so the model drops 1 m to put its feet on the ground.

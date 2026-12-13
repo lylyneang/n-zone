@@ -117,8 +117,8 @@ Shader "NZone/Diffuse"
                 // still a floor — never black. AO darkens ambient
                 // more than direct sun (contact shadow).
                 half hemiT = n.y * 0.5 + 0.5;
-                half3 ambient = lerp(half3(0.31, 0.27, 0.20),
-                                     half3(0.34, 0.45, 0.60), hemiT);
+                half3 ambient = lerp(half3(0.33, 0.28, 0.20),
+                                     half3(0.32, 0.42, 0.55), hemiT);
                 // Golden-hour lobby grade (uniform, 0 in gameplay):
                 // teal dusk sky ambient + warm ground bounce.
                 ambient = lerp(ambient, lerp(half3(0.40, 0.24, 0.15),
@@ -140,8 +140,9 @@ Shader "NZone/Diffuse"
                 // instead of rendering as backlit silhouettes.
                 if (_Fill > 0.001)
                 {
-                    float3 fillDir = normalize(float3(-0.46, 0.42, -0.36));
-                    half fillAmt = saturate(dot(n, fillDir));
+                    float3 fillDir = normalize(v * 0.75 +
+                                               float3(-0.30, 0.50, 0.0));
+                    half fillAmt = saturate((dot(n, fillDir) + 0.35) / 1.35);
                     fillAmt *= sqrt(fillAmt);
                     col += albedo * fillAmt * _Fill
                          * half3(1.0, 0.93, 0.84);
@@ -213,7 +214,7 @@ Shader "NZone/Diffuse"
                 col += fresCol * fres * (0.05 + 0.30 * _Specular)
                      * _Surface.w;
                 // Golden rim light in the lobby grade.
-                col += half3(1.0, 0.62, 0.34) * fres * fres * 0.22 * _Warmth;
+                col += half3(1.0, 0.62, 0.34) * fres * fres * 0.14 * _Warmth;
 
                 // Gentle photographic grade (softened: the old
                 // exposure/saturation pushed skin and jackets to
@@ -223,7 +224,7 @@ Shader "NZone/Diffuse"
                 // Split tone: slightly cool shadows, warm highlights.
                 col *= lerp(half3(0.985, 1.0, 1.03), half3(1.04, 1.0, 0.94),
                             saturate(gLum));
-                col = lerp(half3(gLum, gLum, gLum), col, 1.13); // saturation
+                col = lerp(half3(gLum, gLum, gLum), col, 1.10); // saturation
                 half3 sc = saturate(col);
                 col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.24); // S-curve
 

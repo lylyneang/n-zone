@@ -8,10 +8,13 @@ Tiling textures use periodic (wrap-around) value noise / periodic patterns so
 edges tile seamlessly. Alpha sprites (cloud, foliageCard, groundPatch,
 pathEdge, cloudShadow, frond, grassTuft, bush) are non-tiling cards/decals.
 
-Resolution policy (Vivo Y21 / PowerVR GE8320, ETC2 + mipmaps):
-  1024: grass, dirt, wood, roofTile, thatch, leaf (large on screen)
-  512 : faces (uncompressed), most scenery/clothing/gun textures
-  256 : small tiling details, boot, cloudShadow
+Resolution policy (v1.4.0; Lyly lifted the app-size cap, Vivo Y21
+performance still governs):
+  1024: hero atlases + large scenery surfaces (grass/dirt/wood/
+        roof/thatch/leaf/sand/rice/water/rock/stone/bark/plaster)
+  512 : clothing/gun detail, faces, alpha foliage cards
+  Android imports use ASTC + mipmaps; source PNG size is no longer
+  a reason to blur or coarsely quantise detail away.
 """
 import os, math
 import numpy as np
@@ -76,19 +79,19 @@ def save(img, name):
     soft_alpha = name in ('blobShadow.png', 'sunGlow.png', 'cloudShadow.png', 'cloud.png')
     if name.startswith('face_'):
         arr = np.asarray(img).astype(float)
-        img = Image.fromarray((np.round(arr / 3) * 3).clip(0, 255).astype(np.uint8))
+        img = Image.fromarray((np.round(arr / 2) * 2).clip(0, 255).astype(np.uint8))
     elif name == 'sky.png' or soft_alpha:
         pass
     elif img.mode == 'RGB' and min(img.size) >= 256:
         m = min(img.size)
-        blur, step = (0.55, 6) if m >= 1024 else (0.5, 4) if m >= 512 else (0.35, 3)
+        blur, step = (0.32, 3) if m >= 1024 else (0.30, 3) if m >= 512 else (0.25, 2)
         img = img.filter(ImageFilter.GaussianBlur(blur))
         arr = np.asarray(img).astype(float)
         img = Image.fromarray((np.round(arr / step) * step).clip(0, 255).astype(np.uint8))
     elif img.mode == 'RGBA' and min(img.size) >= 256:
         arr = np.asarray(img).astype(float)
-        arr[..., :3] = np.round(arr[..., :3] / 4) * 4
-        arr[..., 3] = np.round(arr[..., 3] / 6) * 6
+        arr[..., :3] = np.round(arr[..., :3] / 2) * 2
+        arr[..., 3] = np.round(arr[..., 3] / 3) * 3
         img = Image.fromarray(arr.clip(0, 255).astype(np.uint8), 'RGBA')
     img.save(os.path.join(OUT, name), optimize=True, compress_level=9)
     print(name, img.size, img.mode, os.path.getsize(os.path.join(OUT, name)))
@@ -208,7 +211,7 @@ def leaf_poly(cx, cy, L, Wd, ang):
     ca, sa = math.cos(ang), math.sin(ang)
     return [(cx + a * ca - b * sa, cy + a * sa + b * ca) for a, b in pts]
 
-S = 512
+S = 1024  # v1.4.0: key scenery surfaces at full detail
 # ---------- ground / nature tiling ----------
 def grass():
     G = 1024
@@ -287,12 +290,12 @@ def sand():
     wet = smoothstep(0.62, 0.9, fbm(S, 3, 4, 55))
     arr = blend_color(arr, wet, hx('#9a7c52'), 0.45)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = speckle(img, 6500, [hx('#a07c4c'), hx('#e8cd97'), hx('#f7e8c2'), hx('#8a6c44')],
+    img = speckle(img, 15000, [hx('#a07c4c'), hx('#e8cd97'), hx('#f7e8c2'), hx('#8a6c44')],
                   0.6, 1.7, seed=56, alpha=160)
-    img = pebbles(img, 90, seed=57, rmin=1.8, rmax=4.5,
+    img = pebbles(img, 190, seed=57, rmin=1.8, rmax=4.5,
                   tones=('#cbb490', '#b39a72', '#e2d2ae', '#9a8562'))
-    img = speckle(img, 60, [hx('#f2e6d4'), hx('#e6cdb4'), hx('#d9b8a0')], 2, 4, seed=58, alpha=200)  # shell bits
-    img = streaks(img, 500, [hx('#9c7f52')], length=(14, 40), width=1, seed=59, alpha=60,
+    img = speckle(img, 140, [hx('#f2e6d4'), hx('#e6cdb4'), hx('#d9b8a0')], 2, 4, seed=58, alpha=200)  # shell bits
+    img = streaks(img, 1100, [hx('#9c7f52')], length=(14, 40), width=1, seed=59, alpha=60,
                   angle=0, spread=14)                                   # wind streaks
     img = grade(grain(img, 5, 60), sat=0.92, contrast=1.02)
     save(img, 'sand.png')
@@ -305,37 +308,37 @@ def rice():
     arr += sheen[..., None] * np.array([34, 40, 42])                    # sky reflection
     mud = smoothstep(0.6, 0.9, fbm(S, 6, 4, 74))
     arr = blend_color(arr, mud, hx('#5c5138'), 0.4)
-    band = np.exp(-((ys % 64) - 32) ** 2 / (2 * 11 ** 2))              # muddy row bands
+    band = np.exp(-((ys % 128) - 64) ** 2 / (2 * 22 ** 2))              # muddy row bands
     arr = blend_color(arr, band, hx('#4e4430'), 0.42)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
     rng = np.random.default_rng(75)
     greens = [hx('#3d7028'), hx('#4f8a34'), hx('#679c42'), hx('#82b356'), hx('#2f6024')]
     items = []
     for row in range(8):
-        y0 = row * 64 + 32
-        for cx in range(0, S, 32):
-            bx = cx + rng.uniform(-7, 7)
+        y0 = row * 128 + 64
+        for cx in range(0, S, 64):
+            bx = cx + rng.uniform(-14, 14)
             items.append(('shadow', bx, y0, 0, 0, None))
             for _ in range(13):
-                items.append(('shoot', bx + rng.uniform(-7, 7), y0 + rng.uniform(-3, 3),
-                              rng.uniform(24, 46), rng.uniform(-11, 11),
+                items.append(('shoot', bx + rng.uniform(-14, 14), y0 + rng.uniform(-6, 6),
+                              rng.uniform(48, 92), rng.uniform(-22, 22),
                               greens[rng.integers(len(greens))]))
     def fn(d, dx, dy):
         for kind, x, y, L, lean, c in items:
             if kind == 'shadow':
-                d.ellipse([x + dx - 9, y + dy - 4, x + dx + 9, y + dy + 5], fill=(26, 48, 40, 130))
-                d.ellipse([x + dx - 6, y + dy + 3, x + dx + 6, y + dy + 7], fill=(190, 220, 205, 60))
+                d.ellipse([x + dx - 18, y + dy - 8, x + dx + 18, y + dy + 10], fill=(26, 48, 40, 130))
+                d.ellipse([x + dx - 12, y + dy + 6, x + dx + 12, y + dy + 14], fill=(190, 220, 205, 60))
             else:
                 mx, my = x + lean * 0.35, y - L * 0.55
-                d.line([x + dx, y + dy, mx + dx, my + dy], fill=tuple(int(v * 0.7) for v in c) + (255,), width=3)
-                d.line([mx + dx, my + dy, x + lean + dx, y - L + dy], fill=c + (255,), width=2)
+                d.line([x + dx, y + dy, mx + dx, my + dy], fill=tuple(int(v * 0.7) for v in c) + (255,), width=5)
+                d.line([mx + dx, my + dy, x + lean + dx, y - L + dy], fill=c + (255,), width=4)
     img = _wrapped(img, fn)
-    img = speckle(img, 700, [hx('#cfe4d8'), hx('#8fb8a4')], 0.7, 2, seed=76, alpha=110)  # sparkle
+    img = speckle(img, 1600, [hx('#cfe4d8'), hx('#8fb8a4')], 0.7, 2, seed=76, alpha=110)  # sparkle
     img = grade(grain(img, 4, 77), sat=0.82, contrast=1.03)
     save(img, 'rice.png')
 
 def water():
-    G = 512  # smooth surface: 512 is plenty and halves PNG/GPU cost
+    G = 1024  # v1.4.0: finer wave glints/foam (ASTC on device)
     ys, xs = np.mgrid[0:G, 0:G].astype(float)
     n = fbm(G, 6, 5, 81)
     wave = 0.5 + 0.5 * np.sin(2 * np.pi * (xs * 7 + ys * 3) / G + 8 * n)
@@ -354,9 +357,9 @@ def water():
     murk = smoothstep(0.6, 0.9, fbm(G, 4, 4, 85))
     arr = blend_color(arr, murk, hx('#3d5c4c'), 0.38)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = streaks(img, 2600, [hx('#a8ccd0'), hx('#e4f0ec')], length=(6, 26), width=2,
+    img = streaks(img, 5600, [hx('#a8ccd0'), hx('#e4f0ec')], length=(6, 26), width=2,
                   seed=86, alpha=90, angle=18, spread=22)               # ripple highlights
-    img = streaks(img, 1600, [hx('#123842'), hx('#1c4c58')], length=(8, 30), width=2,
+    img = streaks(img, 3400, [hx('#123842'), hx('#1c4c58')], length=(8, 30), width=2,
                   seed=87, alpha=80, angle=18, spread=22)               # trough shade
     img = grade(grain(img, 4, 88), sat=0.94, contrast=1.04)
     save(img, 'water.png')
@@ -420,11 +423,11 @@ def rock():
     lichen = smoothstep(0.7, 0.92, fbm(S, 22, 4, 106))
     arr = blend_color(arr, lichen, hx('#a8ad8e'), 0.4)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = cracks(img, 70, seed=107, color=(34, 32, 28), alpha=150, steps=(5, 14), step_len=(8, 24))
-    img = cracks(img, 40, seed=108, color=(150, 144, 130), alpha=90, steps=(4, 9), step_len=(8, 20))
-    img = streaks(img, 900, [hx('#3c3a34'), hx('#a39d90')], length=(10, 46), width=1,
+    img = cracks(img, 120, seed=107, color=(34, 32, 28), alpha=150, steps=(5, 14), step_len=(8, 24))
+    img = cracks(img, 70, seed=108, color=(150, 144, 130), alpha=90, steps=(4, 9), step_len=(8, 20))
+    img = streaks(img, 1900, [hx('#3c3a34'), hx('#a39d90')], length=(10, 46), width=1,
                   seed=109, alpha=85, angle=72, spread=45)
-    img = speckle(img, 2600, [hx('#55524a'), hx('#9d978a'), hx('#6e6a5e')], 0.7, 2.4, seed=110, alpha=140)
+    img = speckle(img, 5600, [hx('#55524a'), hx('#9d978a'), hx('#6e6a5e')], 0.7, 2.4, seed=110, alpha=140)
     img = grade(grain(img, 6, 111), sat=0.85, contrast=1.05)
     save(img, 'rock.png')
 
@@ -555,7 +558,7 @@ def roof_tile():
     lich = smoothstep(0.68, 0.92, fbm(G, 30, 4, 135)) * smoothstep(0.6, 0.95, cyl)
     arr = blend_color(arr, lich, hx('#b8b294'), 0.35)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = speckle(img, 4200, [hx('#5e2c1a'), hx('#e0a173'), hx('#8a4a2e')],
+    img = speckle(img, 9000, [hx('#5e2c1a'), hx('#e0a173'), hx('#8a4a2e')],
                   0.8, 2.6, seed=136, alpha=120)
     img = cracks(img, 26, seed=137, color=(70, 36, 20), alpha=140, steps=(4, 9), step_len=(8, 22))
     # chipped tile corners: pale clay flecks near row lips
@@ -574,25 +577,25 @@ def wall_plaster():
     arr = blend_color(arr, mould, hx('#6e7050'), 0.3)
     # faint ghost of brick courses under thin plaster
     ys, xs = np.mgrid[0:S, 0:S].astype(float)
-    row = (ys // 42).astype(int); off = (row % 2) * 64
-    mortar = ((ys % 42) < 3) | (((xs + off) % 128) < 3)
+    row = (ys // 84).astype(int); off = (row % 2) * 128
+    mortar = ((ys % 84) < 6) | (((xs + off) % 256) < 6)
     ghost = smoothstep(0.58, 0.85, fbm(S, 3, 3, 147))
     arr = blend_color(arr, mortar * ghost, hx('#9a7a5a'), 0.3)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = cracks(img, 42, seed=148, color=(120, 96, 66), alpha=130, steps=(6, 16), step_len=(7, 20))
-    img = streaks(img, 130, [hx('#a8895e'), hx('#8a7050')], length=(26, 110), width=2,
+    img = cracks(img, 72, seed=148, color=(120, 96, 66), alpha=130, steps=(6, 16), step_len=(7, 20))
+    img = streaks(img, 260, [hx('#a8895e'), hx('#8a7050')], length=(26, 110), width=2,
                   seed=149, alpha=55, angle=90, spread=5)               # rain streaks
-    img = speckle(img, 3400, [hx('#b89a6e'), hx('#fff6de'), hx('#cbb287')],
+    img = speckle(img, 7200, [hx('#b89a6e'), hx('#fff6de'), hx('#cbb287')],
                   0.6, 2, seed=150, alpha=105)
     # pitted holes
-    img = speckle(img, 260, [hx('#8a7050')], 1.2, 3, seed=151, alpha=150)
+    img = speckle(img, 520, [hx('#8a7050')], 1.2, 3, seed=151, alpha=150)
     img = grade(grain(img, 5, 152), sat=0.88, contrast=1.03)
     save(img, 'wallPlaster.png')
 
 def stone():
     ys, xs = np.mgrid[0:S, 0:S].astype(float)
-    row = (ys // 64).astype(int); off = (row % 2) * 64
-    col = ((xs + off) // 128).astype(int)
+    row = (ys // 128).astype(int); off = (row % 2) * 128
+    col = ((xs + off) // 256).astype(int)
     rng = np.random.default_rng(161)
     tint = rng.uniform(0.78, 1.16, size=(8, 8))
     warm = rng.uniform(-8, 10, size=(8, 8))
@@ -601,10 +604,10 @@ def stone():
     arr *= tint[row % 8, col % 8][..., None]
     arr[..., 0] += warm[row % 8, col % 8]
     # per-block face shading: light top, shade bottom (bevel/AO)
-    fy = (ys % 64) / 64; fx = ((xs + off) % 128) / 128
+    fy = (ys % 128) / 128; fx = ((xs + off) % 256) / 256
     arr = shade_mul(arr, 1.10 - 0.22 * fy)
     arr = shade_mul(arr, 1 - 0.16 * (np.exp(-fx / 0.05) + np.exp(-(1 - fx) / 0.05)))
-    mortar_y = (ys % 64) < 5; mortar_x = ((xs + off) % 128) < 5
+    mortar_y = (ys % 128) < 10; mortar_x = ((xs + off) % 256) < 10
     mortar_n = 0.6 + 0.4 * fbm(S, 60, 3, 165)
     arr[mortar_y | mortar_x] = np.array([74, 68, 58]) * mortar_n[mortar_y | mortar_x][:, None]
     moss = smoothstep(0.6, 0.88, fbm(S, 12, 4, 166)) * (mortar_y | mortar_x | (fy > 0.8))
@@ -612,7 +615,7 @@ def stone():
     stain = smoothstep(0.62, 0.9, fbm(S, 5, 4, 167))
     arr = blend_color(arr, stain, hx('#5c5648'), 0.4)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = cracks(img, 30, seed=168, color=(52, 48, 42), alpha=120, steps=(4, 10), step_len=(7, 18))
+    img = cracks(img, 54, seed=168, color=(52, 48, 42), alpha=120, steps=(4, 10), step_len=(7, 18))
     img = speckle(img, 4200, [hx('#45423c'), hx('#b5afa2'), hx('#7d786c')],
                   0.7, 2.4, seed=169, alpha=135)
     img = grade(grain(img, 6, 170), sat=0.85, contrast=1.05)
@@ -621,15 +624,15 @@ def stone():
 def palm_bark():
     """Tiling palm trunk: stacked ring scars + fibrous vertical strands."""
     ys, xs = np.mgrid[0:S, 0:S].astype(float)
-    ring_phase = (ys % 64) / 64
+    ring_phase = (ys % 128) / 128
     ring_shade = 0.68 + 0.42 * smoothstep(0.05, 0.45, ring_phase) - 0.18 * smoothstep(0.8, 1.0, ring_phase)
     fibre = fbm(S, 90, 3, 171, cells_y=5)
     t = np.clip(0.45 * fbm(S, 12, 4, 172) + 0.55 * fibre, 0, 1)
     arr = ramp(t, [(0, '#4a3a28'), (.4, '#66523a'), (.72, '#7f6a4c'), (1, '#99825e')]).astype(float)
     arr = shade_mul(arr, ring_shade)
     # diamond leaf-scar pattern (offset rows)
-    row = (ys // 64).astype(int); off = (row % 2) * 32
-    dx = np.abs(((xs + off) % 64) - 32) / 32
+    row = (ys // 128).astype(int); off = (row % 2) * 64
+    dx = np.abs(((xs + off) % 128) - 64) / 64
     dy = np.abs(ring_phase - 0.5) * 2
     scar = smoothstep(0.85, 0.45, dx + dy * 0.8)
     arr = blend_color(arr, scar, hx('#8f7a56'), 0.27)
@@ -637,10 +640,10 @@ def palm_bark():
     moss = smoothstep(0.64, 0.9, fbm(S, 9, 4, 173))
     arr = blend_color(arr, moss, hx('#55663c'), 0.42)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = streaks(img, 3200, [hx('#3e3020'), hx('#a38a62'), hx('#6b5638')],
+    img = streaks(img, 6800, [hx('#3e3020'), hx('#a38a62'), hx('#6b5638')],
                   length=(18, 60), width=2, seed=174, alpha=110, angle=90, spread=7)
-    img = cracks(img, 40, seed=175, color=(40, 30, 18), alpha=130, steps=(5, 11), step_len=(9, 24))
-    img = speckle(img, 1600, [hx('#332818'), hx('#b09a70')], 0.7, 2.2, seed=176, alpha=120)
+    img = cracks(img, 68, seed=175, color=(40, 30, 18), alpha=130, steps=(5, 11), step_len=(9, 24))
+    img = speckle(img, 3400, [hx('#332818'), hx('#b09a70')], 0.7, 2.2, seed=176, alpha=120)
     img = grade(grain(img, 6, 177), sat=0.88, contrast=1.05)
     save(img, 'palmBark.png')
 
@@ -659,12 +662,12 @@ def tree_bark():
     moss = smoothstep(0.62, 0.88, fbm(S, 8, 4, 183, cells_y=3))
     arr = blend_color(arr, moss, hx('#4c5e36'), 0.4)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = streaks(img, 2600, [hx('#2c1f14'), hx('#8a6f4e'), hx('#5d4630')],
+    img = streaks(img, 5600, [hx('#2c1f14'), hx('#8a6f4e'), hx('#5d4630')],
                   length=(26, 90), width=2, seed=184, alpha=120, angle=90,
                   spread=6)
-    img = cracks(img, 46, seed=185, color=(30, 22, 14), alpha=140,
+    img = cracks(img, 78, seed=185, color=(30, 22, 14), alpha=140,
                  steps=(6, 13), step_len=(9, 26))
-    img = speckle(img, 1500, [hx('#241a10'), hx('#a38a62')],
+    img = speckle(img, 3200, [hx('#241a10'), hx('#a38a62')],
                   0.7, 2.2, seed=186, alpha=120)
     img = grade(grain(img, 6, 187), sat=0.85, contrast=1.06)
     save(img, 'treeBark.png')
@@ -685,10 +688,10 @@ def distant_hill():
     sun = smoothstep(0.6, 0.9, fbm(S, 7, 4, 183))
     arr = blend_color(arr, sun, hx('#8aa868'), 0.32 * (1 - haze))
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = speckle(img, 5200, [hx('#24402c'), hx('#6d945e'), hx('#93b47c')],
+    img = speckle(img, 11000, [hx('#24402c'), hx('#6d945e'), hx('#93b47c')],
                   1.2, 3.6, seed=184, alpha=120)
     # a few pale emergent tree crowns
-    img = speckle(img, 160, [hx('#b4c494')], 3, 7, seed=185, alpha=90)
+    img = speckle(img, 320, [hx('#b4c494')], 3, 7, seed=185, alpha=90)
     img = img.filter(ImageFilter.GaussianBlur(0.8))
     img = grade(grain(img, 3.5, 186), sat=0.9, contrast=1.02)
     save(img, 'distantHill.png')
@@ -1166,9 +1169,9 @@ def sun_glow():
     save(Image.fromarray(arr.astype(np.uint8), 'RGBA'), 'sunGlow.png')
 
 def sky():
-    # 512x512 gradient dome texture. Orientation preserved from v1.1.0:
+    # 1024x1024 gradient dome texture. Orientation preserved from v1.1.0:
     # top row (v=1) = zenith, bottom row (v=0) = warm hazy horizon.
-    W = H = 512
+    W = H = 1024
     stops = [(0.0, '#2e62b4'), (0.30, '#4a86cc'), (0.55, '#7db1e0'),
              (0.74, '#aacfec'), (0.87, '#d8e9ef'), (0.95, '#f2e2c0'), (1.0, '#f7d3a2')]
     t = np.linspace(0, 1, H)[:, None] * np.ones((1, W))
@@ -1919,9 +1922,9 @@ def main():
     grass(); dirt(); sand(); rice(); water(); leaf(); rock()
     wood('wood.png', [(0, '#63452a'), (.45, '#85603a'), (.8, '#a37a4c'), (1, '#bb9160')], 441)
     wood('woodDark.png', [(0, '#34220f'), (.45, '#4e341c'), (.8, '#684626'), (1, '#7f5a34')],
-         443, size=512, plank_w=128, weather=0.28)
+         443, size=1024, plank_w=256, weather=0.28)
     thatch(); roof_tile(); wall_plaster(); stone(); palm_bark(); tree_bark(); distant_hill()
-    fabric('fabric.png', [(0, '#bdbdbd'), (.5, '#e2e2e2'), (1, '#fbfbfb')], 447)
+    fabric('fabric.png', [(0, '#bdbdbd'), (.5, '#e2e2e2'), (1, '#fbfbfb')], 447, size=512, weave=4)
     denim(); skin_tex(); hair_tex(); stripes(); crate(); metal(); glass()
     shirt_detail(); pants_detail(); vest(); boot(); gun_metal(); gun_polymer()
     krama(); camo(); jacket_detail()

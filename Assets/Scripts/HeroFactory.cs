@@ -178,8 +178,9 @@ public static class HeroFactory
                 materialCount++;
                 string matName = mats[i] != null ? mats[i].name : "Body";
                 string lower = matName.ToLowerInvariant();
-                if (lower.Contains("rifle") || lower.Contains("gun") ||
-                    lower.Contains("weapon"))
+                if (!separateRifle &&
+                    (lower.Contains("rifle") || lower.Contains("gun") ||
+                     lower.Contains("weapon")))
                 {
                     // Merged-in rifle submesh: hide it, the
                     // hand-parented rifle is the weapon visual.
@@ -208,7 +209,8 @@ public static class HeroFactory
                            : SafeColour(mats[i] != null ? mats[i].color
                                                         : Color.white, data));
                 }
-                remapped[i] = NZoneMaterials.ForTexture(tex, tint, matName);
+                remapped[i] = NZoneMaterials.ForTexture(tex, tint,
+                    separateRifle ? "heroRifle" : matName);
             }
             renderer.sharedMaterials = remapped;
         }
@@ -274,8 +276,15 @@ public static class HeroFactory
         headSphere.isTrigger = true;
         headSphere.radius = 0.17f;
 
+        // Original krama geometry: the licensed heroes carry the
+        // check only as paint, so add the recognisable N Zone wrap
+        // + knot + tails (merged to two draw calls, driver follows
+        // the chest bone so orientation is always correct).
+        var krama = BuildKrama(root, data);
+
         // --- LODGroup: LOD0/1/2 if the FBX has them, else single ---
-        SetupLodGroup(root, instance, rifle, blobRenderer, forceLod0);
+        SetupLodGroup(root, instance, rifle, blobRenderer, forceLod0,
+                      krama);
 
         // --- Driver ---
         var driver = root.AddComponent<HeroAnimatorDriver>();
@@ -283,6 +292,10 @@ public static class HeroFactory
         driver.chestBone = chest;
         driver.handBone = hand;
         driver.rifle = rifle;
+        driver.krama = krama != null ? krama.transform : null;
+        var kramaTail = krama != null
+            ? krama.transform.Find("KramaTails") : null;
+        driver.kramaTail = kramaTail;
         driver.heroName = data.characterName;
         driver.assetUsed = used;
         driver.isPlaceholder = placeholder;
@@ -303,9 +316,64 @@ public static class HeroFactory
     static readonly Vector3 RifleHandPosition = new Vector3(0f, 0.02f, 0.02f);
     static readonly Vector3 RifleHandEuler = new Vector3(0f, 0f, 0f);
 
+
+    static GameObject BuildKrama(GameObject root, CharacterData data)
+    {
+        var group = new GameObject("Krama");
+        group.transform.SetParent(root.transform, false);
+        group.transform.localPosition = new Vector3(0f, 1.43f, 0.01f);
+        Color tint = Color.Lerp(Color.white, data.scarfColor, 0.85f) * 1.45f;
+        tint.a = 1f;
+        var mat = NZoneMaterials.For("krama", tint);
+
+        void Finish(string partName, List<CombineInstance> parts,
+                    Transform parent)
+        {
+            var mesh = new Mesh { name = partName };
+            mesh.CombineMeshes(parts.ToArray(), true, true);
+            var go = new GameObject(partName);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var rend = go.AddComponent<MeshRenderer>();
+            if (mat != null) rend.sharedMaterial = mat;
+            rend.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
+        CombineInstance Part(Mesh mesh, Vector3 pos, Vector3 euler,
+                             Vector3 scale) => new CombineInstance
+        {
+            mesh = mesh,
+            transform = Matrix4x4.TRS(pos, Quaternion.Euler(euler), scale),
+        };
+
+        Finish("KramaWrap", new List<CombineInstance>
+        {
+            Part(MeshGen.Torus(0.086f, 0.027f), Vector3.zero,
+                 new Vector3(8f, 0f, 0f), new Vector3(1.14f, 0.86f, 1.0f)),
+            Part(MeshGen.Sphere(0.032f, 12, 9),
+                 new Vector3(0.058f, -0.026f, 0.092f), Vector3.zero,
+                 new Vector3(1f, 0.82f, 0.82f)),
+        }, group.transform);
+
+        var tails = new GameObject("KramaTails");
+        tails.transform.SetParent(group.transform, false);
+        Finish("KramaTailMesh", new List<CombineInstance>
+        {
+            Part(MeshGen.SoftBox(0.098f, 0.22f, 0.024f, 0.35f),
+                 new Vector3(0.064f, -0.145f, 0.158f),
+                 new Vector3(-6f, 0f, 5f), Vector3.one),
+            Part(MeshGen.SoftBox(0.102f, 0.21f, 0.026f, 0.35f),
+                 new Vector3(-0.052f, -0.115f, -0.155f),
+                 new Vector3(8f, 0f, -6f), Vector3.one),
+        }, tails.transform);
+        return group;
+    }
+
     static void SetupLodGroup(GameObject root, GameObject instance,
                               GameObject rifle, Renderer blobRenderer,
-                              bool forceLod0 = false)
+                              bool forceLod0 = false,
+                              GameObject krama = null)
     {
         var byLevel = new Dictionary<int, List<Renderer>>();
         bool hasLods = false;
@@ -326,7 +394,13 @@ public static class HeroFactory
         foreach (var r in rifle.GetComponentsInChildren<Renderer>(true))
             foreach (var list in byLevel.Values)
                 if (!list.Contains(r)) list.Add(r);
-        if (!lod0.Contains(blobRenderer)) lod0.Add(blobRenderer);
+        if (krama != null)
+            foreach (var r in krama.GetComponentsInChildren<Renderer>(true))
+                foreach (var list in byLevel.Values)
+                    if (!list.Contains(r)) list.Add(r);
+        // Blob shadow at EVERY level: distant bots must stay grounded.
+        foreach (var list in byLevel.Values)
+            if (!list.Contains(blobRenderer)) list.Add(blobRenderer);
 
         var group = root.AddComponent<LODGroup>();
         group.fadeMode = LODFadeMode.None;
@@ -334,7 +408,7 @@ public static class HeroFactory
         if (hasLods)
         {
             var lods = new List<LOD>();
-            float[] thresholds = { 0.5f, 0.22f, 0.0f };
+            float[] thresholds = { 0.38f, 0.16f, 0.0f };
             for (int level = 0; level <= 2; level++)
                 if (byLevel.TryGetValue(level, out var list) && list.Count > 0)
                     lods.Add(new LOD(thresholds[Mathf.Min(level, 2)],

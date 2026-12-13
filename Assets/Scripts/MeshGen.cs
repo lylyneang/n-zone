@@ -339,6 +339,30 @@ public static class MeshGen
             new Vector2(0.001f, h / 2f),
         }, seg);
 
+
+    // Flat circular disc in the XZ plane with planar UVs: plaza /
+    // stage floors where a square quad's corners would show.
+    public static Mesh Disc(float r, int seg = 36) =>
+        Cached($"disc{K(r)}_{seg}", () =>
+        {
+            var verts = new List<Vector3> { Vector3.zero };
+            var uvs = new List<Vector2> { new Vector2(0.5f, 0.5f) };
+            var tris = new List<int>();
+            for (int i = 0; i <= seg; i++)
+            {
+                float th = i / (float)seg * Mathf.PI * 2f;
+                float x = Mathf.Sin(th) * r, z = Mathf.Cos(th) * r;
+                verts.Add(new Vector3(x, 0f, z));
+                uvs.Add(new Vector2(0.5f + x / (2f * r),
+                                    0.5f + z / (2f * r)));
+                if (i > 0)
+                {
+                    tris.Add(0); tris.Add(i + 1); tris.Add(i);
+                }
+            }
+            return Build(verts, uvs, tris, true);
+        });
+
     // Torus ring in the XZ plane (axis Y): collars, cuffs, wrist
     // wraps, hair ties, boot tops, trigger guards. arcDeg < 360
     // makes a partial strap starting at startDeg (0 = +Z front,

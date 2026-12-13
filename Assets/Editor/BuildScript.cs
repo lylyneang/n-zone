@@ -32,8 +32,8 @@ public static class BuildScript
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.lyly.nzone");
         PlayerSettings.productName = "N Zone";
         PlayerSettings.companyName = "Lyly";
-        PlayerSettings.bundleVersion = "1.3.0";
-        PlayerSettings.Android.bundleVersionCode = 8;
+        PlayerSettings.bundleVersion = "1.4.0";
+        PlayerSettings.Android.bundleVersionCode = 9;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
 
@@ -88,8 +88,8 @@ public static class BuildScript
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.lyly.nzone");
         PlayerSettings.productName = "N Zone";
         PlayerSettings.companyName = "Lyly";
-        PlayerSettings.bundleVersion = "1.3.0";
-        PlayerSettings.Android.bundleVersionCode = 8;
+        PlayerSettings.bundleVersion = "1.4.0";
+        PlayerSettings.Android.bundleVersionCode = 9;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
 

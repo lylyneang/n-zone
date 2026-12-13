@@ -269,7 +269,7 @@ public class MenuUI : MonoBehaviour
             // Slow turntable sway: hero stays mostly facing camera.
             lobbyTime += Time.unscaledDeltaTime;
             lobbyHero.transform.localRotation = Quaternion.Euler(
-                0f, 180f + Mathf.Sin(lobbyTime * 0.25f) * 12f, 0f);
+                0f, 198f + Mathf.Sin(lobbyTime * 0.25f) * 9f, 0f);
             // Drifting golden motes (fireflies/dust) around the hero.
             for (int i = 0; i < lobbyMotes.Count; i++)
             {
@@ -1280,9 +1280,9 @@ public class MenuUI : MonoBehaviour
         var data = characterSelect.Selected;
         lobbyHero = HeroFactory.Build(data, "LobbyHero_" + data.characterName, true);
         lobbyHero.transform.SetParent(lobbyStage.transform, false);
-        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 1.92f);
-        lobbyHero.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-        lobbyHero.transform.localScale = Vector3.one * 1.07f;
+        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 2.05f);
+        lobbyHero.transform.localRotation = Quaternion.Euler(0f, 198f, 0f);
+        lobbyHero.transform.localScale = Vector3.one * 1.05f;
         // Golden-hour grade + stronger portrait fill on the lobby
         // hero only (cloned materials; gameplay heroes untouched).
         var warmMats = new Dictionary<Material, Material>();
@@ -1296,10 +1296,10 @@ public class MenuUI : MonoBehaviour
                 if (!warmMats.TryGetValue(mats[i], out var clone))
                 {
                     clone = new Material(mats[i]);
-                    clone.SetFloat("_Warmth", 1f);
+                    clone.SetFloat("_Warmth", 0.85f);
                     if (clone.HasProperty("_Fill"))
                         clone.SetFloat("_Fill",
-                            Mathf.Min(clone.GetFloat("_Fill") + 0.24f, 0.48f));
+                            Mathf.Min(clone.GetFloat("_Fill") + 0.14f, 0.34f));
                     warmMats[mats[i]] = clone;
                 }
                 mats[i] = clone;
@@ -1358,24 +1358,31 @@ public class MenuUI : MonoBehaviour
             Quaternion.Euler(-90f, 0f, 0f), new Vector2(1f, 9f));
         // Circular stone plaza under the hero with a warm glow disc
         // and contact shadow so the hero is grounded in the light.
-        LobbyPart("LobbyPlaza", MeshGen.Quad(7.6f, 7.6f),
-            new Vector3(0f, 0.03f, 1.92f), Vector3.one, "stone",
+        LobbyPart("LobbyPlaza", MeshGen.Disc(3.85f, 40),
+            new Vector3(0f, 0.03f, 2.05f), Vector3.one, "stone",
             new Color(0.94f, 0.86f, 0.78f), NZMatKind.Diffuse,
-            Quaternion.Euler(-90f, 0f, 0f), new Vector2(4.5f, 4.5f));
+            null, new Vector2(4.5f, 4.5f));
+        LobbyPart("LobbyPlazaRing", MeshGen.Torus(3.55f, 0.045f),
+            new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
+            "fabric", new Color(1.12f, 0.82f, 0.38f));
+        LobbyPart("LobbyPlazaInner", MeshGen.Disc(1.55f, 36),
+            new Vector3(0f, 0.04f, 2.05f), Vector3.one, "stone",
+            new Color(1.04f, 0.94f, 0.82f), NZMatKind.Diffuse,
+            null, new Vector2(2.2f, 2.2f));
         LobbyPart("LobbyGlow", MeshGen.Quad(4.6f, 4.6f),
-            new Vector3(0f, 0.045f, 1.92f), Vector3.one, "sunGlow",
+            new Vector3(0f, 0.045f, 2.05f), Vector3.one, "sunGlow",
             new Color(1f, 0.74f, 0.44f, 0.34f), NZMatKind.Transparent,
             Quaternion.Euler(-90f, 0f, 0f));
-        LobbyPart("LobbyContactShadow", MeshGen.Quad(1.7f, 1.7f),
-            new Vector3(0.12f, 0.055f, 1.98f), Vector3.one, "blobShadow",
-            new Color(0.10f, 0.05f, 0.03f, 0.55f), NZMatKind.Transparent,
+        LobbyPart("LobbyContactShadow", MeshGen.Quad(1.35f, 1.35f),
+            new Vector3(0.12f, 0.055f, 2.11f), Vector3.one, "blobShadow",
+            new Color(0.10f, 0.05f, 0.03f, 0.36f), NZMatKind.Transparent,
             Quaternion.Euler(-90f, 0f, 0f));
         for (int i = 0; i < 16; i++)
         {
             float a = i / 16f * Mathf.PI * 2f;
             LobbyPart("LobbyStone", MeshGen.SoftBox(0.95f, 0.16f, 0.46f),
                 new Vector3(Mathf.Cos(a) * 3.55f, 0.08f,
-                            1.92f + Mathf.Sin(a) * 3.55f),
+                            2.05f + Mathf.Sin(a) * 3.55f),
                 Vector3.one, "stone",
                 i % 2 == 0 ? new Color(1.02f, 0.92f, 0.80f)
                            : new Color(0.90f, 0.82f, 0.72f),
