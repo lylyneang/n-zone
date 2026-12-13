@@ -104,7 +104,7 @@ public static class NZoneMaterials
     // Deterministic from (texName, kind); folded into the cache key.
     struct Surface
     {
-        public float specular, gloss, diffuseScale, hairAniso;
+        public float specular, gloss, diffuseScale, hairAniso, fill;
         public Vector4 surf;      // wrap, SSS, sheen, fresnel scale
         public Vector4 wrapRGB;   // per-channel wrap (skin)
         public Color specColor;
@@ -116,6 +116,7 @@ public static class NZoneMaterials
         var s = new Surface
         {
             specular = 0.10f, gloss = 18f, diffuseScale = 1f, hairAniso = 0f,
+            fill = 0f,
             surf = new Vector4(0.35f, 0f, 0f, 1f),
             wrapRGB = new Vector4(0.35f, 0.35f, 0.35f, 0f),
             specColor = Color.white,
@@ -127,7 +128,28 @@ public static class NZoneMaterials
             s.wrapRGB = new Vector4(wrap, wrap, wrap, 0f);
             s.specular = spec; s.gloss = gloss;
         }
-        if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
+        // Licensed hero atlases mix surfaces in three materials.
+        // Give each atlas a beauty profile instead of the generic
+        // default: skin/hair/eyes on head, cloth + hands on body,
+        // fabric/gear on gear. Fill is a gentle portrait light so
+        // camera-facing heroes are not backlit silhouettes.
+        if (n.EndsWith("_head"))
+        {
+            Set(0.55f, 0.30f, 0f, 0.5f, 0.20f, 34f);
+            s.wrapRGB = new Vector4(0.65f, 0.45f, 0.30f, 0f);
+            s.diffuseScale = 1.10f; s.fill = 0.22f;
+        }
+        else if (n.EndsWith("_body"))
+        {
+            Set(0.22f, 0.06f, 0.45f, 0.35f, 0.05f, 12f);
+            s.diffuseScale = 1.12f; s.fill = 0.18f;
+        }
+        else if (n.EndsWith("_gear"))
+        {
+            Set(0.18f, 0f, 0.35f, 0.40f, 0.08f, 16f);
+            s.diffuseScale = 1.10f; s.fill = 0.18f;
+        }
+        else if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
             Set(0.35f, 0f, 0f, 1f, 0f, 8f);
         else if (n.StartsWith("face") || n.Contains("skin"))
         {
@@ -232,6 +254,7 @@ public static class NZoneMaterials
         if (mat.HasProperty("_DiffuseScale"))
             mat.SetFloat("_DiffuseScale", s.diffuseScale);
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
+        if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill);
         cache[key] = mat;
         return mat;
     }
@@ -266,6 +289,7 @@ public static class NZoneMaterials
         if (mat.HasProperty("_DiffuseScale"))
             mat.SetFloat("_DiffuseScale", s.diffuseScale);
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
+        if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill);
         cache[key] = mat;
         return mat;
     }

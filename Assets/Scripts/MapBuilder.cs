@@ -63,7 +63,7 @@ public class MapBuilder : MonoBehaviour
         BuildSky(); BuildHorizon(); BuildGround(); BuildPaths();
         BuildGroundDetail(); BuildPhnomHill();
         BuildMarket(); BuildRiceFields(); BuildBeach();
-        BuildVillage(0, 8); BuildVegetation(0, 4); MergeStatic();
+        BuildVillage(0, 8); BuildVegetation(0, 4); BuildVehicles(); MergeStatic();
     }
 
     public IEnumerator BuildRoutine(Action<float> progress = null)
@@ -71,7 +71,7 @@ public class MapBuilder : MonoBehaviour
         if (Built) { progress?.Invoke(1f); yield break; }
         Built = true;
         UnityEngine.Random.InitState(20261213);
-        const int units = 16; // = number of Report() calls below
+        const int units = 17; // = number of Report() calls below
         int done = 0;
         void Report() => progress?.Invoke(++done / (float)units);
 
@@ -90,6 +90,7 @@ public class MapBuilder : MonoBehaviour
             BuildVegetation(b, 4);
             Report(); yield return null;
         }
+        BuildVehicles(); Report(); yield return null;
         MergeStatic(); Report(); yield return null;
         Report();
     }
@@ -533,7 +534,7 @@ public class MapBuilder : MonoBehaviour
         ground.transform.SetParent(transform, false);
         ground.transform.localScale = new Vector3(mapSize / 10f, 1f, mapSize / 10f);
         // Grass texture tiled every ~4 m.
-        NZoneMaterials.Apply(ground, "grass", new Color(0.94f, 1.04f, 0.84f), new Vector2(100f, 100f));
+        NZoneMaterials.Apply(ground, "grass", new Color(0.80f, 0.92f, 0.70f), new Vector2(100f, 100f));
         EnsureCollider<MeshCollider>(ground);
     }
 
@@ -583,6 +584,12 @@ public class MapBuilder : MonoBehaviour
             Flat("PathWorn", c + Vector3.up * 0.05f, width * 1.15f, 7.6f,
                  TexOr("cloudShadow", patchTex),
                  new Color(0.62f, 0.48f, 0.32f, 0.30f), yaw);
+            // Twin tyre/motorbike ruts worn into the dirt road.
+            for (int rut = -1; rut <= 1; rut += 2)
+                Flat("TyreTrack",
+                     c + perp * (rut * width * 0.24f) + Vector3.up * 0.065f,
+                     0.55f, 7.6f, patchTex,
+                     new Color(0.34f, 0.25f, 0.17f, 0.42f), yaw);
             for (int side = -1; side <= 1; side += 2)
                 // pathEdge tiles along u: length along u, dirt at v=0
                 // toward the path, feathered grass at v=1 outward.
@@ -874,7 +881,20 @@ public class MapBuilder : MonoBehaviour
             }
             Blob(new Vector3(x, y + 0.05f, z), 4f, 0.3f);
         }
-        for (int i = 0; i < 26; i++)
+        for (int i = 0; i < 22; i++) // slope vegetation / exposed earth
+        {
+            float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float r = UnityEngine.Random.Range(18f, 36f);
+            float x = Mathf.Cos(a) * r, z = 120 + Mathf.Sin(a) * r;
+            if (Mathf.Abs(x) < 5f && z < 122f) continue;
+            Flat("HillPatch", new Vector3(x, HillY(x, z) + 0.16f, z),
+                 UnityEngine.Random.Range(4f, 8f),
+                 UnityEngine.Random.Range(3f, 6f), patchTex,
+                 i % 3 == 0 ? new Color(0.55f, 0.44f, 0.30f, 0.45f)
+                            : new Color(0.30f, 0.58f, 0.28f, 0.42f),
+                 UnityEngine.Random.Range(0f, 360f));
+        }
+        for (int i = 0; i < 34; i++)
         {
             float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float r = UnityEngine.Random.Range(17f, 36f);
@@ -886,14 +906,15 @@ public class MapBuilder : MonoBehaviour
             else GrassTuft(new Vector3(x, y, z),
                            UnityEngine.Random.Range(0.9f, 1.4f), true);
         }
-        for (int i = 0; i < 8; i++) // embedded rock outcrops
+        for (int i = 0; i < 18; i++) // embedded rock outcrops
         {
             float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float r = UnityEngine.Random.Range(24f, 35f);
             float x = Mathf.Cos(a) * r, z = 120 + Mathf.Sin(a) * r;
             var outcrop = Part("Outcrop", MeshGen.Sphere(1.5f, 10, 8),
                  new Vector3(x, HillY(x, z) + 0.25f, z),
-                 new Vector3(1.25f, 0.62f, 0.95f), "rock", Color.white,
+                 new Vector3(1.35f, 0.48f, 0.95f), "rock",
+                 new Color(0.78f, 0.72f, 0.66f),
                  new Vector2(2f, 1f));
             outcrop.transform.localRotation =
                 Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
@@ -1157,7 +1178,7 @@ public class MapBuilder : MonoBehaviour
     {
         var sand = Box("BeachSand", new Vector3(-142, 0.08f, 0),
             new Vector3(64, 0.16f, 210), "sand",
-            new Color(0.94f, 0.84f, 0.68f), 0.25f, null, false);
+            new Color(0.98f, 0.92f, 0.80f), 0.55f, null, false);
         sand.GetComponent<Renderer>().enabled = true;
         Water(new Vector3(-188, 0.05f, 0), new Vector3(28f, 0.1f, 220f));
         for (int i = 0; i < 3; i++)
@@ -1189,6 +1210,17 @@ public class MapBuilder : MonoBehaviour
             PropBox("FurledSail", new Vector3(0, 2.5f, 0.72f),
                     new Vector3(0.16f, 1.7f, 0.3f), "fabric",
                     new Color(0.92f, 0.88f, 0.78f), boat.transform);
+            PropBox("BoatStripe", new Vector3(0, 0.92f, 0),
+                    new Vector3(1.68f, 0.16f, 5.0f), "fabric",
+                    i % 2 == 0 ? new Color(0.16f, 0.52f, 0.78f)
+                               : new Color(0.85f, 0.32f, 0.20f),
+                    boat.transform);
+            Beam(new Vector3(0, 3.35f, 0.6f), new Vector3(0, 0.95f, 2.55f),
+                 0.025f, "fabric", new Color(0.72f, 0.66f, 0.55f),
+                 boat.transform);
+            Beam(new Vector3(0, 3.35f, 0.6f), new Vector3(0, 0.95f, -2.55f),
+                 0.025f, "fabric", new Color(0.72f, 0.66f, 0.55f),
+                 boat.transform);
             Basket(new Vector3(0.2f, 0.62f, -1.5f), 1f, boat.transform);
             Lantern(new Vector3(0, 1.25f, 2.45f), 0.9f, boat.transform);
             Blob(new Vector3(0, -0.25f, 0), 6f, 0.3f, boat.transform);
@@ -1424,6 +1456,27 @@ public class MapBuilder : MonoBehaviour
             Box("SideWindow", new Vector3(s * (w / 2f + 0.04f), floorY + 1.7f, 0),
                 new Vector3(0.07f, 1f, 0.95f), "glass", glassTint, 1f, parent, false);
         }
+        // Window cross-bars, door frame + handle, flower pots.
+        for (int s = -1; s <= 1; s += 2)
+        {
+            PropBox("WindowMullionV",
+                    new Vector3(s * w * 0.3f, floorY + 1.7f, d / 2f + 0.11f),
+                    new Vector3(0.07f, 1.02f, 0.04f), "woodDark",
+                    Color.white, parent);
+            PropBox("WindowMullionH",
+                    new Vector3(s * w * 0.3f, floorY + 1.7f, d / 2f + 0.11f),
+                    new Vector3(0.92f, 0.07f, 0.04f), "woodDark",
+                    Color.white, parent);
+            Jar(new Vector3(s * w * 0.3f, floorY + 0.98f, d / 2f + 0.28f),
+                0.55f, parent);
+        }
+        PropBox("DoorFrameTop", new Vector3(0, floorY + 2.14f, d / 2f + 0.09f),
+                new Vector3(1.12f, 0.12f, 0.07f), "woodDark", Color.white,
+                parent);
+        var knob = Part("DoorKnob", MeshGen.Sphere(0.055f, 10, 8),
+            new Vector3(0.34f, floorY + 1.05f, d / 2f + 0.14f),
+            Vector3.one, "metal", new Color(0.85f, 0.72f, 0.35f),
+            Vector2.one, NZMatKind.Diffuse, parent);
         // v1.2 house detail: gable infill, ridge/eave trim, wall-base
         // and under-eave shadow strips, porch with railing + lanterns.
         for (int gz = -1; gz <= 1; gz += 2)
@@ -1545,6 +1598,276 @@ public class MapBuilder : MonoBehaviour
         }
         SignPost(new Vector3(1.9f, 0, d / 2f + 3.4f), idx * 13f, parent);
         Blob(Vector3.zero, Mathf.Max(w, d) + 3.5f, 0.32f, parent);
+    }
+
+    // ---------- vehicles (parked scenery / cover, original) ----------
+    // Detailed original pickup / sedan / motorbike / tuk-tuk models
+    // built from merged primitives with shared materials; one box
+    // collider each so they work as cover. Not drivable this pass.
+    void BuildVehicles()
+    {
+        Pickup(new Vector3(9f, 0f, -34f), 8f,
+               new Color(0.16f, 0.42f, 0.72f));
+        Sedan(new Vector3(-11f, 0f, -96f), -14f,
+              new Color(0.72f, 0.20f, 0.16f));
+        Pickup(new Vector3(38f, 0f, 7f), 96f,
+               new Color(0.88f, 0.86f, 0.82f));
+        Sedan(new Vector3(-52f, 0f, -7f), 84f,
+              new Color(0.16f, 0.42f, 0.72f));
+        TukTuk(new Vector3(14f, 0f, -108f), 22f,
+               new Color(0.72f, 0.20f, 0.16f));
+        Motorbike(new Vector3(-8f, 0f, 30f), 40f,
+                  new Color(0.16f, 0.42f, 0.72f));
+        Motorbike(new Vector3(24f, 0f, -118f), -30f,
+                  new Color(0.72f, 0.20f, 0.16f));
+        TukTuk(new Vector3(-118f, 0f, 16f), 105f,
+               new Color(0.16f, 0.42f, 0.72f));
+    }
+
+    GameObject VehicleRoot(string name, Vector3 pos, float yaw,
+                           Vector3 colliderSize, Vector3 colliderCentre)
+    {
+        var root = new GameObject(name);
+        root.transform.SetParent(transform, false);
+        root.transform.localPosition = pos;
+        root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        var col = root.AddComponent<BoxCollider>();
+        col.size = colliderSize;
+        col.center = colliderCentre;
+        Blob(Vector3.zero, Mathf.Max(colliderSize.x, colliderSize.z) + 1.6f,
+             0.34f, root.transform);
+        return root;
+    }
+
+    void Wheel(Transform parent, Vector3 pos, float radius, float width)
+    {
+        var tyre = Part("VehicleWheel",
+            MeshGen.TaperedCyl(radius, radius, width, 18), pos,
+            Vector3.one, "fabric", new Color(0.08f, 0.08f, 0.09f),
+            Vector2.one, NZMatKind.Diffuse, parent);
+        tyre.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+        RefreshMerge(tyre);
+        var hub = Part("VehicleHub",
+            MeshGen.TaperedCyl(radius * 0.52f, radius * 0.52f,
+                               width + 0.04f, 12), pos,
+            Vector3.one, "metal", new Color(0.82f, 0.84f, 0.86f),
+            Vector2.one, NZMatKind.Diffuse, parent);
+        hub.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+        RefreshMerge(hub);
+        for (int i = 0; i < 5; i++)
+        {
+            float a = i / 5f * Mathf.PI * 2f;
+            PropBox("WheelSpoke",
+                pos + new Vector3(Mathf.Sign(pos.x) * (width / 2f + 0.03f),
+                    Mathf.Cos(a) * radius * 0.30f,
+                    Mathf.Sin(a) * radius * 0.30f),
+                new Vector3(0.035f, radius * 0.62f, 0.09f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), parent,
+                Quaternion.Euler(a * Mathf.Rad2Deg, 0f, 0f));
+        }
+    }
+
+    void VehicleGlass(Transform parent, Vector3 pos, Vector3 size,
+                      Quaternion? rot = null)
+    {
+        PropBox("VehicleGlass", pos, size, "glass",
+                new Color(0.62f, 0.82f, 0.92f), parent, rot);
+    }
+
+    void Pickup(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.55f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_Pickup", pos, yaw,
+            new Vector3(2.0f, 1.9f, 5.2f), new Vector3(0f, 0.95f, 0f));
+        var t = v.transform;
+        // Chassis, hood, cab, open bed with walls + tailgate.
+        PropBox("PickupBody", new Vector3(0f, 0.72f, 0.25f),
+                new Vector3(1.86f, 0.62f, 4.7f), "fabric", paint, t);
+        PropBox("PickupHood", new Vector3(0f, 1.06f, 1.78f),
+                new Vector3(1.78f, 0.16f, 1.25f), "metal",
+                paint, t, Quaternion.Euler(-4f, 0f, 0f));
+        PropBox("PickupCab", new Vector3(0f, 1.38f, 0.72f),
+                new Vector3(1.78f, 0.78f, 1.55f), "fabric", paint, t);
+        VehicleGlass(t, new Vector3(0f, 1.48f, 1.52f),
+                     new Vector3(1.58f, 0.58f, 0.06f),
+                     Quaternion.Euler(-12f, 0f, 0f));
+        for (int s = -1; s <= 1; s += 2)
+        {
+            VehicleGlass(t, new Vector3(s * 0.91f, 1.48f, 0.72f),
+                         new Vector3(0.05f, 0.52f, 1.28f));
+            PropBox("PickupMirror", new Vector3(s * 1.04f, 1.42f, 1.38f),
+                    new Vector3(0.08f, 0.24f, 0.16f), "metal",
+                    new Color(0.12f, 0.13f, 0.15f), t);
+            PropBox("PickupBedWall", new Vector3(s * 0.88f, 1.18f, -1.28f),
+                    new Vector3(0.10f, 0.58f, 2.15f), "fabric", paint, t);
+            PropBox("PickupDoorLine", new Vector3(s * 0.94f, 1.02f, 0.72f),
+                    new Vector3(0.025f, 0.72f, 1.34f), "metal",
+                    new Color(0.16f, 0.17f, 0.19f), t);
+            PropBox("PickupHandle", new Vector3(s * 0.96f, 1.18f, 0.28f),
+                    new Vector3(0.04f, 0.06f, 0.28f), "metal",
+                    new Color(0.75f, 0.77f, 0.80f), t);
+            Wheel(t, new Vector3(s * 0.88f, 0.42f, 1.62f), 0.42f, 0.30f);
+            Wheel(t, new Vector3(s * 0.88f, 0.42f, -1.62f), 0.42f, 0.30f);
+            PropBox("Headlight", new Vector3(s * 0.62f, 0.88f, 2.62f),
+                    new Vector3(0.42f, 0.22f, 0.07f), "glass",
+                    new Color(1.05f, 0.95f, 0.70f), t);
+            PropBox("TailLight", new Vector3(s * 0.72f, 0.92f, -2.38f),
+                    new Vector3(0.30f, 0.24f, 0.07f), "fabric",
+                    new Color(0.85f, 0.14f, 0.10f), t);
+        }
+        PropBox("PickupBedFloor", new Vector3(0f, 0.92f, -1.28f),
+                new Vector3(1.66f, 0.10f, 2.15f), "woodDark",
+                Color.white, t);
+        PropBox("PickupTailgate", new Vector3(0f, 1.18f, -2.36f),
+                new Vector3(1.86f, 0.58f, 0.10f), "fabric", paint, t);
+        PropBox("PickupGrille", new Vector3(0f, 0.82f, 2.62f),
+                new Vector3(0.78f, 0.34f, 0.07f), "metal",
+                new Color(0.16f, 0.17f, 0.19f), t);
+        PropBox("PickupBumperF", new Vector3(0f, 0.48f, 2.66f),
+                new Vector3(1.92f, 0.22f, 0.16f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("PickupBumperR", new Vector3(0f, 0.48f, -2.48f),
+                new Vector3(1.92f, 0.22f, 0.16f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("PickupCrate", new Vector3(-0.38f, 1.28f, -1.55f),
+                new Vector3(0.78f, 0.62f, 0.78f), "crate", Color.white, t,
+                Quaternion.Euler(0f, 12f, 0f));
+        Basket(new Vector3(0.45f, 0.98f, -1.05f), 1.15f, t);
+    }
+
+    void Sedan(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.55f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_Sedan", pos, yaw,
+            new Vector3(1.9f, 1.55f, 4.6f), new Vector3(0f, 0.78f, 0f));
+        var t = v.transform;
+        PropBox("SedanBody", new Vector3(0f, 0.62f, 0f),
+                new Vector3(1.82f, 0.58f, 4.45f), "fabric", paint, t);
+        PropBox("SedanHood", new Vector3(0f, 0.94f, 1.55f),
+                new Vector3(1.70f, 0.14f, 1.35f), "fabric", paint, t,
+                Quaternion.Euler(-5f, 0f, 0f));
+        PropBox("SedanTrunk", new Vector3(0f, 0.94f, -1.72f),
+                new Vector3(1.70f, 0.14f, 0.95f), "fabric", paint, t,
+                Quaternion.Euler(4f, 0f, 0f));
+        PropBox("SedanCabin", new Vector3(0f, 1.18f, -0.12f),
+                new Vector3(1.62f, 0.62f, 2.05f), "fabric", paint, t);
+        VehicleGlass(t, new Vector3(0f, 1.24f, 0.94f),
+                     new Vector3(1.42f, 0.52f, 0.06f),
+                     Quaternion.Euler(-18f, 0f, 0f));
+        VehicleGlass(t, new Vector3(0f, 1.24f, -1.18f),
+                     new Vector3(1.42f, 0.48f, 0.06f),
+                     Quaternion.Euler(16f, 0f, 0f));
+        for (int s = -1; s <= 1; s += 2)
+        {
+            VehicleGlass(t, new Vector3(s * 0.83f, 1.24f, -0.12f),
+                         new Vector3(0.05f, 0.46f, 1.78f));
+            PropBox("SedanMirror", new Vector3(s * 1.0f, 1.16f, 0.82f),
+                    new Vector3(0.08f, 0.20f, 0.14f), "metal",
+                    new Color(0.12f, 0.13f, 0.15f), t);
+            Wheel(t, new Vector3(s * 0.84f, 0.38f, 1.48f), 0.38f, 0.28f);
+            Wheel(t, new Vector3(s * 0.84f, 0.38f, -1.48f), 0.38f, 0.28f);
+            PropBox("Headlight", new Vector3(s * 0.60f, 0.76f, 2.25f),
+                    new Vector3(0.44f, 0.20f, 0.07f), "glass",
+                    new Color(1.05f, 0.95f, 0.70f), t);
+            PropBox("TailLight", new Vector3(s * 0.62f, 0.80f, -2.25f),
+                    new Vector3(0.46f, 0.18f, 0.07f), "fabric",
+                    new Color(0.85f, 0.14f, 0.10f), t);
+        }
+        PropBox("SedanGrille", new Vector3(0f, 0.68f, 2.25f),
+                new Vector3(0.70f, 0.26f, 0.07f), "metal",
+                new Color(0.16f, 0.17f, 0.19f), t);
+        PropBox("SedanBumperF", new Vector3(0f, 0.42f, 2.30f),
+                new Vector3(1.88f, 0.20f, 0.15f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("SedanBumperR", new Vector3(0f, 0.42f, -2.30f),
+                new Vector3(1.88f, 0.20f, 0.15f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+    }
+
+    void Motorbike(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.55f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_Motorbike", pos, yaw,
+            new Vector3(0.7f, 1.25f, 2.1f), new Vector3(0f, 0.62f, 0f));
+        var t = v.transform;
+        Wheel(t, new Vector3(0f, 0.34f, 0.78f), 0.34f, 0.13f);
+        Wheel(t, new Vector3(0f, 0.34f, -0.78f), 0.34f, 0.15f);
+        Beam(new Vector3(0f, 0.38f, -0.72f), new Vector3(0f, 0.72f, -0.05f),
+             0.055f, "fabric", paint, t);
+        Beam(new Vector3(0f, 0.72f, -0.05f), new Vector3(0f, 0.98f, 0.58f),
+             0.055f, "fabric", paint, t);
+        Beam(new Vector3(0f, 0.98f, 0.58f), new Vector3(0f, 0.36f, 0.78f),
+             0.045f, "metal", new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("BikeTank", new Vector3(0f, 0.84f, 0.22f),
+                new Vector3(0.34f, 0.28f, 0.62f), "fabric", paint, t,
+                Quaternion.Euler(-8f, 0f, 0f));
+        PropBox("BikeSeat", new Vector3(0f, 0.86f, -0.42f),
+                new Vector3(0.36f, 0.14f, 0.72f), "fabric",
+                new Color(0.10f, 0.10f, 0.11f), t);
+        PropBox("BikeEngine", new Vector3(0f, 0.42f, 0.02f),
+                new Vector3(0.38f, 0.34f, 0.52f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        Beam(new Vector3(-0.34f, 1.08f, 0.52f),
+             new Vector3(0.34f, 1.08f, 0.52f), 0.035f, "metal",
+             new Color(0.58f, 0.61f, 0.65f), t);
+        var lamp = Part("BikeHeadlight", MeshGen.Sphere(0.13f, 12, 9),
+            new Vector3(0f, 0.96f, 0.72f), Vector3.one, "glass",
+            new Color(1.05f, 0.95f, 0.70f), Vector2.one,
+            NZMatKind.Diffuse, t);
+        PropBox("BikeExhaust", new Vector3(0.24f, 0.38f, -0.42f),
+                new Vector3(0.11f, 0.11f, 0.82f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("BikeRearRack", new Vector3(0f, 0.96f, -0.86f),
+                new Vector3(0.44f, 0.05f, 0.36f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+    }
+
+    void TukTuk(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.55f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_TukTuk", pos, yaw,
+            new Vector3(1.7f, 1.95f, 3.1f), new Vector3(0f, 0.98f, 0f));
+        var t = v.transform;
+        Wheel(t, new Vector3(0f, 0.32f, 1.18f), 0.32f, 0.14f);
+        Wheel(t, new Vector3(-0.72f, 0.34f, -0.92f), 0.34f, 0.18f);
+        Wheel(t, new Vector3(0.72f, 0.34f, -0.92f), 0.34f, 0.18f);
+        PropBox("TukBody", new Vector3(0f, 0.62f, -0.55f),
+                new Vector3(1.58f, 0.62f, 1.85f), "fabric", paint, t);
+        PropBox("TukNose", new Vector3(0f, 0.78f, 0.82f),
+                new Vector3(0.72f, 0.72f, 0.78f), "fabric", paint, t,
+                Quaternion.Euler(-10f, 0f, 0f));
+        VehicleGlass(t, new Vector3(0f, 1.42f, 0.62f),
+                     new Vector3(1.18f, 0.72f, 0.06f),
+                     Quaternion.Euler(-14f, 0f, 0f));
+        PropBox("TukCanopy", new Vector3(0f, 1.92f, -0.42f),
+                new Vector3(1.68f, 0.12f, 2.05f), "fabric",
+                new Color(0.16f, 0.20f, 0.24f), t);
+        for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2)
+            PropBox("TukPost",
+                    new Vector3(sx * 0.76f, 1.42f, -0.42f + sz * 0.92f),
+                    new Vector3(0.08f, 1.05f, 0.08f), "metal",
+                    new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("TukBench", new Vector3(0f, 0.98f, -0.95f),
+                new Vector3(1.34f, 0.18f, 0.52f), "fabric",
+                new Color(0.45f, 0.20f, 0.16f), t);
+        PropBox("TukBackrest", new Vector3(0f, 1.28f, -1.28f),
+                new Vector3(1.34f, 0.62f, 0.14f), "fabric",
+                new Color(0.45f, 0.20f, 0.16f), t);
+        PropBox("TukDriverSeat", new Vector3(0f, 0.92f, 0.18f),
+                new Vector3(0.52f, 0.16f, 0.48f), "fabric",
+                new Color(0.10f, 0.10f, 0.11f), t);
+        Beam(new Vector3(-0.32f, 1.12f, 0.62f),
+             new Vector3(0.32f, 1.12f, 0.62f), 0.035f, "metal",
+             new Color(0.58f, 0.61f, 0.65f), t);
+        var lamp = Part("TukHeadlight", MeshGen.Sphere(0.15f, 12, 9),
+            new Vector3(0f, 0.96f, 1.24f), Vector3.one, "glass",
+            new Color(1.05f, 0.95f, 0.70f), Vector2.one,
+            NZMatKind.Diffuse, t);
+        for (int s = -1; s <= 1; s += 2)
+            PropBox("TukTailLight", new Vector3(s * 0.58f, 0.78f, -1.50f),
+                    new Vector3(0.28f, 0.18f, 0.07f), "fabric",
+                    new Color(0.85f, 0.14f, 0.10f), t);
     }
 
     // ---------- vegetation / props ----------
@@ -1715,9 +2038,9 @@ public class MapBuilder : MonoBehaviour
         }
         // Living crown: 15 curved fronds in three tiers — upright
         // spear leaves, mid arc, old drooping — varied length/tint.
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 19; i++)
         {
-            float a = i / 15f * 360f + UnityEngine.Random.Range(-11f, 11f);
+            float a = i / 19f * 360f + UnityEngine.Random.Range(-11f, 11f);
             int tier = i % 3;
             float lift = tier == 0 ? UnityEngine.Random.Range(30f, 48f)
                        : tier == 1 ? UnityEngine.Random.Range(10f, 26f)
@@ -1817,7 +2140,7 @@ public class MapBuilder : MonoBehaviour
             blob.transform.localRotation =
                 Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
             RefreshMerge(blob);
-            FoliageCards(c, r * 0.92f, 2, s * 0.78f, tree.transform);
+            FoliageCards(c, r * 0.92f, 3, s * 0.78f, tree.transform);
         }
         if (UnityEngine.Random.value < 0.45f) // fruit dots (mango-like)
             for (int i = 0; i < 7; i++)

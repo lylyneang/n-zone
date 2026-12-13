@@ -77,32 +77,113 @@ public class LootItem : MonoBehaviour
             case LootKind.Medkit: BuildMedkit(accent); break;
             case LootKind.Armour: BuildArmour(accent); break;
         }
+        MergeVisual();
+    }
+
+    // Merge detail parts by material: a detailed gun is ~4 draw
+    // calls, not 15 (Y21). Originals disabled, names kept for tests.
+    void MergeVisual()
+    {
+        var byMat = new System.Collections.Generic.Dictionary<
+            Material, System.Collections.Generic.List<CombineInstance>>();
+        foreach (var rend in visual.GetComponentsInChildren<MeshRenderer>())
+        {
+            if (rend.gameObject.name == "TierRing") continue;
+            var filter = rend.GetComponent<MeshFilter>();
+            if (filter == null || rend.sharedMaterial == null) continue;
+            if (!byMat.TryGetValue(rend.sharedMaterial, out var list))
+                byMat[rend.sharedMaterial] = list =
+                    new System.Collections.Generic.List<CombineInstance>();
+            list.Add(new CombineInstance
+            {
+                mesh = filter.sharedMesh,
+                transform = visual.worldToLocalMatrix *
+                            rend.transform.localToWorldMatrix,
+            });
+            rend.enabled = false;
+        }
+        int i = 0;
+        foreach (var kv in byMat)
+        {
+            var mesh = new Mesh { name = "LootMerged" };
+            mesh.CombineMeshes(kv.Value.ToArray(), true, true);
+            var go = new GameObject("LootMerged_" + (i++));
+            go.transform.SetParent(visual, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = kv.Key;
+        }
     }
 
     void BuildWeapon(Color accent)
     {
-        // Readable rifle silhouette: receiver, barrel, magazine, stock.
-        bool longGun = weaponType == WeaponType.Sniper || weaponType == WeaponType.AR;
-        float len = weaponType == WeaponType.Pistol ? 0.42f
-                  : weaponType == WeaponType.Sniper ? 1.25f
-                  : longGun ? 1.0f : 0.8f;
-        var dark = new Color(0.16f, 0.17f, 0.19f);
-        Part("Receiver", MeshGen.Box(0.09f, 0.14f, len * 0.55f),
-            Vector3.zero, Quaternion.identity, dark);
-        Part("Barrel", MeshGen.TaperedCyl(0.025f, 0.02f, len * 0.5f, 8),
-            new Vector3(0f, 0.03f, len * 0.5f),
-            Quaternion.Euler(90f, 0f, 0f), dark);
-        Part("Magazine", MeshGen.Box(0.07f, 0.26f, 0.11f),
-            new Vector3(0f, -0.16f, len * 0.08f),
-            Quaternion.Euler(12f, 0f, 0f), accent);
+        // Detailed original weapon models per type: receiver,
+        // handguard + rails, barrel/muzzle, magazine, grip, stock,
+        // sights/scope — metal + polymer textures, tier accent.
+        float len = weaponType == WeaponType.Pistol ? 0.46f
+                  : weaponType == WeaponType.Sniper ? 1.35f
+                  : weaponType == WeaponType.AR ? 1.05f
+                  : weaponType == WeaponType.Shotgun ? 0.95f : 0.82f;
+        var dark = new Color(1.70f, 1.80f, 1.95f);
+        var polymer = new Color(1.90f, 1.85f, 1.70f);
+        PartTex("Receiver", MeshGen.SoftBox(0.10f, 0.16f, len * 0.52f),
+            Vector3.zero, Quaternion.identity, "gunMetal", dark);
+        PartTex("Handguard",
+            MeshGen.SoftBox(0.11f, 0.13f, len * 0.34f),
+            new Vector3(0f, 0.01f, len * 0.34f), Quaternion.identity,
+            "gunPolymer", polymer);
+        for (int i = 0; i < 5; i++) // top rail teeth
+            PartTex("RailTooth", MeshGen.Box(0.07f, 0.035f, 0.045f),
+                new Vector3(0f, 0.105f, -len * 0.18f + i * len * 0.11f),
+                Quaternion.identity, "gunMetal", dark);
+        PartTex("Barrel",
+            MeshGen.TaperedCyl(0.028f, 0.024f, len * 0.42f, 10),
+            new Vector3(0f, 0.035f, len * 0.58f),
+            Quaternion.Euler(90f, 0f, 0f), "gunMetal", dark);
+        PartTex("Muzzle",
+            MeshGen.TaperedCyl(0.042f, 0.042f, 0.10f, 10),
+            new Vector3(0f, 0.035f, len * 0.80f),
+            Quaternion.Euler(90f, 0f, 0f), "gunMetal",
+            weaponType == WeaponType.SMG ? accent : dark);
         if (weaponType != WeaponType.Pistol)
-            Part("Stock", MeshGen.Box(0.08f, 0.16f, len * 0.3f),
-                new Vector3(0f, -0.03f, -len * 0.4f),
-                Quaternion.Euler(-8f, 0f, 0f), new Color(0.35f, 0.24f, 0.16f));
-        if (weaponType == WeaponType.Sniper)
-            Part("Scope", MeshGen.TaperedCyl(0.045f, 0.045f, 0.24f, 8),
-                new Vector3(0f, 0.13f, 0.02f),
-                Quaternion.Euler(90f, 0f, 0f), accent);
+        {
+            PartTex("Magazine", MeshGen.SoftBox(0.08f, 0.30f, 0.12f),
+                new Vector3(0f, -0.19f, len * 0.08f),
+                Quaternion.Euler(14f, 0f, 0f), "gunPolymer", accent);
+            PartTex("Stock", MeshGen.SoftBox(0.09f, 0.18f, len * 0.32f),
+                new Vector3(0f, -0.02f, -len * 0.40f),
+                Quaternion.Euler(-7f, 0f, 0f), "gunPolymer", polymer);
+            PartTex("ForeGrip", MeshGen.SoftBox(0.07f, 0.16f, 0.08f),
+                new Vector3(0f, -0.12f, len * 0.34f),
+                Quaternion.Euler(10f, 0f, 0f), "gunPolymer", polymer);
+        }
+        PartTex("Grip", MeshGen.SoftBox(0.08f, 0.22f, 0.09f),
+            new Vector3(0f, -0.16f, -len * 0.14f),
+            Quaternion.Euler(18f, 0f, 0f), "gunPolymer", polymer);
+        if (weaponType == WeaponType.Shotgun)
+            PartTex("Pump", MeshGen.SoftBox(0.12f, 0.11f, 0.24f),
+                new Vector3(0f, -0.06f, len * 0.42f), Quaternion.identity,
+                "wood", new Color(0.62f, 0.44f, 0.28f));
+        if (weaponType == WeaponType.Sniper || weaponType == WeaponType.AR)
+        {
+            PartTex("Scope",
+                MeshGen.TaperedCyl(0.05f, 0.05f, 0.28f, 12),
+                new Vector3(0f, 0.17f, 0.02f),
+                Quaternion.Euler(90f, 0f, 0f), "gunMetal", dark);
+            PartTex("ScopeLens",
+                MeshGen.TaperedCyl(0.042f, 0.042f, 0.02f, 12),
+                new Vector3(0f, 0.17f, 0.17f),
+                Quaternion.Euler(90f, 0f, 0f), "glass",
+                new Color(0.35f, 0.75f, 0.95f));
+        }
+        else
+        {
+            PartTex("RearSight", MeshGen.Box(0.05f, 0.09f, 0.05f),
+                new Vector3(0f, 0.13f, -len * 0.16f), Quaternion.identity,
+                "gunMetal", dark);
+            PartTex("FrontSight", MeshGen.Box(0.035f, 0.10f, 0.035f),
+                new Vector3(0f, 0.12f, len * 0.52f), Quaternion.identity,
+                "gunMetal", accent);
+        }
     }
 
     void BuildAmmo(Color accent)
@@ -143,6 +224,19 @@ public class LootItem : MonoBehaviour
             new Vector3(0f, 0.10f, 0.14f), Quaternion.identity, accent);
         Part("ShoulderStrap", MeshGen.Box(0.44f, 0.08f, 0.36f),
             new Vector3(0f, 0.34f, 0f), Quaternion.identity, accent);
+    }
+
+    GameObject PartTex(string name, Mesh mesh, Vector3 pos,
+        Quaternion rot, string tex, Color color)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(visual, false);
+        go.transform.localPosition = pos;
+        go.transform.localRotation = rot;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>();
+        NZoneMaterials.Apply(go, tex, color, Vector2.one);
+        return go;
     }
 
     GameObject Part(string name, Mesh mesh, Vector3 pos,

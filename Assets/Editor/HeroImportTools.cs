@@ -110,9 +110,11 @@ public class HeroImportPostprocessor : AssetPostprocessor
                           .ToLowerInvariant();
         // Face/atlas sheets carry the close-up detail; everything else
         // is capped at 512 to protect the Y21's memory bandwidth.
-        int maxSize = (name.Contains("face") || name.Contains("jacket") ||
-                       name.Contains("atlas") || name.Contains("body"))
-            ? 1024 : 512;
+        bool isHead = name.EndsWith("_head");
+        int maxSize = (isHead || name.Contains("face") ||
+                       name.Contains("jacket") || name.Contains("atlas") ||
+                       name.Contains("body")) ? 1024 : 512;
+        importer.mipMapBias = isHead ? -0.35f : 0f;
         importer.maxTextureSize = maxSize;
         // Android: ASTC (supported by PowerVR GE8320 / GLES3). 4x4 for
         // the face/atlas (quality where the player looks), 6x6 for the
@@ -120,10 +122,12 @@ public class HeroImportPostprocessor : AssetPostprocessor
         var android = importer.GetPlatformTextureSettings("Android");
         android.overridden = true;
         android.maxTextureSize = maxSize;
-        android.format = maxSize > 512
+        // Face detail gets ASTC 4x4 at full quality; body/gear
+        // use 6x6 to keep the Y21 memory budget balanced.
+        android.format = isHead
             ? TextureImporterFormat.ASTC_4x4
             : TextureImporterFormat.ASTC_6x6;
-        android.compressionQuality = 50;
+        android.compressionQuality = isHead ? 100 : 50;
         importer.SetPlatformTextureSettings(android);
     }
 }

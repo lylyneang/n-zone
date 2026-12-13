@@ -35,7 +35,8 @@ public static class HeroFactory
     static Texture2D[] allHeroTextures;
     static readonly HashSet<string> loggedAssets = new HashSet<string>();
 
-    public static GameObject Build(CharacterData data, string name)
+    public static GameObject Build(CharacterData data, string name,
+                                   bool forceLod0 = false)
     {
         string asset = !string.IsNullOrEmpty(data.heroAsset)
             ? data.heroAsset : data.characterName;
@@ -57,7 +58,7 @@ public static class HeroFactory
         GameObject root = null;
         try
         {
-            root = BuildSculpted(data, name, prefab, used, placeholder);
+            root = BuildSculpted(data, name, prefab, used, placeholder, forceLod0);
             return root;
         }
         catch (Exception e)
@@ -82,7 +83,7 @@ public static class HeroFactory
 
     static GameObject BuildSculpted(CharacterData data, string name,
                                     GameObject prefab, string used,
-                                    bool placeholder)
+                                    bool placeholder, bool forceLod0 = false)
     {
         var root = new GameObject(name);
         var instance = UnityEngine.Object.Instantiate(prefab);
@@ -274,7 +275,7 @@ public static class HeroFactory
         headSphere.radius = 0.17f;
 
         // --- LODGroup: LOD0/1/2 if the FBX has them, else single ---
-        SetupLodGroup(root, instance, rifle, blobRenderer);
+        SetupLodGroup(root, instance, rifle, blobRenderer, forceLod0);
 
         // --- Driver ---
         var driver = root.AddComponent<HeroAnimatorDriver>();
@@ -303,7 +304,8 @@ public static class HeroFactory
     static readonly Vector3 RifleHandEuler = new Vector3(0f, 0f, 0f);
 
     static void SetupLodGroup(GameObject root, GameObject instance,
-                              GameObject rifle, Renderer blobRenderer)
+                              GameObject rifle, Renderer blobRenderer,
+                              bool forceLod0 = false)
     {
         var byLevel = new Dictionary<int, List<Renderer>>();
         bool hasLods = false;
@@ -345,6 +347,7 @@ public static class HeroFactory
             group.SetLODs(new[] { new LOD(0f, lod0.ToArray()) });
         }
         group.RecalculateBounds();
+        if (forceLod0) group.ForceLOD(0);
     }
 
     static int LodLevelOf(string objectName)
@@ -610,6 +613,27 @@ public static class HeroFactory
         Part(polymer, MeshGen.SoftBox(0.04f, 0.09f, 0.05f),
              new Vector3(0f, -0.045f, 0.28f), new Vector3(10f, 0f, 0f), Vector3.one);
 
+        // Rail teeth, ejection port, charging handle, sling mounts,
+        // scope lens ring, muzzle slots — close-up detail.
+        for (int i = 0; i < 7; i++)
+            Part(metal, MeshGen.Box(0.045f, 0.018f, 0.03f),
+                 new Vector3(0f, 0.088f, -0.14f + i * 0.075f),
+                 Vector3.zero, Vector3.one);
+        Part(metal, MeshGen.Box(0.012f, 0.035f, 0.11f),
+             new Vector3(0.032f, 0.045f, 0.02f), Vector3.zero, Vector3.one);
+        Part(metal, MeshGen.Box(0.07f, 0.018f, 0.035f),
+             new Vector3(0f, 0.075f, -0.20f), Vector3.zero, Vector3.one);
+        Part(metal, MeshGen.TaperedCyl(0.030f, 0.030f, 0.018f, 12),
+             new Vector3(0f, 0.115f, 0.095f), new Vector3(90f, 0f, 0f),
+             Vector3.one);
+        for (int i = 0; i < 3; i++)
+            Part(polymer, MeshGen.Box(0.066f, 0.014f, 0.05f),
+                 new Vector3(0f, 0.005f + i * 0.035f, 0.24f),
+                 Vector3.zero, Vector3.one);
+        Part(polymer, MeshGen.SoftBox(0.052f, 0.03f, 0.16f),
+             new Vector3(0f, -0.055f, -0.34f), new Vector3(-7f, 0f, 0f),
+             Vector3.one);
+
         void Finish(List<CombineInstance> parts, string tex, Color tint,
                     string partName)
         {
@@ -625,8 +649,8 @@ public static class HeroFactory
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }
-        Finish(metal, "gunMetal", new Color(0.85f, 0.87f, 0.9f), "RifleMetal");
-        Finish(polymer, "gunPolymer", new Color(0.32f, 0.33f, 0.35f),
+        Finish(metal, "gunMetal", new Color(1.55f, 1.65f, 1.80f), "RifleMetal");
+        Finish(polymer, "gunPolymer", new Color(1.35f, 1.32f, 1.28f),
                "RiflePolymer");
         return rifle;
     }

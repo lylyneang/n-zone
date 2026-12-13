@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.UI;
 
 public class PlayTestRunner : MonoBehaviour
 {
@@ -50,7 +51,11 @@ public class PlayTestRunner : MonoBehaviour
     bool hasGraphics;
     bool screenshotDone;
     float playerAnimTimeAtStart = -1f;
+    float lobbyAnimTimeAtStart = -1f;
+    int lobbyPanelStep;
     float[] botAnimTimesAtStart;
+    Vector3 hudMoveStart;
+    int hudAmmoBefore;
 
     void Start()
     {
@@ -131,6 +136,40 @@ public class PlayTestRunner : MonoBehaviour
             Check(menu != null && menu.LobbyReady && menu.LobbyBackdropPresent &&
                   menu.LobbyHeroName.Length > 0,
                 $"lobby 3D hero + backdrop ready ({(menu != null ? menu.LobbyHeroName : "?")})");
+            if (menu != null) lobbyAnimTimeAtStart = menu.LobbyHeroAnimTime;
+            var profileBtn = GameObject.Find("ProfileButton");
+            var shopBtn = GameObject.Find("ShopButton");
+            var settingsBtn = GameObject.Find("SettingsButton");
+            var inviteBtn = GameObject.Find("InviteFriendsButton");
+            bool topLayout = profileBtn != null && shopBtn != null &&
+                settingsBtn != null &&
+                profileBtn.GetComponent<RectTransform>().anchorMin.y > 0.9f &&
+                shopBtn.GetComponent<RectTransform>().anchorMin.y > 0.9f &&
+                settingsBtn.GetComponent<RectTransform>().anchorMin.y > 0.9f;
+            bool bottomInvite = inviteBtn != null &&
+                inviteBtn.GetComponent<RectTransform>().anchorMin.y < 0.1f;
+            Check(menu != null && menu.LobbyProfileVisible &&
+                  menu.LobbyShopVisible && menu.LobbySettingsVisible &&
+                  topLayout,
+                "lobby TOP has profile + shop + setting");
+            Check(menu != null && menu.LobbyInviteVisible && bottomInvite,
+                "lobby BOTTOM has invite friends");
+            Check(menu != null && menu.LobbyHeroAnimated &&
+                  menu.LobbyHeroAnimTime >= 0f,
+                "lobby CENTRE hero is animated");
+            bool panelsOk = false;
+            if (menu != null)
+            {
+                panelsOk = true;
+                foreach (string panelName in new[] { "profile", "shop", "settings", "invite" })
+                {
+                    menu.OpenLobbyPanel(panelName);
+                    panelsOk &= menu.LobbyPanelOpen(panelName);
+                    menu.CloseLobbyPanels();
+                    panelsOk &= menu.OpenLobbyPanelName.Length == 0;
+                }
+            }
+            Check(panelsOk, "profile/shop/settings/invite panels open + close");
             if (hasGraphics)
             {
                 CaptureTo("/tmp/nzone-lobby.png");
@@ -203,9 +242,11 @@ public class PlayTestRunner : MonoBehaviour
                 Check(Localization.Current == Language.Khmer && menu.PlayLabelSpriteVisible,
                     "Khmer play label sprite visible by default");
                 string[] khmerLabels = { "subtitle", "select", "difficulty",
-                    "easy", "normal", "hard", "fire", "wall", "pause",
+                    "easy", "normal", "hard", "fire", "wall",
                     "resume", "play_again", "menu", "continue", "error",
-                    "loading", "reload", "step_start" };
+                    "loading", "reload", "step_start", "profile", "shop",
+                    "settings", "invite_friends", "close", "coming_soon", "run", "quit",
+                    "quality", "language", "item_sokha_gold" };
                 int kmVisible = 0;
                 foreach (var key in khmerLabels)
                     if (menu.LabelSpriteVisible(key)) kmVisible++;
@@ -258,10 +299,10 @@ public class PlayTestRunner : MonoBehaviour
 
             if (hasGraphics)
             {
-                // Give ScreenCapture a few frames to write the lobby
-                // UI shot before Play replaces it with loading.
-                phase = 4;
+                // Tour the new lobby panels for screenshots, then Play.
+                phase = 5;
                 phaseT = 0f;
+                lobbyPanelStep = 0;
             }
             else
             {
@@ -270,12 +311,38 @@ public class PlayTestRunner : MonoBehaviour
                 phaseT = 0f;
             }
         }
-        else if (phase == 4 && phaseT > 0.6f)
+        else if (phase == 5 && phaseT > 0.45f)
         {
             var menu = FindObjectOfType<MenuUI>();
-            if (menu != null) menu.PressPlay();
-            phase = 1;
-            phaseT = 0f;
+            string[] panelNames = { "profile", "shop", "settings", "invite" };
+            if (menu != null && lobbyPanelStep < panelNames.Length)
+            {
+                menu.OpenLobbyPanel(panelNames[lobbyPanelStep]);
+                ScreenCapture.CaptureScreenshot(
+                    "/tmp/nzone-lobby-" + panelNames[lobbyPanelStep] + ".png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length)
+            {
+                menu.CloseLobbyPanels();
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-ui.png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else
+            {
+                if (menu != null)
+                {
+                    Check(menu.LobbyHeroAnimTime > lobbyAnimTimeAtStart ||
+                          menu.LobbyHeroAnimTime < lobbyAnimTimeAtStart,
+                        $"lobby centre hero animation advances ({lobbyAnimTimeAtStart:0.00} -> {menu.LobbyHeroAnimTime:0.00})");
+                    menu.CloseLobbyPanels();
+                    menu.PressPlay();
+                }
+                phase = 1;
+                phaseT = 0f;
+            }
         }
         else if (phase == 1)
         {
@@ -755,6 +822,77 @@ public class PlayTestRunner : MonoBehaviour
                     "player grounded after moving");
             }
 
+            // Vehicles (parked cover) + weapon models + merged
+            // scenery draw calls sane for the Vivo Y21.
+            int vehicles = 0, vehicleColliders = 0;
+            foreach (var go in FindObjectsOfType<GameObject>())
+                if (go.name.StartsWith("Vehicle_"))
+                {
+                    vehicles++;
+                    if (go.GetComponent<Collider>() != null)
+                        vehicleColliders++;
+                }
+            int merged = 0;
+            foreach (var go in FindObjectsOfType<GameObject>())
+                if (go.name.StartsWith("MergedStatic_")) merged++;
+            Check(vehicles >= 8 && vehicleColliders == vehicles,
+                $"vehicles present with cover colliders ({vehicles})");
+            Check(merged > 0 && merged < 280,
+                $"merged scenery draw calls sane ({merged})");
+            int lootWeapons = 0, lootReceivers = 0;
+            foreach (var loot in FindObjectsOfType<LootItem>())
+                if (loot.kind == LootKind.Weapon)
+                {
+                    lootWeapons++;
+                    if (FindDeep(loot.transform, "Receiver") != null)
+                        lootReceivers++;
+                }
+            Check(lootWeapons > 0 && lootReceivers == lootWeapons,
+                $"loot weapon models detailed ({lootWeapons})");
+
+            // Lyly's in-game layout: TOP profile + settings,
+            // BOTTOM-LEFT circular joystick, RIGHT round FIRE.
+            var menuHud = FindObjectOfType<MenuUI>();
+            var hudProfile = GameObject.Find("HudProfileCard");
+            var hudSettings = GameObject.Find("HudSettingsButton");
+            var joy = GameObject.Find("JoystickBase");
+            var fireBtn = GameObject.Find("FireButton");
+            var minimapObj = GameObject.Find("Minimap");
+            bool hudLayout = menuHud != null && menuHud.HudProfileVisible &&
+                menuHud.HudSettingsVisible && menuHud.HudJoystickVisible &&
+                menuHud.HudFireVisible && hudProfile != null &&
+                hudSettings != null && joy != null && fireBtn != null &&
+                hudProfile.GetComponent<RectTransform>().anchorMin ==
+                    new Vector2(0f, 1f) &&
+                hudSettings.GetComponent<RectTransform>().anchorMin ==
+                    new Vector2(1f, 1f) &&
+                joy.GetComponent<RectTransform>().anchorMin == Vector2.zero &&
+                fireBtn.GetComponent<RectTransform>().anchorMin ==
+                    new Vector2(1f, 0f) &&
+                Mathf.Abs(fireBtn.GetComponent<RectTransform>().sizeDelta.x -
+                    fireBtn.GetComponent<RectTransform>().sizeDelta.y) < 1f &&
+                minimapObj != null && minimapObj.activeInHierarchy &&
+                hud != null && hud.hpBarFill != null;
+            Check(hudLayout,
+                "in-game TOP profile+settings, BOTTOM-LEFT joystick, RIGHT round FIRE, minimap + HP bar");
+            var mobile = FindObjectOfType<MobileControls>();
+            var playerCtl = player != null
+                ? player.GetComponent<PlayerController>() : null;
+            if (mobile != null && player != null && weapon != null)
+            {
+                hudMoveStart = player.transform.position;
+                hudAmmoBefore = weapon.AmmoInMag;
+                mobile.SetStick(new Vector2(0f, 1f));
+                Check(MobileControls.IsRunning &&
+                      MobileControls.StickMagnitude > 0.99f,
+                    "joystick pushed fully = RUN state");
+                mobile.OnFireDown();
+                Check(MobileControls.FireHeld, "FIRE button held state");
+            }
+            else Check(false, "mobile controls present for HUD test");
+            if (hasGraphics)
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-hud.png");
+
             var menuNow = FindObjectOfType<MenuUI>();
             Check(menuNow != null && menuNow.HudVisible &&
                   !menuNow.LoadingCanvasVisible && !menuNow.MenuVisible,
@@ -836,6 +974,21 @@ public class PlayTestRunner : MonoBehaviour
                             new Vector3(0f, 0.95f, -110f));
                         foreach (var hero in lineup) Destroy(hero);
                     }
+                    Scenic("/tmp/nzone-road.png",
+                        new Vector3(7f, 3.2f, -58f),
+                        new Vector3(2f, 1f, -28f));
+                    Scenic("/tmp/nzone-car.png",
+                        new Vector3(15.5f, 2.6f, -27.5f),
+                        new Vector3(9f, 0.9f, -34f));
+                    var gunLoot = new GameObject("GunCloseupLoot");
+                    gunLoot.transform.position = new Vector3(0f, 0.65f, -106f);
+                    gunLoot.transform.localScale = Vector3.one * 2.2f;
+                    gunLoot.AddComponent<LootItem>().Configure(
+                        LootKind.Weapon, WeaponType.AR, 30, 2);
+                    Scenic("/tmp/nzone-gun.png",
+                        new Vector3(1.9f, 1.45f, -103.9f),
+                        new Vector3(0f, 0.62f, -106f));
+                    Destroy(gunLoot);
                     camT.SetParent(savedParent, false);
                     camT.localPosition = savedPos;
                     camT.localRotation = savedRot;
@@ -853,6 +1006,90 @@ public class PlayTestRunner : MonoBehaviour
                 Check(screenshotDone && File.Exists("/tmp/nzone-playtest.png"),
                     "rendered screenshot captured for pixel check");
 
+            // Joystick movement + run + FIRE actually played.
+            var playerHud = GameObject.Find("Player");
+            var weaponHud = playerHud != null
+                ? playerHud.GetComponent<WeaponSystem>() : null;
+            var mobileHud = FindObjectOfType<MobileControls>();
+            float hudMoved = playerHud != null
+                ? Vector3.Distance(playerHud.transform.position,
+                    hudMoveStart) : 0f;
+            Check(hudMoved > 1.5f,
+                $"joystick RUN moved player ({hudMoved:0.0} m)");
+            Check(weaponHud != null &&
+                  weaponHud.AmmoInMag < hudAmmoBefore,
+                $"FIRE button shot (ammo {hudAmmoBefore} -> " +
+                $"{(weaponHud != null ? weaponHud.AmmoInMag : -1)})");
+            if (mobileHud != null)
+            {
+                mobileHud.SetStick(Vector2.zero);
+                mobileHud.OnFireUp();
+            }
+            Check(!MobileControls.IsRunning && !MobileControls.FireHeld,
+                "joystick/FIRE release cleanly");
+
+            // Red dot over a visible enemy + red hit marker.
+            GameObject bot1 = null;
+            for (int i = 1; i <= 11 && bot1 == null; i++)
+            {
+                var cand = FindBot(i);
+                var ch = cand != null ? cand.GetComponent<Health>() : null;
+                if (cand != null && ch != null && !ch.IsDead) bot1 = cand;
+            }
+            var hudNow = HUD.Instance;
+            if (playerHud != null && bot1 != null && hudNow != null &&
+                weaponHud != null && cam != null)
+            {
+                var botAi = bot1.GetComponent<BotAI>();
+                if (botAi != null) botAi.enabled = false;
+                bot1.GetComponent<Health>()?.Heal(100);
+                playerHud.transform.position = new Vector3(0f, 1f, -58f);
+                playerHud.transform.rotation = Quaternion.identity;
+                bot1.transform.position = new Vector3(0f, 1f, -44f);
+                bot1.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                Physics.SyncTransforms();
+                hudNow.UpdateEnemyMarkers(true);
+                Check(hudNow.VisibleEnemyMarkerCount > 0,
+                    $"red dot marker over visible enemy " +
+                    $"({hudNow.VisibleEnemyMarkerCount} visible)");
+                weaponHud.Equip(WeaponType.AR);
+                Vector3 chest = bot1.transform.position + Vector3.up * 1.3f;
+                bool hitFired = weaponHud.TryFire(
+                    cam.transform.position,
+                    (chest - cam.transform.position).normalized);
+                Check(hitFired && hudNow.HitMarkerVisible,
+                    "red hit marker on landed shot");
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-hud-reddot.png");
+            }
+            else Check(false, "player/bot/HUD present for red-dot test");
+
+            // Settings opens from in-game top-right button.
+            var settingsBtnObj = GameObject.Find("HudSettingsButton");
+            var settingsBtn = settingsBtnObj != null
+                ? settingsBtnObj.GetComponent<Button>() : null;
+            if (settingsBtn != null) settingsBtn.onClick.Invoke();
+            Check(GameManager.Instance != null &&
+                  GameManager.Instance.State == MatchState.Paused &&
+                  hudNow != null && hudNow.pausePanel != null &&
+                  hudNow.pausePanel.activeSelf,
+                "in-game settings opens pause/settings panel");
+            var resumeObj = GameObject.Find("ResumeButton");
+            var resumeBtn = resumeObj != null
+                ? resumeObj.GetComponent<Button>() : null;
+            if (resumeBtn != null) resumeBtn.onClick.Invoke();
+            Check(GameManager.Instance != null &&
+                  GameManager.Instance.State == MatchState.Playing,
+                "settings resume returns to match");
+
+            // Let the red-dot HUD screenshot capture this frame
+            // before pause/victory panels cover it.
+            phase = 35;
+            phaseT = 0f;
+        }
+        else if (phase == 35 && phaseT > 0.7f)
+        {
             // Pause works both ways.
             GameManager.Instance?.TogglePause(true);
             Check(GameManager.Instance != null &&

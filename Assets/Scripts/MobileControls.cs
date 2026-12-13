@@ -4,6 +4,7 @@
 // Desktop input (WASD/mouse) still works through PlayerController.
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 public class MobileControls : MonoBehaviour
 {
@@ -11,11 +12,16 @@ public class MobileControls : MonoBehaviour
     public static Vector2 LookDelta { get; private set; }
     public static bool FireHeld { get; private set; }
     public static bool WallPressed { get; private set; }
+    public static float StickMagnitude => MoveStick.magnitude;
+    public static bool IsRunning => StickMagnitude >= RunThreshold;
+    public const float RunThreshold = 0.82f;
 
     [Header("Joystick")]
     public RectTransform joystickBase;
     public RectTransform joystickKnob;
-    public float joystickRadius = 80f;
+    public float joystickRadius = 76f;
+    public Image runRing;
+    public GameObject runLabel;
 
     int moveTouchId = -1;
     int lookTouchId = -1;
@@ -31,11 +37,11 @@ public class MobileControls : MonoBehaviour
         {
             if (t.phase == TouchPhase.Began)
             {
-                if (IsLeftHalf(t.position) && moveTouchId < 0)
+                if (IsJoystickArea(t.position) && moveTouchId < 0)
                 {
                     moveTouchId = t.fingerId;
-                    // Anchor the joystick where the thumb landed.
-                    if (joystickBase != null) joystickBase.position = t.position;
+                    // Fixed circular joystick, bottom-left (Lyly's
+                    // layout): the base never jumps under the thumb.
                     UpdateStick(t.position);
                 }
                 else if (lookTouchId < 0) { lookTouchId = t.fingerId; lookLastPos = t.position; }
@@ -46,9 +52,7 @@ public class MobileControls : MonoBehaviour
                 else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
                 {
                     moveTouchId = -1;
-                    MoveStick = Vector2.zero;
-                    if (joystickKnob != null && joystickBase != null)
-                        joystickKnob.position = joystickBase.position;
+                    SetStick(Vector2.zero);
                 }
             }
             else if (t.fingerId == lookTouchId)
@@ -59,15 +63,39 @@ public class MobileControls : MonoBehaviour
         }
     }
 
-    bool IsLeftHalf(Vector2 pos) => pos.x < Screen.width * 0.45f;
+    bool IsJoystickArea(Vector2 pos) =>
+        pos.x < Screen.width * 0.45f && pos.y < Screen.height * 0.58f;
 
     void UpdateStick(Vector2 pos)
     {
-        if (joystickBase == null) { MoveStick = Vector2.zero; return; }
+        if (joystickBase == null) { SetStick(Vector2.zero); return; }
         Vector2 centre = (Vector2)joystickBase.position;
-        Vector2 delta = Vector2.ClampMagnitude(pos - centre, joystickRadius);
-        MoveStick = new Vector2(delta.x / joystickRadius, delta.y / joystickRadius);
-        if (joystickKnob != null) joystickKnob.position = centre + delta;
+        float scale = Mathf.Max(0.01f, joystickBase.lossyScale.x);
+        float radiusPx = joystickRadius * scale;
+        Vector2 delta = Vector2.ClampMagnitude(pos - centre, radiusPx);
+        SetStick(delta / radiusPx);
+    }
+
+    // Smooth analogue stick; outer zone = run/sprint with a
+    // glowing gold ring + RUN label so the state is unmistakable.
+    public void SetStick(Vector2 stick)
+    {
+        MoveStick = Vector2.ClampMagnitude(stick, 1f);
+        if (joystickKnob != null)
+            joystickKnob.anchoredPosition = MoveStick * joystickRadius;
+        RefreshRunVisual();
+    }
+
+    public void RefreshRunVisual()
+    {
+        bool running = IsRunning;
+        if (runRing != null)
+        {
+            var c = runRing.color;
+            c.a = running ? 0.95f : 0.28f;
+            runRing.color = c;
+        }
+        if (runLabel != null) runLabel.SetActive(running);
     }
 
     // Wired to UI Buttons in the Phnom scene.

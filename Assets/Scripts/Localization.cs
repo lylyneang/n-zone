@@ -73,7 +73,7 @@ public static class Localization
         // v1.3.0 bilingual-completeness additions:
         { "subtitle", "PHNOM  •  SOLO vs 11 BOTS" },
         { "easy", "Easy" }, { "normal", "Normal" }, { "hard", "Hard" },
-        { "menu", "MENU" }, { "continue", "Continue" }, { "fire", "FIRE" },
+        { "menu", "MENU" }, { "continue", "Continue" }, { "fire", "FIRE" }, { "run", "RUN" }, { "quit", "Quit" },
         { "sound_on", "SOUND: ON" }, { "sound_off", "SOUND: OFF" },
         { "vibrate_on", "VIBRATE: ON" }, { "vibrate_off", "VIBRATE: OFF" },
         { "play_again", "PLAY AGAIN" }, { "lang", "EN / KM" },
@@ -84,6 +84,21 @@ public static class Localization
         { "weapon_pistol", "Pistol" }, { "weapon_ar", "AR" },
         { "weapon_smg", "SMG" }, { "weapon_shotgun", "Shotgun" },
         { "weapon_sniper", "Sniper" },
+        // Lyly lobby layout: profile / shop / settings / invite.
+        { "profile", "Profile" }, { "shop", "Shop" },
+        { "settings", "Settings" }, { "invite_friends", "Invite Friends" },
+        { "close", "Close" }, { "level", "Level" }, { "coins", "Coins" },
+        { "matches", "Matches" }, { "wins", "Wins" },
+        { "selected_hero", "Selected Hero" },
+        { "coming_soon", "Coming Soon" },
+        { "quality", "Quality" }, { "quality_low", "Low" },
+        { "quality_medium", "Medium" }, { "language", "Language" },
+        { "invite_body", "Invite friends to play together" },
+        { "item_sokha_gold", "Sokha Gold Outfit" },
+        { "item_vannak_jungle", "Vannak Jungle Outfit" },
+        { "item_maly", "Maly Character" },
+        { "item_coins", "500 Coins" },
+        { "item_remove_ads", "Remove Ads" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -97,7 +112,7 @@ public static class Localization
         { "loading", "កំពុងផ្ទុក..." }, { "error", "កំហុស" },
         { "subtitle", "ភ្នំ • លេងម្នាក់ឯង ទល់នឹងបូត 11" },
         { "easy", "ងាយ" }, { "normal", "ធម្មតា" }, { "hard", "លំបាក" },
-        { "menu", "ម៉ឺនុយ" }, { "continue", "បន្ត" }, { "fire", "បាញ់" },
+        { "menu", "ម៉ឺនុយ" }, { "continue", "បន្ត" }, { "fire", "បាញ់" }, { "run", "រត់" }, { "quit", "ចាកចេញ" },
         { "sound_on", "សំឡេង៖ បើក" }, { "sound_off", "សំឡេង៖ បិទ" },
         { "vibrate_on", "រំញ័រ៖ បើក" }, { "vibrate_off", "រំញ័រ៖ បិទ" },
         { "play_again", "លេងម្ដងទៀត" }, { "lang", "EN / ខ្មែរ" },
@@ -108,6 +123,20 @@ public static class Localization
         { "weapon_pistol", "កាំភ្លើងខ្លី" }, { "weapon_ar", "កាំភ្លើងវែង" },
         { "weapon_smg", "កាំភ្លើង SMG" }, { "weapon_shotgun", "កាំភ្លើងបាញ់រាយ" },
         { "weapon_sniper", "កាំភ្លើងឆ្មក់" },
+        { "profile", "ប្រវត្តិរូប" }, { "shop", "ហាង" },
+        { "settings", "ការកំណត់" }, { "invite_friends", "អញ្ជើញមិត្តភក្តិ" },
+        { "close", "បិទ" }, { "level", "កម្រិត" }, { "coins", "កាក់" },
+        { "matches", "ការប្រកួត" }, { "wins", "ឈ្នះ" },
+        { "selected_hero", "តួអង្គដែលបានជ្រើស" },
+        { "coming_soon", "នឹងមកដល់ឆាប់ៗ" },
+        { "quality", "គុណភាព" }, { "quality_low", "ទាប" },
+        { "quality_medium", "មធ្យម" }, { "language", "ភាសា" },
+        { "invite_body", "អញ្ជើញមិត្តភក្តិមកលេងជាមួយគ្នា" },
+        { "item_sokha_gold", "ឈុតមាសសុខា" },
+        { "item_vannak_jungle", "ឈុតព្រៃវណ្ណៈ" },
+        { "item_maly", "តួអង្គម៉ាលី" },
+        { "item_coins", "កាក់ 500" },
+        { "item_remove_ads", "ដកការផ្សាយពាណិជ្ជកម្ម" },
     };
 
     public static string Get(string key)

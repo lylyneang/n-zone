@@ -40,6 +40,7 @@ Shader "NZone/Diffuse"
         _WrapRGB("Wrap RGB", Vector) = (0.35, 0.35, 0.35, 0)
         _DiffuseScale("Diffuse Scale", Range(0,1)) = 1
         _HairAniso("Hair Aniso", Range(0,1)) = 0
+        _Fill("Hero Fill", Range(0,0.4)) = 0
     }
     SubShader
     {
@@ -63,6 +64,7 @@ Shader "NZone/Diffuse"
             half4 _WrapRGB;
             half _DiffuseScale;
             half _HairAniso;
+            half _Fill;
 
             struct appdata
             {
@@ -124,6 +126,18 @@ Shader "NZone/Diffuse"
                 half3 sunCol = half3(1.14, 1.00, 0.80); // warmer late-afternoon sun
                 half3 col = albedo * (ambient * ao
                             + sunCol * diffRGB * (0.72 * (0.55 + 0.45 * ao)));
+
+                // Hero-only portrait fill (uniform is 0 for scenery):
+                // camera-facing people get soft warm frontal light
+                // instead of rendering as backlit silhouettes.
+                if (_Fill > 0.001)
+                {
+                    float3 fillDir = normalize(float3(-0.46, 0.42, -0.36));
+                    half fillAmt = saturate(dot(n, fillDir));
+                    fillAmt *= sqrt(fillAmt);
+                    col += albedo * fillAmt * _Fill
+                         * half3(1.0, 0.93, 0.84);
+                }
 
                 float3 h = normalize(sun + v);
                 half ndh = saturate(dot(n, h));

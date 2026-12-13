@@ -8,6 +8,7 @@
 // "HP: 100/100" string and the label sprite is hidden. MenuUI builds
 // the objects and wires the references; this class owns the values.
 using UnityEngine;
+using System.Collections.Generic;
 using UnityEngine.UI;
 
 public class HUD : MonoBehaviour
@@ -41,6 +42,30 @@ public class HUD : MonoBehaviour
     public Image weaponLabel;
     public GameObject reloadIndicator;  // container, toggled while reloading
     public Button languageButton;
+    public Image hpBarFill;
+    public RectTransform minimapPanel;
+    public RectTransform minimapPlayerDot;
+    public RectTransform minimapZoneRing;
+    public readonly List<RectTransform> minimapBotDots =
+        new List<RectTransform>();
+    float minimapTimer;
+    public readonly List<RectTransform> enemyMarkers =
+        new List<RectTransform>();
+    public readonly List<Text> enemyMarkerDistances =
+        new List<Text>();
+    public readonly List<RectTransform> edgeIndicators =
+        new List<RectTransform>();
+    public GameObject hitMarker;
+    public Text hitMarkerText;
+    float hitMarkerUntil;
+    public bool HitMarkerVisible => hitMarker != null &&
+        hitMarker.activeSelf;
+    public bool LastHitMarkerKill { get; private set; }
+    public int VisibleEnemyMarkerCount { get; private set; }
+    public int EdgeIndicatorCount { get; private set; }
+    readonly bool[] markerVisible = new bool[11];
+    readonly bool[] edgeVisible = new bool[11];
+    float markerTimer;
 
     // Cached values so a language toggle can re-render everything.
     int lastHp = 100, lastMaxHp = 100, lastArmour;
@@ -91,6 +116,16 @@ public class HUD : MonoBehaviour
 
     void ApplyHealth()
     {
+        if (hpBarFill != null)
+        {
+            float frac = lastMaxHp > 0
+                ? Mathf.Clamp01((float)lastHp / lastMaxHp) : 0f;
+            hpBarFill.fillAmount = frac;
+            hpBarFill.color = frac > 0.5f
+                ? new Color(0.25f, 0.85f, 0.35f, 1f)
+                : frac > 0.25f ? new Color(0.98f, 0.72f, 0.25f, 1f)
+                : new Color(0.90f, 0.25f, 0.18f, 1f);
+        }
         if (hpText == null) return;
         hpText.text = Khmer
             ? $": {lastHp}/{lastMaxHp}  +{lastArmour}"
@@ -202,8 +237,29 @@ public class HUD : MonoBehaviour
     // pulse stays on as a low-HP warning.
     public void FlashHurt() { hurtAlpha = 0.45f; }
 
+    public void ShowHitMarker(bool kill)
+    {
+        LastHitMarkerKill = kill;
+        hitMarkerUntil = Time.unscaledTime + (kill ? 0.55f : 0.28f);
+        if (hitMarker != null)
+        {
+            hitMarker.SetActive(true);
+            float scale = kill ? 1.55f : 1f;
+            hitMarker.transform.localScale = new Vector3(scale, scale, 1f);
+        }
+        if (hitMarkerText != null)
+            hitMarkerText.color = kill
+                ? new Color(1f, 0.72f, 0.16f, 1f)
+                : new Color(1f, 0.16f, 0.10f, 1f);
+    }
+
     void Update()
     {
+        UpdateMinimap();
+        UpdateEnemyMarkers(false);
+        if (hitMarker != null && hitMarker.activeSelf &&
+            Time.unscaledTime > hitMarkerUntil)
+            hitMarker.SetActive(false);
         if (hurtVignette == null) return;
         hurtAlpha = Mathf.Max(0f, hurtAlpha - Time.unscaledDeltaTime * 1.2f);
         float pulse = lastHp > 0 && lastHp < 30
@@ -213,6 +269,152 @@ public class HUD : MonoBehaviour
         if (Mathf.Abs(alpha - shownVignetteAlpha) < 0.002f) return;
         shownVignetteAlpha = alpha;
         hurtVignette.color = new Color(0.8f, 0.05f, 0.05f, alpha);
+    }
+
+    // Lightweight 2D minimap (no second camera/render texture —
+    // Y21-safe): gold player dot, red bot dots, zone ring.
+    void UpdateMinimap()
+    {
+        if (minimapPanel == null || !minimapPanel.gameObject.activeInHierarchy)
+            return;
+        minimapTimer -= Time.unscaledDeltaTime;
+        if (minimapTimer > 0f) return;
+        minimapTimer = 0.2f;
+        float size = minimapPanel.sizeDelta.x;
+        Vector2 ToMap(Vector3 w) => new Vector2(
+            Mathf.Clamp(w.x / 320f, -0.5f, 0.5f) * size,
+            Mathf.Clamp(w.z / 320f, -0.5f, 0.5f) * size);
+        var player = GameObject.Find("Player");
+        if (player != null && minimapPlayerDot != null)
+            minimapPlayerDot.anchoredPosition = ToMap(player.transform.position);
+        var zone = FindObjectOfType<ZoneManager>();
+        if (zone != null && minimapZoneRing != null)
+        {
+            minimapZoneRing.anchoredPosition = ToMap(zone.Centre);
+            float d = Mathf.Clamp(zone.CurrentRadius * 2f / 320f, 0f, 1.4f) * size;
+            minimapZoneRing.sizeDelta = new Vector2(d, d);
+        }
+        for (int i = 0; i < minimapBotDots.Count; i++)
+        {
+            var bot = GameObject.Find("Bot" + (i + 1));
+            var dot = minimapBotDots[i];
+            if (dot == null) continue;
+            var health = bot != null ? bot.GetComponent<Health>() : null;
+            var playerObj = GameObject.Find("Player");
+            float dist = bot != null && playerObj != null
+                ? Vector3.Distance(bot.transform.position,
+                    playerObj.transform.position) : 999f;
+            var botWeapon = bot != null
+                ? bot.GetComponent<WeaponSystem>() : null;
+            bool firing = botWeapon != null &&
+                Time.time - botWeapon.LastShotTime < 2.5f;
+            bool show = bot != null && health != null && !health.IsDead &&
+                (dist <= 60f || (firing && dist <= 90f));
+            dot.gameObject.SetActive(show);
+            if (show) dot.anchoredPosition = ToMap(bot.transform.position);
+        }
+    }
+
+    // Fair red enemy indicators: overhead red dot only with clear
+    // line of sight (no wall-hack); edge indicator only for very
+    // close or recently firing enemies off-screen.
+    public void UpdateEnemyMarkers(bool force)
+    {
+        if (enemyMarkers.Count == 0) return;
+        var cam = Camera.main;
+        var player = GameObject.Find("Player");
+        if (cam == null || player == null) return;
+        markerTimer -= Time.unscaledDeltaTime;
+        bool refreshVisibility = force || markerTimer <= 0f;
+        if (refreshVisibility) markerTimer = 0.08f;
+        int visibleCount = 0, edgeCount = 0;
+        for (int i = 0; i < 11 && i < enemyMarkers.Count; i++)
+        {
+            var bot = GameObject.Find("Bot" + (i + 1));
+            var health = bot != null ? bot.GetComponent<Health>() : null;
+            bool alive = bot != null && health != null && !health.IsDead;
+            float dist = alive ? Vector3.Distance(
+                bot.transform.position, player.transform.position) : 999f;
+            Vector3 head = alive ? bot.transform.position +
+                Vector3.up * 2.08f : Vector3.zero;
+            Vector3 screen = alive
+                ? cam.WorldToScreenPoint(head) : Vector3.zero;
+            bool onScreen = alive && screen.z > 0f &&
+                screen.x > 30f && screen.x < Screen.width - 30f &&
+                screen.y > 30f && screen.y < Screen.height - 30f;
+            if (refreshVisibility)
+            {
+                markerVisible[i] = false;
+                edgeVisible[i] = false;
+                if (alive && dist <= 80f && onScreen)
+                {
+                    Vector3 chest = bot.transform.position + Vector3.up * 1.3f;
+                    Vector3 origin = cam.transform.position;
+                    Vector3 toChest = chest - origin;
+                    var hits = Physics.RaycastAll(origin,
+                        toChest.normalized, toChest.magnitude);
+                    System.Array.Sort(hits,
+                        (a, b) => a.distance.CompareTo(b.distance));
+                    foreach (var hit in hits)
+                    {
+                        if (hit.collider.transform.root ==
+                            bot.transform.root)
+                        { markerVisible[i] = true; break; }
+                        if (hit.collider.GetComponentInParent<
+                                PlayerController>() != null) continue;
+                        break;
+                    }
+                }
+                var botWeapon = bot != null
+                    ? bot.GetComponent<WeaponSystem>() : null;
+                bool firing = botWeapon != null &&
+                    Time.time - botWeapon.LastShotTime < 2.5f;
+                edgeVisible[i] = alive && !markerVisible[i] &&
+                    (dist <= 35f || (firing && dist <= 90f));
+            }
+            var marker = enemyMarkers[i];
+            if (marker != null)
+            {
+                marker.gameObject.SetActive(markerVisible[i] && onScreen);
+                if (markerVisible[i] && onScreen)
+                {
+                    visibleCount++;
+                    var canvas = marker.GetComponentInParent<Canvas>();
+                    float scale = canvas != null
+                        ? canvas.scaleFactor : 1f;
+                    float halfW = Screen.width / scale * 0.5f;
+                    float halfH = Screen.height / scale * 0.5f;
+                    marker.anchoredPosition = new Vector2(
+                        screen.x / scale - halfW,
+                        screen.y / scale - halfH);
+                    if (i < enemyMarkerDistances.Count &&
+                        enemyMarkerDistances[i] != null)
+                        enemyMarkerDistances[i].text =
+                            Mathf.RoundToInt(dist) + "m";
+                }
+            }
+            var edge = i < edgeIndicators.Count ? edgeIndicators[i] : null;
+            if (edge != null)
+            {
+                bool showEdge = edgeVisible[i] && alive;
+                edge.gameObject.SetActive(showEdge);
+                if (showEdge)
+                {
+                    edgeCount++;
+                    Vector3 local = cam.transform.InverseTransformPoint(
+                        bot.transform.position);
+                    Vector2 dir = new Vector2(local.x, local.z);
+                    if (dir.sqrMagnitude < 0.001f) dir = Vector2.up;
+                    dir.Normalize();
+                    edge.anchoredPosition = new Vector2(
+                        dir.x * 560f, dir.y * 285f);
+                    edge.localRotation = Quaternion.Euler(0f, 0f,
+                        Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
+                }
+            }
+        }
+        VisibleEnemyMarkerCount = visibleCount;
+        EdgeIndicatorCount = edgeCount;
     }
 
     public void ShowEndScreen(bool victory, int kills, float time)

@@ -49,6 +49,21 @@ SPRITES = {
     "weapon_smg": "កាំភ្លើង SMG",
     "weapon_shotgun": "កាំភ្លើងបាញ់រាយ",
     "weapon_sniper": "កាំភ្លើងឆ្មក់",
+    "profile": "ប្រវត្តិរូប", "shop": "ហាង",
+    "settings": "ការកំណត់", "invite_friends": "អញ្ជើញមិត្តភក្តិ",
+    "close": "បិទ", "level": "កម្រិត", "coins": "កាក់",
+    "matches": "ការប្រកួត", "wins": "ឈ្នះ",
+    "selected_hero": "តួអង្គដែលបានជ្រើស",
+    "coming_soon": "នឹងមកដល់ឆាប់ៗ",
+    "quality": "គុណភាព", "quality_low": "ទាប",
+    "quality_medium": "មធ្យម", "language": "ភាសា",
+    "invite_body": "អញ្ជើញមិត្តភក្តិមកលេងជាមួយគ្នា",
+    "item_sokha_gold": "ឈុតមាសសុខា",
+    "item_vannak_jungle": "ឈុតព្រៃវណ្ណៈ",
+    "item_maly": "តួអង្គម៉ាលី", "item_coins": "កាក់ 500",
+    "item_remove_ads": "ដកការផ្សាយពាណិជ្ជកម្ម",
+    "run": "រត់",
+    "quit": "ចាកចេញ",
 }
 
 

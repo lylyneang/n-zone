@@ -17,6 +17,8 @@ public class PlayerController : MonoBehaviour
     public WeaponSystem weapon;
     public int armour = 0; // 0-100, absorbs half damage while > 0
     public int coverWalls = 2;
+    public bool IsRunning { get; private set; }
+    public float CurrentSpeed { get; private set; }
 
     CharacterController controller;
     Health health;
@@ -57,7 +59,9 @@ public class PlayerController : MonoBehaviour
         Vector3 input = new Vector3(Input.GetAxis("Horizontal") + stick.x, 0f,
                                      Input.GetAxis("Vertical") + stick.y);
         input = Vector3.ClampMagnitude(input, 1f);
-        float speed = Input.GetKey(KeyCode.LeftShift) ? sprintSpeed : walkSpeed;
+        IsRunning = Input.GetKey(KeyCode.LeftShift) || MobileControls.IsRunning;
+        float speed = IsRunning ? sprintSpeed : walkSpeed;
+        CurrentSpeed = speed * input.magnitude;
         Vector3 move = transform.TransformDirection(input) * speed;
         // Grounded: pin vertical velocity so it cannot accumulate
         // while standing (it used to grow without bound).

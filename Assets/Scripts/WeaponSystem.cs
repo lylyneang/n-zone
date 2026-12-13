@@ -35,6 +35,7 @@ public class WeaponSystem : MonoBehaviour
     public int AmmoInMag { get; private set; }
     public int ReserveAmmo { get; private set; } = 120;
     public bool IsReloading { get; private set; }
+    public float LastShotTime => lastShotTime;
 
     float lastShotTime;
     float reloadEndTime;
@@ -53,6 +54,7 @@ public class WeaponSystem : MonoBehaviour
         foreach (var w in AllWeapons) if (w.type == type) { Current = w; break; }
         AmmoInMag = Current.magazineSize;
         IsReloading = false;
+        lastShotTime = -10f;
         // Hand-parented rifle visual follows the equipped weapon.
         if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.SetWeapon(Current.type);
@@ -121,6 +123,8 @@ public class WeaponSystem : MonoBehaviour
                 }
                 if (isPlayer && health != null && health.CurrentHealth < hpBefore)
                 {
+                    if (HUD.Instance != null)
+                        HUD.Instance.ShowHitMarker(health.IsDead);
                     if (health.IsDead) { NZoneAudio.PlayKill(); NZoneHaptics.Kill(); }
                     else { NZoneAudio.PlayHit(); NZoneHaptics.Hit(); }
                 }
