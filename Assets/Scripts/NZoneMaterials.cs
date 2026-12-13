@@ -70,13 +70,23 @@ public static class NZoneMaterials
     static void ConfigureTexture(string name, Texture2D tex)
     {
         string n = name.ToLowerInvariant();
-        if (n == "sky" || n == "blobshadow" || n == "sunglow")
+        if (n == "sky" || n == "blobshadow" || n == "sunglow" ||
+            n == "cloud" || n == "cloudshadow")
         {
             tex.filterMode = FilterMode.Bilinear;
             tex.anisoLevel = 1;
         }
-        else if (n == "frond" || n == "leaf" || n == "bush" || n == "grasstuft")
+        else if (n == "frond" || n == "bush" || n == "grasstuft" ||
+                 n == "foliagecard")
         {
+            // Alpha-cutout foliage (v1.5.0): bilinear + negative mip
+            // bias, and the importer metas for these four textures
+            // enable mipMapsPreserveCoverage with
+            // alphaTestReferenceValue 0.45 (the shader clip), so
+            // minified mips keep their leaf coverage instead of
+            // thinning to nothing. foliageCard was missing here and
+            // got trilinear, which blended its alpha across mips.
+            // (leaf is opaque canopy mass: trilinear below.)
             tex.filterMode = FilterMode.Bilinear;
             tex.anisoLevel = 4;
             tex.mipMapBias = -0.4f;
@@ -104,7 +114,7 @@ public static class NZoneMaterials
     // Deterministic from (texName, kind); folded into the cache key.
     struct Surface
     {
-        public float specular, gloss, diffuseScale, hairAniso, fill;
+        public float specular, gloss, diffuseScale, hairAniso, fill, macro;
         public Vector4 surf;      // wrap, SSS, sheen, fresnel scale
         public Vector4 wrapRGB;   // per-channel wrap (skin)
         public Color specColor;
@@ -116,7 +126,7 @@ public static class NZoneMaterials
         var s = new Surface
         {
             specular = 0.10f, gloss = 18f, diffuseScale = 1f, hairAniso = 0f,
-            fill = 0f,
+            fill = 0f, macro = 0f,
             surf = new Vector4(0.35f, 0f, 0f, 1f),
             wrapRGB = new Vector4(0.35f, 0.35f, 0.35f, 0f),
             specColor = Color.white,
@@ -143,19 +153,21 @@ public static class NZoneMaterials
         }
         else if (n.EndsWith("_head"))
         {
-            Set(0.55f, 0.18f, 0f, 0.5f, 0.16f, 48f);
+            // People-team pass: stronger sky rim + portrait fill so
+            // faces separate from sky/grass at phone distance.
+            Set(0.55f, 0.18f, 0f, 0.85f, 0.22f, 48f);
             s.wrapRGB = new Vector4(0.65f, 0.45f, 0.30f, 0f);
-            s.diffuseScale = 1.00f; s.fill = 0.15f;
+            s.diffuseScale = 1.00f; s.fill = 0.18f;
         }
         else if (n.EndsWith("_body"))
         {
-            Set(0.22f, 0.06f, 0.32f, 0.35f, 0.05f, 12f);
-            s.diffuseScale = 1.04f; s.fill = 0.12f;
+            Set(0.22f, 0.06f, 0.32f, 0.70f, 0.08f, 12f);
+            s.diffuseScale = 1.04f; s.fill = 0.15f;
         }
         else if (n.EndsWith("_gear"))
         {
-            Set(0.18f, 0f, 0.25f, 0.40f, 0.12f, 24f);
-            s.diffuseScale = 1.03f; s.fill = 0.12f;
+            Set(0.18f, 0f, 0.25f, 0.80f, 0.16f, 24f);
+            s.diffuseScale = 1.03f; s.fill = 0.15f;
         }
         else if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
             Set(0.35f, 0f, 0f, 1f, 0f, 8f);
@@ -203,6 +215,15 @@ public static class NZoneMaterials
             s.specColor = new Color(0.80f, 0.82f, 0.85f);
             s.diffuseScale = 0.55f;
         }
+        else if (n == "vehicleglass")
+        {
+            // Dedicated vehicle glass (v1.5.0): reflective blue-grey
+            // with a tight sun glint and strong sky fresnel, so
+            // windscreens read as glass, not black panels. One
+            // shared material for every vehicle (merged).
+            Set(0.05f, 0f, 0f, 1.25f, 0.95f, 72f);
+            s.specColor = new Color(0.88f, 0.94f, 1f);
+        }
         else if (n == "water") Set(0.2f, 0f, 0f, 1f, 0.90f, 64f);
         else if (n == "glass") Set(0.2f, 0f, 0f, 1f, 0.85f, 48f);
         else if (n == "leaf" || n == "frond" || n == "bush" ||
@@ -216,6 +237,20 @@ public static class NZoneMaterials
             Set(0.3f, 0f, 0f, 0.6f, 0.12f, 16f);
         else if (kind == NZMatKind.Cutout)
             Set(0.3f, 0.05f, 0.05f, 0.6f, 0.22f, 22f);
+        // World-space macro variation (v1.5.0, shader _Macro):
+        // large-scale dry/lush patchiness on ground surfaces breaks
+        // texture tiling across the 400 m map. Determined by texture
+        // name only, so it never splits a shared material. Heroes,
+        // clothes and props stay 0 (uniform branch, no cost).
+        if (n == "grass") s.macro = 1f;
+        else if (n == "rice") s.macro = 0.8f;
+        else if (n == "dirt") s.macro = 0.7f;
+        else if (n == "sand") s.macro = 0.55f;
+        else if (n == "distanthill") s.macro = 0.8f;
+        else if (n == "leaf") s.macro = 0.35f;
+        else if (n == "stone" || n == "rock") s.macro = 0.3f;
+        else if (n == "frond" || n == "bush" || n == "grasstuft" ||
+                 n == "foliagecard") s.macro = 0.5f;
         return s;
     }
 
@@ -240,7 +275,8 @@ public static class NZoneMaterials
                      c.g.ToString("0.00") + "," + c.b.ToString("0.00") + "," +
                      c.a.ToString("0.00") + "|" + tiling.x.ToString("0.0") + "x" +
                      tiling.y.ToString("0.0") + "|s" + s.specular.ToString("0.00") +
-                     "g" + s.gloss.ToString("0") + "|w" + warmth.ToString("0.00");
+                     "g" + s.gloss.ToString("0") + "|w" + warmth.ToString("0.00") +
+                     "|m" + s.macro.ToString("0.00");
         if (cache.TryGetValue(key, out var cached)) return cached;
         var t = Template(kind);
         if (t == null) return null;
@@ -264,6 +300,7 @@ public static class NZoneMaterials
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
         if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill);
         if (mat.HasProperty("_Warmth")) mat.SetFloat("_Warmth", warmth);
+        if (mat.HasProperty("_Macro")) mat.SetFloat("_Macro", s.macro);
         cache[key] = mat;
         return mat;
     }

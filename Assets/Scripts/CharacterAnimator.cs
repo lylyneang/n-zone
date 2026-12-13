@@ -98,6 +98,62 @@ public class CharacterAnimator : MonoBehaviour
         recoilVel = Mathf.Min(recoilVel + 115f, 340f);
     }
 
+    // ---- v1.5.0 fallback parity with HeroAnimatorDriver ----
+    public WeaponType CurrentWeapon { get; private set; } = WeaponType.AR;
+    public HeldVisualType CurrentHeldVisualType =>
+        HeroAnimatorDriver.HeldClassFor(CurrentWeapon);
+    float reloadStart = -10f, reloadDuration = 1f;
+    float crouchAmt, proneAmt, aimPitchAmt, adsAmt;
+    Vector3 stanceBasePos;
+    Quaternion stanceBaseRot = Quaternion.identity;
+    bool stanceCaptured;
+
+    // Held gun follows the equipped weapon class (length/bulk
+    // scaling of the procedural carbine; hero path uses real
+    // per-class models).
+    public void SetWeapon(WeaponType type)
+    {
+        CurrentWeapon = type;
+        if (gun == null) return;
+        Vector3 s;
+        switch (type)
+        {
+            case WeaponType.Pistol:  s = new Vector3(0.8f, 0.85f, 0.42f); break;
+            case WeaponType.Revolver: s = new Vector3(0.85f, 0.9f, 0.52f); break;
+            case WeaponType.SMG:     s = new Vector3(0.9f, 0.95f, 0.72f); break;
+            case WeaponType.Shotgun: s = new Vector3(1.15f, 1.1f, 0.88f); break;
+            case WeaponType.Sniper:  s = new Vector3(0.95f, 1.0f, 1.28f); break;
+            case WeaponType.DMR:     s = new Vector3(1.0f, 1.02f, 1.18f); break;
+            case WeaponType.LMG:     s = new Vector3(1.28f, 1.22f, 1.14f); break;
+            case WeaponType.Ranger:  s = new Vector3(1.05f, 1.05f, 1.04f); break;
+            case WeaponType.Carbine: s = new Vector3(0.95f, 0.98f, 0.92f); break;
+            default:                 s = Vector3.one; break;
+        }
+        gun.localScale = s;
+    }
+
+    public void OnReload(float duration)
+    {
+        reloadStart = Time.time;
+        reloadDuration = Mathf.Max(0.25f, duration);
+    }
+    public bool IsReloadPosing =>
+        Time.time - reloadStart < reloadDuration;
+
+    public void SetStance(float crouch, float prone)
+    {
+        if (!stanceCaptured)
+        {
+            stanceCaptured = true;
+            stanceBasePos = transform.localPosition;
+            stanceBaseRot = transform.localRotation;
+        }
+        crouchAmt = crouch; proneAmt = prone;
+    }
+    public void SetAimPitch(float pitchDeg) =>
+        aimPitchAmt = Mathf.Clamp(pitchDeg, -50f, 50f);
+    public void SetAds(float ads01) => adsAmt = Mathf.Clamp01(ads01);
+
     void Start() { EnsureInit(); }
 
     void EnsureInit()
@@ -206,6 +262,17 @@ public class CharacterAnimator : MonoBehaviour
         float dt = Mathf.Min(Time.deltaTime, 0.05f);
         if (dt <= 0f) return;
         animTime += dt;
+        // Stance pose (fallback parity): eased squash/prone tilt.
+        if (stanceCaptured && (crouchAmt > 0.001f || proneAmt > 0.001f ||
+                               transform.localRotation != stanceBaseRot))
+        {
+            float cp = crouchAmt * crouchAmt * (3f - 2f * crouchAmt);
+            float pp = proneAmt * proneAmt * (3f - 2f * proneAmt);
+            transform.localRotation = stanceBaseRot *
+                Quaternion.Euler(pp * 84f, 0f, 0f);
+            transform.localPosition = stanceBasePos + new Vector3(
+                0f, -0.10f * cp + 0.02f * pp, -0.55f * pp);
+        }
 
         // ---- measure root motion, split into local velocity ----
         Vector3 pos = transform.position;
@@ -368,8 +435,14 @@ public class CharacterAnimator : MonoBehaviour
 
         // ---- chest: lean, bladed carry, counter-yaw with lag ----
         float pelvisYawLag = -Mathf.Sin(phase - 0.15f) * yawAmp;
+        float reloadT = reloadDuration > 0f
+            ? (Time.time - reloadStart) / reloadDuration : 1f;
+        float reloadPose = reloadT >= 0f && reloadT < 1f
+            ? Mathf.Sin(reloadT * Mathf.PI) : 0f;
         float lean = 2f + 6f * run + 3f * aim + accelPitch
-                   + breathe * 0.8f - recoil * 0.3f;
+                   + breathe * 0.8f * (1f - 0.75f * adsAmt)
+                   - recoil * 0.3f + crouchAmt * 14f - proneAmt * 8f
+                   + aimPitchAmt * 0.45f + reloadPose * 6f;
         float chestYaw = 18f * aim - 0.65f * pelvisYawLag
                        + Mathf.Clamp(-yawRate * 0.055f, -13f, 13f)
                          * (1f - move * 0.6f)
@@ -537,7 +610,9 @@ public class CharacterAnimator : MonoBehaviour
                             * (1f - move * 0.6f)
                           + sinP * 0.5f * run;
             gun.localRotation = Quaternion.Euler(
-                90f - recoil + swayPitch, swayYaw, sinP * 1.3f * run);
+                90f - recoil + swayPitch + reloadPose * 22f,
+                swayYaw - reloadPose * 10f,
+                sinP * 1.3f * run + reloadPose * 8f);
             gun.localPosition = gunRestPos
                 + new Vector3(0f, recoil * 0.0028f, 0f);
         }

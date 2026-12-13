@@ -81,7 +81,7 @@ public static class CharacterBuilder
              new Vector3(0, 0.20f, 0), new Vector3(1f, 1f, 0.70f),
              TexJacket, shirt);
         var torsoCol = MakeTrigger<CapsuleCollider>(torso);
-        torsoCol.radius = 0.20f; torsoCol.height = 0.62f;
+        torsoCol.radius = 0.34f; torsoCol.height = 0.85f; // generous hitbox (v1.5.0)
         torsoCol.direction = 1; // Y axis
         if (!male)
             Part(chest, "Bust", MeshGen.Sphere(0.10f, 14, 10),
@@ -113,7 +113,7 @@ public static class CharacterBuilder
              new Vector3(0, 0.10f, 0), Vector3.one,
              data.faceTexture, Color.white);
         var headCol = MakeTrigger<SphereCollider>(head);
-        headCol.radius = 0.125f;
+        headCol.radius = 0.17f; // headshot hitbox (v1.5.0)
         var face = BuildFace(headG, data, faceW);
         var hairSprings = BuildHair(headG, data, faceW);
         BuildHeadgear(headG, data, faceW);
@@ -196,6 +196,18 @@ public static class CharacterBuilder
             Part(hip, "Cargo" + side, MeshGen.SoftBox(0.04f, 0.15f, 0.12f),
                  new Vector3(sign * 0.080f * legB, -0.21f, 0.008f), Vector3.one,
                  texPants, Darken(pants, 0.85f));
+            if (side == "R") // thigh holster + sidearm grip
+            {
+                Part(hip, "Holster", MeshGen.SoftBox(0.055f, 0.19f, 0.10f),
+                     new Vector3(sign * 0.095f * legB, -0.30f, 0.01f),
+                     Vector3.one, TexVest, Darken(data.vestColor, 0.85f));
+                var grip = Part(hip, "HolsterGrip",
+                     MeshGen.SoftBox(0.04f, 0.09f, 0.05f),
+                     new Vector3(sign * 0.098f * legB, -0.185f, -0.01f),
+                     Vector3.one, TexGunPolymer,
+                     new Color(0.22f, 0.22f, 0.23f));
+                grip.transform.localRotation = Quaternion.Euler(16f, 0, 0);
+            }
             shin = Group(hip, "Shin" + side, new Vector3(0, -0.46f, 0));
             // Knee pad rides with the shin so it bends at the knee.
             Part(shin, "KneePad" + side, MeshGen.SoftBox(0.115f, 0.14f, 0.05f),
@@ -228,6 +240,12 @@ public static class CharacterBuilder
         var legR = MakeLeg("R", 1f, out var shinR, out var footR);
 
         // Soft blob shadow grounds the character (no shadow maps).
+        // Leg hitbox (trigger; movement untouched).
+        var legHit = Group(root, "LegHit", Vector3.zero);
+        var legCol = MakeTrigger<CapsuleCollider>(legHit);
+        legCol.radius = 0.30f; legCol.height = 1.0f;
+        legCol.center = new Vector3(0f, 0.50f, 0f);
+
         var blob = Part(root, "BlobShadow", MeshGen.Quad(1.05f, 1.05f),
              new Vector3(0, 0.012f, 0), Vector3.one, "blobShadow",
              new Color(0f, 0f, 0f, 0.5f), NZMatKind.Transparent);
@@ -335,11 +353,11 @@ public static class CharacterBuilder
         // Shoulder straps over the trapezius, front to back.
         for (int s = -1; s <= 1; s += 2)
         {
-            var strap = Part(chest, "ShoulderStrap" + (s < 0 ? "L" : "R"),
+            var shoulderStrap = Part(chest, "ShoulderStrap" + (s < 0 ? "L" : "R"),
                  MeshGen.SoftBox(0.078f, 0.032f, 0.32f),
                  new Vector3(s * 0.112f, 0.432f, -0.015f), Vector3.one,
                  "fabric", Darken(pack, 0.85f));
-            strap.transform.localRotation = Quaternion.Euler(5f, 0, s * -4f);
+            shoulderStrap.transform.localRotation = Quaternion.Euler(5f, 0, s * -4f);
         }
 
         // MOLLE webbing rows across the vest front.
@@ -373,6 +391,22 @@ public static class CharacterBuilder
              new Vector3(-0.205f, -0.16f, -0.05f), new Vector3(0.8f, 1.15f, 1f),
              "metal", new Color(0.80f, 0.82f, 0.85f));
         biner.transform.localRotation = Quaternion.Euler(90f, 24f, 0);
+
+        // v1.5.0 gear detail: diagonal chest strap, thigh holster
+        // with sidearm grip, forearm guards, neck gaiter ring.
+        var strap = BoxPart(chest, "ChestStrap",
+            new Vector3(0, 0.20f, 0.168f),
+            new Vector3(0.34f * bf, 0.045f, 0.016f), "fabric",
+            Darken(pack, 0.78f));
+        strap.transform.localRotation = Quaternion.Euler(0, 0, -24f);
+        BoxPart(chest, "StrapBuckle", new Vector3(0.02f, 0.19f, 0.180f),
+                new Vector3(0.05f, 0.05f, 0.018f), "metal",
+                new Color(0.80f, 0.80f, 0.83f));
+        var gaiter = Part(chest, "NeckGaiter",
+             MeshGen.Torus(0.068f, 0.020f),
+             new Vector3(0, 0.405f, 0.006f), new Vector3(1.1f, 0.8f, 0.95f),
+             "fabric", Darken(accent, 0.62f), ao: 0.9f);
+        gaiter.transform.localRotation = Quaternion.Euler(6f, 0, 0);
 
         // Krama scarf: checked wrap around the neck with a knot and
         // a hanging tail over the vest (original Cambodian-inspired

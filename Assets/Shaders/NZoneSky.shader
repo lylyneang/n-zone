@@ -8,6 +8,11 @@
 // No procedural clouds here on purpose: cloud geometry and the sky
 // texture are owned by the scenery/texture work — doubling them
 // would look cluttered. Same slight vignette as the world shaders.
+// v1.5.0: this shader's sun is now the ONLY sun in the gameplay
+// sky (the separate SunGlow quad in MapBuilder was removed — it
+// doubled the disc). Halo tiers widened so the single sun still
+// reads warm and present; warmth sun direction aligned with
+// NZone/Diffuse; zenith softened from saturated royal blue.
 Shader "NZone/Sky"
 {
     Properties
@@ -62,10 +67,10 @@ Shader "NZone/Sky"
                 // zenith deep blue, below-horizon warm haze (seen
                 // over the sea / past the map edge).
                 half y = dir.y;
-                half3 horizon = lerp(half3(0.76, 0.86, 0.92),
+                half3 horizon = lerp(half3(0.74, 0.84, 0.90),
                                      half3(1.02, 0.68, 0.44), _Warmth);
-                half3 zenith  = lerp(half3(0.09, 0.36, 0.80),
-                                     half3(0.05, 0.22, 0.48), _Warmth);
+                half3 zenith  = lerp(half3(0.17, 0.43, 0.78),
+                                     half3(0.08, 0.26, 0.52), _Warmth);
                 half3 below   = lerp(half3(0.80, 0.85, 0.88),
                                      half3(0.85, 0.58, 0.44), _Warmth);
                 half3 grad = lerp(lerp(horizon, below, saturate(-y * 3.0)),
@@ -82,7 +87,7 @@ Shader "NZone/Sky"
 
                 // Sun halo + disc in the fixed sun direction
                 // (multiplies only, no pow()).
-                float3 sun = normalize(lerp(float3(0.458, 0.814, 0.356), float3(-0.52, 0.30, 0.80), _Warmth));
+                float3 sun = normalize(lerp(float3(0.458, 0.814, 0.356), float3(-0.52, 0.34, 0.78), _Warmth));
                 half s = saturate(dot(dir, sun));
                 half s2 = s * s;
                 half s4 = s2 * s2;
@@ -90,7 +95,13 @@ Shader "NZone/Sky"
                 half s16 = s8 * s8;
                 half s64 = s16 * s16;
                 s64 = s64 * s64;
-                col += half3(1.0, 0.80, 0.50) * (s16 * lerp(0.38, 0.85, _Warmth) + s64 * lerp(1.0, 1.5, _Warmth));
+                // One coherent sun: wide warm halo, tighter glow,
+                // small bright disc (all multiplies, no pow()).
+                col += half3(1.0, 0.82, 0.55)
+                     * (s4 * lerp(0.10, 0.30, _Warmth)
+                      + s16 * lerp(0.34, 0.80, _Warmth));
+                col += half3(1.05, 0.88, 0.62)
+                     * s64 * lerp(1.15, 1.6, _Warmth);
 
                 // Slight saturation to match the graded world.
                 half lum = dot(col, half3(0.299, 0.587, 0.114));

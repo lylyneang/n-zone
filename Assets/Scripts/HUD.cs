@@ -53,11 +53,40 @@ public class HUD : MonoBehaviour
         new List<RectTransform>();
     public readonly List<Text> enemyMarkerDistances =
         new List<Text>();
+    public readonly List<RectTransform> enemyMarkerHpFills =
+        new List<RectTransform>();
+    public readonly List<Image> enemyMarkerHpImages =
+        new List<Image>();
     public readonly List<RectTransform> edgeIndicators =
         new List<RectTransform>();
     public GameObject hitMarker;
     public Text hitMarkerText;
     float hitMarkerUntil;
+    float hitMarkerDuration = 0.45f;
+    float hitMarkerBaseScale = 1.25f;
+    // Pooled floating damage numbers (built by MenuUI, 12 slots).
+    // Digits read the same in Khmer and English.
+    public readonly List<RectTransform> damageNumbers =
+        new List<RectTransform>();
+    public readonly List<Text> damageNumberTexts =
+        new List<Text>();
+    public int LastDamageNumber { get; private set; }
+    public int DamageNumbersShown { get; private set; }
+    const int DamagePoolSize = 16;
+    readonly Vector3[] damageWorldPos = new Vector3[DamagePoolSize];
+    readonly float[] damageStart = new float[DamagePoolSize];
+    readonly bool[] damageKill = new bool[DamagePoolSize];
+    readonly bool[] damageActive = new bool[DamagePoolSize];
+    int damageNextSlot;
+    Canvas damageCanvas;
+    static readonly string[] DamageStrings = BuildDamageStrings();
+    static string[] BuildDamageStrings()
+    {
+        var values = new string[301];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = i.ToString();
+        return values;
+    }
     public bool HitMarkerVisible => hitMarker != null &&
         hitMarker.activeSelf;
     public bool LastHitMarkerKill { get; private set; }
@@ -89,6 +118,27 @@ public class HUD : MonoBehaviour
     readonly bool[] markerVisible = new bool[11];
     readonly bool[] edgeVisible = new bool[11];
     float markerTimer;
+    // Cached scene references: no per-frame Find/GetComponent in
+    // the minimap/marker hot paths. Slots retry only while null
+    // (bots spawn after HUD build); Unity fake-null re-resolves
+    // after a scene reload.
+    Camera cachedCam;
+    Transform cachedPlayer;
+    ZoneManager cachedZone;
+    readonly Transform[] botTransforms = new Transform[11];
+    readonly Health[] botHealth = new Health[11];
+    readonly WeaponSystem[] botWeapons = new WeaponSystem[11];
+    Canvas markerCanvas;
+    float nextCacheResolve;
+    readonly int[] lastMarkerDistance = new int[11];
+    readonly int[] lastMarkerHp = new int[11];
+    readonly float[] markerHpFlashUntil = new float[11];
+    readonly bool[] markerHpFlashing = new bool[11];
+    readonly RaycastHit[] losHits = new RaycastHit[32];
+    Vector2 lastPlayerDotPos = new Vector2(9999f, 9999f);
+    float lastPlayerDotYaw = 9999f;
+    Vector2 lastZoneRingPos = new Vector2(9999f, 9999f);
+    float lastZoneRingSize = -1f;
 
     // Cached values so a language toggle can re-render everything.
     int lastHp = 100, lastMaxHp = 100, lastArmour;
@@ -98,6 +148,19 @@ public class HUD : MonoBehaviour
     int lastWalls = 2;
     WeaponType lastWeapon = WeaponType.Pistol;
     bool reloading;
+    // Rendered-value caches: Refresh* is called per frame by
+    // gameplay, so unchanged values skip string building entirely.
+    bool renderedKhmer, renderedAmmoKhmer, renderedCountsKhmer;
+    bool renderedZoneKhmer, renderedWallsKhmer, renderedWeaponKhmer;
+    bool renderedKnown;
+    int renderedHp = -999, renderedMaxHp, renderedArmour;
+    int renderedMag = -999, renderedReserve;
+    int renderedAlive = -999, renderedKills;
+    int renderedZoneSec = -999, renderedZoneRadius;
+    int renderedWalls = -999;
+    WeaponType renderedWeapon;
+    bool renderedWeaponKnown;
+    UnityEngine.UI.LayoutElement weaponLabelLayout;
     float endTime;
     string endTitleKey; // "victory" / "defeat" once the match ends
     float hurtAlpha;    // decaying flash from FlashHurt()
@@ -110,6 +173,11 @@ public class HUD : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+        for (int i = 0; i < 11; i++)
+        {
+            lastMarkerDistance[i] = -999;
+            lastMarkerHp[i] = -999;
+        }
         if (languageButton != null)
             languageButton.onClick.AddListener(() => { Localization.Toggle(); RefreshLanguage(); });
     }
@@ -118,6 +186,10 @@ public class HUD : MonoBehaviour
     // every cached value in the new language.
     public void RefreshLanguage()
     {
+        renderedKnown = false;
+        renderedHp = renderedMag = renderedAlive = -999;
+        renderedZoneSec = renderedWalls = -999;
+        renderedWeaponKnown = false;
         SetLabel(hpLabel); SetLabel(ammoLabel); SetLabel(aliveLabel);
         SetLabel(killLabel); SetLabel(zoneLabel); SetLabel(wallLabel);
         SetLabel(endStatsLabel);
@@ -139,6 +211,12 @@ public class HUD : MonoBehaviour
 
     void ApplyHealth()
     {
+        if (renderedKnown && renderedKhmer == Khmer &&
+            renderedHp == lastHp && renderedMaxHp == lastMaxHp &&
+            renderedArmour == lastArmour) return;
+        renderedKnown = true; renderedKhmer = Khmer;
+        renderedHp = lastHp; renderedMaxHp = lastMaxHp;
+        renderedArmour = lastArmour;
         if (hpBarFill != null)
         {
             float frac = lastMaxHp > 0
@@ -163,6 +241,10 @@ public class HUD : MonoBehaviour
 
     void ApplyAmmo()
     {
+        if (renderedMag == lastMag && renderedReserve == lastReserve &&
+            renderedAmmoKhmer == Khmer) return;
+        renderedMag = lastMag; renderedReserve = lastReserve;
+        renderedAmmoKhmer = Khmer;
         if (ammoText == null) return;
         ammoText.text = Khmer
             ? $": {lastMag} / {lastReserve}"
@@ -177,6 +259,10 @@ public class HUD : MonoBehaviour
 
     void ApplyCounts()
     {
+        if (renderedAlive == lastAlive && renderedKills == lastKills &&
+            renderedCountsKhmer == Khmer) return;
+        renderedAlive = lastAlive; renderedKills = lastKills;
+        renderedCountsKhmer = Khmer;
         if (aliveText != null)
             aliveText.text = Khmer ? $": {lastAlive}"
                 : $"{Localization.GetEnglish("alive")}: {lastAlive}";
@@ -193,9 +279,15 @@ public class HUD : MonoBehaviour
 
     void ApplyZone()
     {
+        int sec = Mathf.CeilToInt(lastZoneSeconds);
+        int radius = Mathf.RoundToInt(lastZoneRadius);
+        if (renderedZoneSec == sec && renderedZoneRadius == radius &&
+            renderedZoneKhmer == Khmer) return;
+        renderedZoneSec = sec; renderedZoneRadius = radius;
+        renderedZoneKhmer = Khmer;
         if (zoneText != null)
         {
-            string value = $"{Mathf.CeilToInt(lastZoneSeconds)}s  R{Mathf.RoundToInt(lastZoneRadius)}";
+            string value = $"{sec}s  R{radius}";
             zoneText.text = Khmer ? ": " + value
                 : $"{Localization.GetEnglish("zone")}: {value}";
         }
@@ -209,6 +301,9 @@ public class HUD : MonoBehaviour
 
     void ApplyWalls()
     {
+        if (renderedWalls == lastWalls && renderedWallsKhmer == Khmer)
+            return;
+        renderedWalls = lastWalls; renderedWallsKhmer = Khmer;
         if (wallText == null) return;
         wallText.text = Khmer ? $": {lastWalls}"
             : $"{Localization.GetEnglish("wall")}: {lastWalls}";
@@ -224,16 +319,24 @@ public class HUD : MonoBehaviour
 
     void ApplyWeapon()
     {
+        if (renderedWeaponKnown && renderedWeapon == lastWeapon &&
+            renderedWeaponKhmer == Khmer) return;
+        renderedWeaponKnown = true;
+        renderedWeapon = lastWeapon; renderedWeaponKhmer = Khmer;
         string key = "weapon_" + lastWeapon.ToString().ToLowerInvariant();
         if (weaponLabel != null)
         {
             weaponLabel.sprite = KhmerSprites.Get(key);
             SetLabel(weaponLabel);
             // Sprite aspect differs per weapon; keep the pill snug.
-            var le = weaponLabel.GetComponent<UnityEngine.UI.LayoutElement>();
-            if (le != null && weaponLabel.sprite != null)
-                le.preferredWidth = le.preferredHeight *
-                    weaponLabel.sprite.rect.width / weaponLabel.sprite.rect.height;
+            if (weaponLabelLayout == null)
+                weaponLabelLayout = weaponLabel
+                    .GetComponent<UnityEngine.UI.LayoutElement>();
+            if (weaponLabelLayout != null && weaponLabel.sprite != null)
+                weaponLabelLayout.preferredWidth =
+                    weaponLabelLayout.preferredHeight *
+                    weaponLabel.sprite.rect.width /
+                    weaponLabel.sprite.rect.height;
         }
         if (weaponText != null)
             weaponText.text = Khmer ? "" : Localization.GetEnglish(key);
@@ -249,26 +352,37 @@ public class HUD : MonoBehaviour
 
     void ApplyReloading()
     {
-        if (reloadIndicator != null)
+        if (reloadIndicator != null &&
+            reloadIndicator.activeSelf != reloading)
             reloadIndicator.SetActive(reloading);
     }
 
-    public void ShowPause(bool show) { if (pausePanel != null) pausePanel.SetActive(show); }
+    public void ShowPause(bool show)
+    {
+        if (pausePanel != null && pausePanel.activeSelf != show)
+            pausePanel.SetActive(show);
+    }
 
     // Red flash when the player takes damage (visual pair for the
     // hurt sound/buzz). Decays in Update; under 30 HP a gentle
     // pulse stays on as a low-HP warning.
     public void FlashHurt() { hurtAlpha = 0.45f; }
 
+    // Big, longer, pulsing hit marker: red on hit, gold on kill.
+    // The X arms sit around the (smaller) crosshair, so aim stays
+    // readable while the hit is unmistakable.
     public void ShowHitMarker(bool kill)
     {
         LastHitMarkerKill = kill;
-        hitMarkerUntil = Time.unscaledTime + (kill ? 0.55f : 0.28f);
+        hitMarkerDuration = kill ? 0.80f : 0.45f;
+        hitMarkerBaseScale = kill ? 1.45f : 1.15f;
+        hitMarkerUntil = Time.unscaledTime + hitMarkerDuration;
         if (hitMarker != null)
         {
-            hitMarker.SetActive(true);
-            float scale = kill ? 1.55f : 1f;
-            hitMarker.transform.localScale = new Vector3(scale, scale, 1f);
+            if (!hitMarker.activeSelf) hitMarker.SetActive(true);
+            float scale = hitMarkerBaseScale * 1.25f;
+            hitMarker.transform.localScale =
+                new Vector3(scale, scale, 1f);
         }
         if (hitMarkerText != null)
             hitMarkerText.color = kill
@@ -276,13 +390,116 @@ public class HUD : MonoBehaviour
                 : new Color(1f, 0.16f, 0.10f, 1f);
     }
 
+    // Floating damage number at a world position (WeaponSystem
+    // calls this on every landed hit). Pooled by MenuUI; after
+    // pool creation this allocates nothing for damage 0..300
+    // (pre-built digit strings, round-robin slots).
+    public void ShowDamageNumber(int damage, Vector3 worldPosition, bool kill)
+    {
+        LastDamageNumber = damage;
+        DamageNumbersShown++;
+        int pool = damageNumbers.Count;
+        if (pool == 0 || damageNumberTexts.Count == 0) return;
+        if (pool > DamagePoolSize) pool = DamagePoolSize;
+        int slot = damageNextSlot % pool;
+        damageNextSlot++;
+        var rect = damageNumbers[slot];
+        var text = slot < damageNumberTexts.Count
+            ? damageNumberTexts[slot] : null;
+        if (rect == null || text == null) return;
+        damageWorldPos[slot] = worldPosition;
+        damageStart[slot] = Time.unscaledTime;
+        damageKill[slot] = kill;
+        damageActive[slot] = true;
+        text.text = damage >= 0 && damage < DamageStrings.Length
+            ? DamageStrings[damage] : damage.ToString();
+        text.fontSize = kill ? 48 : 36;
+        text.color = kill
+            ? new Color(1f, 0.62f, 0.10f, 1f)
+            : new Color(1f, 0.92f, 0.45f, 1f);
+        if (!rect.gameObject.activeSelf)
+            rect.gameObject.SetActive(true);
+        UpdateDamageNumber(slot, 0f);
+    }
+
+    void UpdateDamageNumbers()
+    {
+        int pool = damageNumbers.Count;
+        if (pool > DamagePoolSize) pool = DamagePoolSize;
+        for (int i = 0; i < pool; i++)
+        {
+            if (!damageActive[i]) continue;
+            float age = Time.unscaledTime - damageStart[i];
+            if (age >= 0.7f)
+            {
+                damageActive[i] = false;
+                var rect = damageNumbers[i];
+                if (rect != null && rect.gameObject.activeSelf)
+                    rect.gameObject.SetActive(false);
+                continue;
+            }
+            UpdateDamageNumber(i, age);
+        }
+    }
+
+    void UpdateDamageNumber(int slot, float age)
+    {
+        var rect = damageNumbers[slot];
+        if (rect == null) return;
+        if (cachedCam == null) cachedCam = Camera.main;
+        if (cachedCam == null) return;
+        if (damageCanvas == null)
+            damageCanvas = rect.GetComponentInParent<Canvas>();
+        float scale = damageCanvas != null
+            ? damageCanvas.scaleFactor : 1f;
+        if (scale <= 0f) scale = 1f;
+        Vector3 screen = cachedCam.WorldToScreenPoint(
+            damageWorldPos[slot]);
+        bool visible = screen.z > 0f;
+        if (rect.gameObject.activeSelf != visible)
+            rect.gameObject.SetActive(visible);
+        if (!visible) return;
+        float t = age / 0.7f;
+        // Rise ~58 canvas units, slight sideways drift on kills,
+        // pop scale at birth, fade over the last third.
+        float rise = 58f * t;
+        float drift = damageKill[slot] ? 14f * t : 0f;
+        rect.anchoredPosition = new Vector2(
+            screen.x / scale - Screen.width / scale * 0.5f + drift,
+            screen.y / scale - Screen.height / scale * 0.5f + rise);
+        float pop = age < 0.12f
+            ? 1.30f - 0.30f * (age / 0.12f) : 1f;
+        float baseScale = damageKill[slot] ? 1.15f : 1f;
+        float sc = baseScale * pop;
+        rect.localScale = new Vector3(sc, sc, 1f);
+        if (slot < damageNumberTexts.Count &&
+            damageNumberTexts[slot] != null)
+        {
+            var text = damageNumberTexts[slot];
+            var c = text.color;
+            c.a = t < 0.62f ? 1f : 1f - (t - 0.62f) / 0.38f;
+            text.color = c;
+        }
+    }
+
     void Update()
     {
         UpdateMinimap();
         UpdateEnemyMarkers(false);
-        if (hitMarker != null && hitMarker.activeSelf &&
-            Time.unscaledTime > hitMarkerUntil)
-            hitMarker.SetActive(false);
+        UpdateDamageNumbers();
+        if (hitMarker != null && hitMarker.activeSelf)
+        {
+            float remain = hitMarkerUntil - Time.unscaledTime;
+            if (remain <= 0f) hitMarker.SetActive(false);
+            else
+            {
+                float progress = 1f - remain / hitMarkerDuration;
+                float markerPulse = hitMarkerBaseScale *
+                    (1f + 0.22f * Mathf.Sin(progress * Mathf.PI));
+                hitMarker.transform.localScale =
+                    new Vector3(markerPulse, markerPulse, 1f);
+            }
+        }
         if (hurtVignette == null) return;
         hurtAlpha = Mathf.Max(0f, hurtAlpha - Time.unscaledDeltaTime * 1.2f);
         float pulse = lastHp > 0 && lastHp < 30
@@ -294,8 +511,64 @@ public class HUD : MonoBehaviour
         hurtVignette.color = new Color(0.8f, 0.05f, 0.05f, alpha);
     }
 
+    // Resolve/cache player, camera, zone and bot references.
+    // Find/GetComponent run only while a slot is still null.
+    void ResolveCaches(bool bots, bool force = false)
+    {
+        // Missing slots (e.g. Bot6..Bot11, which never spawn in a
+        // 5-bot match) retry at most twice a second, not per frame.
+        bool missing = cachedCam == null || cachedPlayer == null ||
+            cachedZone == null;
+        if (!missing && bots)
+            for (int i = 0; i < 11; i++)
+                if (botTransforms[i] == null) { missing = true; break; }
+        if (!missing) return;
+        if (!force && Time.unscaledTime < nextCacheResolve) return;
+        nextCacheResolve = Time.unscaledTime + 0.5f;
+        if (cachedCam == null) cachedCam = Camera.main;
+        if (cachedPlayer == null)
+        {
+            var player = GameObject.Find("Player");
+            cachedPlayer = player != null ? player.transform : null;
+        }
+        if (cachedZone == null)
+            cachedZone = FindObjectOfType<ZoneManager>();
+        if (!bots) return;
+        for (int i = 0; i < 11; i++)
+        {
+            if (botTransforms[i] != null) continue;
+            var bot = GameObject.Find("Bot" + (i + 1));
+            if (bot == null) continue;
+            botTransforms[i] = bot.transform;
+            botHealth[i] = bot.GetComponent<Health>();
+            botWeapons[i] = bot.GetComponent<WeaponSystem>();
+        }
+    }
+
+    // World -> minimap disc coordinates (map is 320 m across,
+    // clamped inside the circular mask so dots never sit in the
+    // clipped corners).
+    static Vector2 ToMap(Vector3 w, float size)
+    {
+        Vector2 m = new Vector2(w.x / 320f, w.z / 320f) * size;
+        float maxR = size * 0.46f;
+        float len = m.magnitude;
+        if (len > maxR) m *= maxR / len;
+        return m;
+    }
+
+    static void SetDot(RectTransform dot, bool show, Vector2 pos)
+    {
+        if (dot == null) return;
+        if (dot.gameObject.activeSelf != show)
+            dot.gameObject.SetActive(show);
+        if (show && (dot.anchoredPosition - pos).sqrMagnitude > 0.01f)
+            dot.anchoredPosition = pos;
+    }
+
     // Lightweight 2D minimap (no second camera/render texture —
-    // Y21-safe): gold player dot, red bot dots, zone ring.
+    // Y21-safe): gold player arrow, red bot dots, gold death-box
+    // diamonds, clipped zone ring on a terrain backdrop.
     void UpdateMinimap()
     {
         if (minimapPanel == null || !minimapPanel.gameObject.activeInHierarchy)
@@ -303,76 +576,103 @@ public class HUD : MonoBehaviour
         minimapTimer -= Time.unscaledDeltaTime;
         if (minimapTimer > 0f) return;
         minimapTimer = 0.2f;
+        ResolveCaches(true);
         float size = minimapPanel.sizeDelta.x;
-        Vector2 ToMap(Vector3 w) => new Vector2(
-            Mathf.Clamp(w.x / 320f, -0.5f, 0.5f) * size,
-            Mathf.Clamp(w.z / 320f, -0.5f, 0.5f) * size);
-        var player = GameObject.Find("Player");
-        if (player != null && minimapPlayerDot != null)
-            minimapPlayerDot.anchoredPosition = ToMap(player.transform.position);
-        var zone = FindObjectOfType<ZoneManager>();
-        if (zone != null && minimapZoneRing != null)
+        if (cachedPlayer != null && minimapPlayerDot != null)
         {
-            minimapZoneRing.anchoredPosition = ToMap(zone.Centre);
-            float d = Mathf.Clamp(zone.CurrentRadius * 2f / 320f, 0f, 1.4f) * size;
-            minimapZoneRing.sizeDelta = new Vector2(d, d);
+            Vector2 pos = ToMap(cachedPlayer.position, size);
+            if ((pos - lastPlayerDotPos).sqrMagnitude > 0.01f)
+            {
+                lastPlayerDotPos = pos;
+                minimapPlayerDot.anchoredPosition = pos;
+            }
+            float yaw = cachedPlayer.eulerAngles.y;
+            if (Mathf.Abs(Mathf.DeltaAngle(yaw, lastPlayerDotYaw)) > 1f)
+            {
+                lastPlayerDotYaw = yaw;
+                minimapPlayerDot.localRotation =
+                    Quaternion.Euler(0f, 0f, -yaw);
+            }
+        }
+        if (cachedZone != null && minimapZoneRing != null)
+        {
+            Vector2 pos = ToMap(cachedZone.Centre, size);
+            float d = Mathf.Clamp(
+                cachedZone.CurrentRadius * 2f / 320f, 0f, 1.4f) * size;
+            if ((pos - lastZoneRingPos).sqrMagnitude > 0.01f)
+            {
+                lastZoneRingPos = pos;
+                minimapZoneRing.anchoredPosition = pos;
+            }
+            if (Mathf.Abs(d - lastZoneRingSize) > 0.1f)
+            {
+                lastZoneRingSize = d;
+                minimapZoneRing.sizeDelta = new Vector2(d, d);
+            }
         }
         for (int i = 0; i < minimapBoxDots.Count; i++)
         {
-            var dot = minimapBoxDots[i];
-            if (dot == null) continue;
             bool show = i < DeathLootBox.Active.Count &&
                         DeathLootBox.Active[i] != null;
-            dot.gameObject.SetActive(show);
-            if (show)
-                dot.anchoredPosition =
-                    ToMap(DeathLootBox.Active[i].transform.position);
+            SetDot(minimapBoxDots[i], show, show
+                ? ToMap(DeathLootBox.Active[i].transform.position, size)
+                : Vector2.zero);
         }
-        for (int i = 0; i < minimapBotDots.Count; i++)
+        Vector3 playerPos = cachedPlayer != null
+            ? cachedPlayer.position : Vector3.zero;
+        for (int i = 0; i < minimapBotDots.Count && i < 11; i++)
         {
-            var bot = GameObject.Find("Bot" + (i + 1));
-            var dot = minimapBotDots[i];
-            if (dot == null) continue;
-            var health = bot != null ? bot.GetComponent<Health>() : null;
-            var playerObj = GameObject.Find("Player");
-            float dist = bot != null && playerObj != null
-                ? Vector3.Distance(bot.transform.position,
-                    playerObj.transform.position) : 999f;
-            var botWeapon = bot != null
-                ? bot.GetComponent<WeaponSystem>() : null;
+            var bot = botTransforms[i];
+            var health = botHealth[i];
+            bool alive = bot != null && health != null && !health.IsDead;
+            float distSqr = alive
+                ? (bot.position - playerPos).sqrMagnitude : 99999f;
+            var botWeapon = botWeapons[i];
             bool firing = botWeapon != null &&
                 Time.time - botWeapon.LastShotTime < 2.5f;
-            bool show = bot != null && health != null && !health.IsDead &&
-                (dist <= 60f || (firing && dist <= 90f) || IsDetected(i));
-            dot.gameObject.SetActive(show);
-            if (show) dot.anchoredPosition = ToMap(bot.transform.position);
+            bool show = alive && (distSqr <= 60f * 60f ||
+                (firing && distSqr <= 90f * 90f) || IsDetected(i));
+            SetDot(minimapBotDots[i], show,
+                show ? ToMap(bot.position, size) : Vector2.zero);
         }
     }
 
     // Fair red enemy indicators: overhead red dot only with clear
     // line of sight (no wall-hack); edge indicator only for very
-    // close or recently firing enemies off-screen.
+    // close or recently firing enemies off-screen. Visibility
+    // refreshes at 12.5 Hz; positions track every frame from
+    // cached references with a non-allocating LOS raycast.
     public void UpdateEnemyMarkers(bool force)
     {
         if (enemyMarkers.Count == 0) return;
-        var cam = Camera.main;
-        var player = GameObject.Find("Player");
-        if (cam == null || player == null) return;
+        ResolveCaches(true, force);
+        if (cachedCam == null || cachedPlayer == null) return;
         markerTimer -= Time.unscaledDeltaTime;
         bool refreshVisibility = force || markerTimer <= 0f;
         if (refreshVisibility) markerTimer = 0.08f;
+        if (markerCanvas == null && enemyMarkers[0] != null)
+            markerCanvas = enemyMarkers[0]
+                .GetComponentInParent<Canvas>();
+        float canvasScale = markerCanvas != null
+            ? markerCanvas.scaleFactor : 1f;
+        if (canvasScale <= 0f) canvasScale = 1f;
+        float halfW = Screen.width / canvasScale * 0.5f;
+        float halfH = Screen.height / canvasScale * 0.5f;
+        Vector3 playerPos = cachedPlayer.position;
+        Vector3 camPos = cachedCam.transform.position;
         int visibleCount = 0, edgeCount = 0;
         for (int i = 0; i < 11 && i < enemyMarkers.Count; i++)
         {
-            var bot = GameObject.Find("Bot" + (i + 1));
-            var health = bot != null ? bot.GetComponent<Health>() : null;
+            var bot = botTransforms[i];
+            var health = botHealth[i];
             bool alive = bot != null && health != null && !health.IsDead;
-            float dist = alive ? Vector3.Distance(
-                bot.transform.position, player.transform.position) : 999f;
-            Vector3 head = alive ? bot.transform.position +
-                Vector3.up * 2.08f : Vector3.zero;
+            Vector3 botPos = alive ? bot.position : Vector3.zero;
+            float distSqr = alive
+                ? (botPos - playerPos).sqrMagnitude : 99999f;
             Vector3 screen = alive
-                ? cam.WorldToScreenPoint(head) : Vector3.zero;
+                ? cachedCam.WorldToScreenPoint(
+                    botPos + Vector3.up * 2.08f)
+                : Vector3.zero;
             bool onScreen = alive && screen.z > 0f &&
                 screen.x > 30f && screen.x < Screen.width - 30f &&
                 screen.y > 30f && screen.y < Screen.height - 30f;
@@ -380,37 +680,40 @@ public class HUD : MonoBehaviour
             {
                 markerVisible[i] = false;
                 edgeVisible[i] = false;
-                if (alive && dist <= 80f && onScreen)
+                if (alive && distSqr <= 80f * 80f && onScreen)
                 {
-                    Vector3 chest = bot.transform.position + Vector3.up * 1.3f;
-                    Vector3 origin = cam.transform.position;
-                    Vector3 toChest = chest - origin;
-                    var hits = Physics.RaycastAll(origin,
-                        toChest.normalized, toChest.magnitude);
-                    System.Array.Sort(hits,
-                        (a, b) => a.distance.CompareTo(b.distance));
-                    foreach (var hit in hits)
+                    Vector3 chest = botPos + Vector3.up * 1.3f;
+                    Vector3 toChest = chest - camPos;
+                    float range = toChest.magnitude;
+                    int hitCount = Physics.RaycastNonAlloc(
+                        camPos, toChest / range, losHits, range);
+                    float nearest = float.MaxValue;
+                    bool nearestIsBot = false;
+                    for (int h = 0; h < hitCount; h++)
                     {
-                        if (hit.collider.transform.root ==
-                            bot.transform.root)
-                        { markerVisible[i] = true; break; }
-                        if (hit.collider.GetComponentInParent<
-                                PlayerController>() != null) continue;
-                        break;
+                        var root = losHits[h].collider.transform.root;
+                        if (root == cachedPlayer.root) continue;
+                        if (losHits[h].distance < nearest)
+                        {
+                            nearest = losHits[h].distance;
+                            nearestIsBot = root == bot.root;
+                        }
                     }
+                    markerVisible[i] = nearestIsBot;
                 }
-                var botWeapon = bot != null
-                    ? bot.GetComponent<WeaponSystem>() : null;
+                var botWeapon = botWeapons[i];
                 bool firing = botWeapon != null &&
                     Time.time - botWeapon.LastShotTime < 2.5f;
                 edgeVisible[i] = alive && !markerVisible[i] &&
-                    (dist <= 35f || (firing && dist <= 90f));
+                    (distSqr <= 35f * 35f ||
+                     (firing && distSqr <= 90f * 90f));
                 // Auto-detection: visible (<=80 m LOS), firing
                 // (<=95 m), or very close (<=28 m proximity sensor)
                 // refreshes a timed mark; it then persists briefly
                 // so the player can track the position.
                 if (alive && (markerVisible[i] ||
-                              (firing && dist <= 95f) || dist <= 28f))
+                              (firing && distSqr <= 95f * 95f) ||
+                              distSqr <= 28f * 28f))
                     detectedUntil[i] = Time.time +
                         (firing ? 3.5f : 2f);
                 if (alive && IsDetected(i) && onScreen)
@@ -419,41 +722,50 @@ public class HUD : MonoBehaviour
                     edgeVisible[i] = true;
             }
             var marker = enemyMarkers[i];
+            bool showMarker = markerVisible[i] && onScreen;
             if (marker != null)
             {
-                marker.gameObject.SetActive(markerVisible[i] && onScreen);
-                if (markerVisible[i] && onScreen)
+                if (marker.gameObject.activeSelf != showMarker)
+                    marker.gameObject.SetActive(showMarker);
+                if (showMarker)
                 {
                     visibleCount++;
-                    var canvas = marker.GetComponentInParent<Canvas>();
-                    float scale = canvas != null
-                        ? canvas.scaleFactor : 1f;
-                    float halfW = Screen.width / scale * 0.5f;
-                    float halfH = Screen.height / scale * 0.5f;
                     marker.anchoredPosition = new Vector2(
-                        screen.x / scale - halfW,
-                        screen.y / scale - halfH);
-                    if (i < enemyMarkerDistances.Count &&
+                        screen.x / canvasScale - halfW,
+                        screen.y / canvasScale - halfH);
+                    int distInt = Mathf.RoundToInt(
+                        Mathf.Sqrt(distSqr));
+                    if (distInt != lastMarkerDistance[i] &&
+                        i < enemyMarkerDistances.Count &&
                         enemyMarkerDistances[i] != null)
+                    {
+                        lastMarkerDistance[i] = distInt;
                         enemyMarkerDistances[i].text =
-                            Mathf.RoundToInt(dist) + "m";
+                            distInt < DamageStrings.Length
+                            ? DamageStrings[distInt] + "m"
+                            : distInt + "m";
+                    }
+                    UpdateMarkerHp(i, health);
                 }
             }
             var edge = i < edgeIndicators.Count ? edgeIndicators[i] : null;
             if (edge != null)
             {
                 bool showEdge = edgeVisible[i] && alive;
-                edge.gameObject.SetActive(showEdge);
+                if (edge.gameObject.activeSelf != showEdge)
+                    edge.gameObject.SetActive(showEdge);
                 if (showEdge)
                 {
                     edgeCount++;
-                    Vector3 local = cam.transform.InverseTransformPoint(
-                        bot.transform.position);
+                    Vector3 local = cachedCam.transform
+                        .InverseTransformPoint(botPos);
                     Vector2 dir = new Vector2(local.x, local.z);
                     if (dir.sqrMagnitude < 0.001f) dir = Vector2.up;
                     dir.Normalize();
+                    // Ellipse just inside the reference frame so
+                    // indicators stay on smaller landscape screens.
                     edge.anchoredPosition = new Vector2(
-                        dir.x * 560f, dir.y * 285f);
+                        dir.x * halfW * 0.88f, dir.y * halfH * 0.80f);
                     edge.localRotation = Quaternion.Euler(0f, 0f,
                         Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
                 }
@@ -476,6 +788,42 @@ public class HUD : MonoBehaviour
                 detectedBanner.transform.localScale =
                     new Vector3(pulse, pulse, 1f);
             }
+        }
+    }
+
+    // HP bar under the enemy red dot: fills from bot Health and
+    // flashes white for 0.18 s when HP drops, so landed damage
+    // is visible even before the damage number is read.
+    void UpdateMarkerHp(int i, Health health)
+    {
+        if (health == null || i >= enemyMarkerHpFills.Count) return;
+        int hp = health.CurrentHealth;
+        if (hp < lastMarkerHp[i])
+            markerHpFlashUntil[i] = Time.unscaledTime + 0.18f;
+        bool flashing = Time.unscaledTime < markerHpFlashUntil[i];
+        if (hp == lastMarkerHp[i] && flashing == markerHpFlashing[i])
+            return;
+        lastMarkerHp[i] = hp;
+        markerHpFlashing[i] = flashing;
+        var fill = enemyMarkerHpFills[i];
+        if (fill != null)
+        {
+            float frac = health.maxHealth > 0
+                ? Mathf.Clamp01((float)hp / health.maxHealth) : 0f;
+            float w = 42f * frac;
+            fill.sizeDelta = new Vector2(w, 5f);
+            fill.anchoredPosition = new Vector2((w - 42f) * 0.5f, 0f);
+        }
+        if (i < enemyMarkerHpImages.Count &&
+            enemyMarkerHpImages[i] != null)
+        {
+            float frac = health.maxHealth > 0
+                ? Mathf.Clamp01((float)hp / health.maxHealth) : 0f;
+            enemyMarkerHpImages[i].color = flashing
+                ? Color.white
+                : frac > 0.5f ? new Color(0.30f, 0.88f, 0.38f, 1f)
+                : frac > 0.25f ? new Color(0.98f, 0.72f, 0.25f, 1f)
+                : new Color(0.92f, 0.25f, 0.18f, 1f);
         }
     }
 

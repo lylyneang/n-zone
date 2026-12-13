@@ -75,11 +75,11 @@ public class MenuUI : MonoBehaviour
     public bool LobbyInviteVisible => inviteButton != null &&
         inviteButton.gameObject.activeInHierarchy;
     public string OpenLobbyPanelName => openPanelName;
-    public bool LobbyHeroAnimated => lobbyHero != null &&
-        lobbyHero.GetComponent<HeroAnimatorDriver>()?.animator != null;
-    public float LobbyHeroAnimTime => lobbyHero != null &&
-        lobbyHero.GetComponent<HeroAnimatorDriver>()?.animator != null
-        ? lobbyHero.GetComponent<HeroAnimatorDriver>().animator
+    public bool LobbyHeroAnimated => lobbyHeroDriver != null &&
+        lobbyHeroDriver.animator != null;
+    public float LobbyHeroAnimTime => lobbyHeroDriver != null &&
+        lobbyHeroDriver.animator != null
+        ? lobbyHeroDriver.animator
             .GetCurrentAnimatorStateInfo(0).normalizedTime : -1f;
     public bool HudProfileVisible => hudProfileCard != null &&
         hudProfileCard.activeInHierarchy;
@@ -105,6 +105,12 @@ public class MenuUI : MonoBehaviour
     Text errorText;
     Text debugText;
     float debugTimer;
+    Transform debugPlayer;
+    Health debugHealth;
+    Renderer debugGroundRenderer;
+    string debugShader = "none";
+    int debugRendererCount;
+    float debugSlowTimer;
     GameObject errorTitle;
     Button continueButton;
     Button menuButton;
@@ -127,6 +133,7 @@ public class MenuUI : MonoBehaviour
     Button lobbyVibrateButton;
     GameObject lobbyStage;
     GameObject lobbyHero;
+    HeroAnimatorDriver lobbyHeroDriver;
     float lobbyTime;
     Button profileButton;
     Button shopButton;
@@ -139,7 +146,14 @@ public class MenuUI : MonoBehaviour
     LocalizedLabel profileHeroLabel;
     readonly Dictionary<string, GameObject> lobbyPanels =
         new Dictionary<string, GameObject>();
+    readonly Dictionary<string, GameObject> lobbyPanelCards =
+        new Dictionary<string, GameObject>();
     string openPanelName = "";
+    RectTransform openPanelCard;
+    CanvasGroup openPanelGroup;
+    Image openPanelDimImage;
+    Vector2 openPanelBasePos;
+    float panelAnimT = 1f;
     Button[] qualityButtons;
     int selectedQuality;
     LocalizedLabel stepLabel;
@@ -154,8 +168,13 @@ public class MenuUI : MonoBehaviour
     GameObject hudJoystick;
     GameObject hudFireButton;
     Image hudFireImage;
+    RectTransform hudFireRect;
     Image hudCrouchImage, hudProneImage, hudSnapImage;
     PlayerController hudPlayer;
+    int lastHudStance = -1;
+    bool lastHudSnapping;
+    bool lastHudFireHeld;
+    bool hudFireVisualKnown;
     Button[] hudQualityButtons;
     static Sprite circleSprite;
     static Sprite ringSprite;
@@ -167,7 +186,10 @@ public class MenuUI : MonoBehaviour
 
     // Unity 2022.3 removed Arial.ttf as a built-in font; the legacy
     // runtime font is LegacyRuntime.ttf (Arial.ttf throws).
-    Font Font => Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+    static Font cachedFont;
+    Font Font => cachedFont != null ? cachedFont :
+        (cachedFont = Resources.GetBuiltinResource<Font>(
+            "LegacyRuntime.ttf"));
     // Deep teal-slate panels + gold accent (v1.3.0 beauty pass);
     // translucent so the Phnom scenery glows through the menu.
     static readonly Color PanelDark = new Color(0.02f, 0.09f, 0.11f, 0.62f);
@@ -265,6 +287,7 @@ public class MenuUI : MonoBehaviour
 
     void Update()
     {
+        UpdatePanelAnimation();
         UpdateDebugOverlay();
         if (MenuVisible && lobbyHero != null)
         {
@@ -301,8 +324,12 @@ public class MenuUI : MonoBehaviour
                 hudPlayer = pObj != null
                     ? pObj.GetComponent<PlayerController>() : null;
             }
-            if (hudPlayer != null)
+            if (hudPlayer != null &&
+                ((int)hudPlayer.Stance != lastHudStance ||
+                 hudPlayer.IsSnapping != lastHudSnapping))
             {
+                lastHudStance = (int)hudPlayer.Stance;
+                lastHudSnapping = hudPlayer.IsSnapping;
                 if (hudCrouchImage != null)
                     hudCrouchImage.color =
                         hudPlayer.Stance == PlayerStance.Crouch
@@ -318,17 +345,25 @@ public class MenuUI : MonoBehaviour
                         ? new Color(1f, 0.30f, 0.12f, 0.98f)
                         : new Color(0.92f, 0.58f, 0.10f, 0.94f);
             }
-            if (hudFireButton != null)
+            if (hudFireButton != null && hudFireRect != null)
             {
-                float target = MobileControls.FireHeld ? 0.92f : 1f;
-                var rt = hudFireButton.GetComponent<RectTransform>();
-                float cur = rt.localScale.x;
-                float next = Mathf.Lerp(cur, target,
-                    1f - Mathf.Exp(-18f * Time.unscaledDeltaTime));
-                rt.localScale = new Vector3(next, next, 1f);
-                if (hudFireImage != null)
-                    hudFireImage.color = MobileControls.FireHeld
+                bool fireHeld = MobileControls.FireHeld;
+                float target = fireHeld ? 0.92f : 1f;
+                float cur = hudFireRect.localScale.x;
+                if (Mathf.Abs(cur - target) > 0.001f)
+                {
+                    float next = Mathf.Lerp(cur, target,
+                        1f - Mathf.Exp(-18f * Time.unscaledDeltaTime));
+                    hudFireRect.localScale = new Vector3(next, next, 1f);
+                }
+                if (hudFireImage != null &&
+                    (!hudFireVisualKnown || fireHeld != lastHudFireHeld))
+                {
+                    hudFireVisualKnown = true;
+                    lastHudFireHeld = fireHeld;
+                    hudFireImage.color = fireHeld
                         ? new Color(1f, 0.42f, 0.16f, 0.98f) : ButtonRed;
+                }
             }
         }
         if (!loading || progressText == null) return;
@@ -354,28 +389,46 @@ public class MenuUI : MonoBehaviour
     }
 
     // Tiny diagnostics line on the HUD (camera/player position, HP,
-    // renderer count, ground shader, fps). If anything renders
-    // wrong on a phone again, one screenshot shows the state.
+    // renderer count, ground shader, fps). Deliberately faint and
+    // small in normal play; one screenshot still shows the state if
+    // anything renders wrong on a phone again. References are cached
+    // and the expensive renderer count refreshes only every 2 s.
     void UpdateDebugOverlay()
     {
         if (debugText == null || hudCanvas == null || !hudCanvas.activeSelf) return;
         debugTimer -= Time.unscaledDeltaTime;
         if (debugTimer > 0f) return;
         debugTimer = 0.5f;
+        if (debugPlayer == null)
+        {
+            var player = GameObject.Find("Player");
+            debugPlayer = player != null ? player.transform : null;
+            debugHealth = player != null
+                ? player.GetComponent<Health>() : null;
+        }
+        debugSlowTimer -= 0.5f;
+        if (debugSlowTimer <= 0f)
+        {
+            debugSlowTimer = 2f;
+            if (debugGroundRenderer == null)
+            {
+                var ground = GameObject.Find("Ground");
+                debugGroundRenderer = ground != null
+                    ? ground.GetComponent<Renderer>() : null;
+            }
+            debugShader = debugGroundRenderer != null &&
+                debugGroundRenderer.sharedMaterial != null &&
+                debugGroundRenderer.sharedMaterial.shader != null
+                ? debugGroundRenderer.sharedMaterial.shader.name : "none";
+            debugRendererCount = FindObjectsOfType<Renderer>().Length;
+        }
         var cam = Camera.main;
-        var player = GameObject.Find("Player");
-        var health = player != null ? player.GetComponent<Health>() : null;
-        var ground = GameObject.Find("Ground");
-        var gr = ground != null ? ground.GetComponent<Renderer>() : null;
-        string shader = gr != null && gr.sharedMaterial != null && gr.sharedMaterial.shader != null
-            ? gr.sharedMaterial.shader.name : "none";
-        int renderers = FindObjectsOfType<Renderer>().Length;
         float fps = Time.unscaledDeltaTime > 0f ? 1f / Time.unscaledDeltaTime : 0f;
         debugText.text =
             $"cam {(cam != null ? cam.transform.position.ToString("0.0") : "?")} " +
-            $"py {(player != null ? player.transform.position.y : 0f):0.00} " +
-            $"hp {(health != null ? health.CurrentHealth : -1)} " +
-            $"rend {renderers} shader {shader} fps {fps:0}";
+            $"py {(debugPlayer != null ? debugPlayer.position.y : 0f):0.00} " +
+            $"hp {(debugHealth != null ? debugHealth.CurrentHealth : -1)} " +
+            $"rend {debugRendererCount} shader {debugShader} fps {fps:0}";
     }
 
     void SetProgress(float value, string step)
@@ -759,6 +812,23 @@ public class MenuUI : MonoBehaviour
         return (label, value);
     }
 
+    // One rounded-ish bar/dot of a drawn HUD pictogram. Font glyphs
+    // for crouch/prone/snap rendered as crude letters, so those
+    // buttons use tiny white shapes instead (raycast off).
+    GameObject MakeIconPart(GameObject parent, string name, Color color,
+        Vector2 pos, Vector2 size, float rotation = 0f, bool circle = false)
+    {
+        var go = circle
+            ? MakeCircle(parent, name, color, new Vector2(0.5f, 0.5f),
+                pos, size)
+            : MakePanel(parent, name, color, new Vector2(0.5f, 0.5f),
+                pos, size);
+        go.GetComponent<Image>().raycastTarget = false;
+        if (rotation != 0f)
+            go.transform.localRotation = Quaternion.Euler(0f, 0f, rotation);
+        return go;
+    }
+
     // ---------- main menu ----------
 
     // Lyly's specified lobby layout (original N Zone design):
@@ -775,17 +845,27 @@ public class MenuUI : MonoBehaviour
         // Translucent dusk chrome with rounded gradient panels;
         // centre stays open for the hero and the golden vista.
         var topBar = MakePanel(menuCanvas, "TopBar",
-            new Color(0.02f, 0.08f, 0.11f, 0.66f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -58f), new Vector2(2000f, 116f));
+            new Color(0.02f, 0.08f, 0.11f, 0.52f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -42f), new Vector2(2000f, 84f));
+        topBar.GetComponent<Image>().raycastTarget = false;
         StyleRounded(topBar.GetComponent<Image>(),
             new Color(0.05f, 0.14f, 0.18f, 0.72f),
             new Color(0.01f, 0.05f, 0.08f, 0.60f),
             new Color(1f, 0.80f, 0.42f, 0.55f));
         MakePanel(menuCanvas, "TopAccent", AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(0f, -118f), new Vector2(2000f, 3f));
+            new Vector2(0.5f, 1f), new Vector2(0f, -86f), new Vector2(2000f, 3f))
+            .GetComponent<Image>().raycastTarget = false;
+        // Soft golden halo framing the centre hero (overlay ring;
+        // very light so it lifts the hero without fogging it).
+        MakeCircle(menuCanvas, "HeroHalo",
+            new Color(1f, 0.78f, 0.42f, 0.16f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 18f),
+            new Vector2(520f, 520f), true)
+            .GetComponent<Image>().raycastTarget = false;
         var bottomShade = MakePanel(menuCanvas, "BottomShade",
-            new Color(0.015f, 0.06f, 0.08f, 0.50f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 62f), new Vector2(2000f, 124f));
+            new Color(0.015f, 0.06f, 0.08f, 0.42f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 46f), new Vector2(2000f, 92f));
+        bottomShade.GetComponent<Image>().raycastTarget = false;
         StyleRounded(bottomShade.GetComponent<Image>(),
             new Color(0.02f, 0.07f, 0.10f, 0.34f),
             new Color(0.01f, 0.04f, 0.07f, 0.66f),
@@ -793,127 +873,128 @@ public class MenuUI : MonoBehaviour
 
         // TOP-LEFT: profile card (avatar, name, level, coins).
         profileButton = MakePanelButton(menuCanvas, "ProfileButton",
-            ButtonDark, new Vector2(0f, 1f), new Vector2(176f, -58f),
-            new Vector2(332f, 92f), () => OpenLobbyPanel("profile"));
+            ButtonDark, new Vector2(0f, 1f), new Vector2(158f, -42f),
+            new Vector2(300f, 68f), () => OpenLobbyPanel("profile"));
         StyleRounded(profileButton, SlateTop, SlateBottom, GoldTrim);
         var avatarFrame = MakePanel(profileButton.gameObject, "AvatarFrame",
-            AccentGold, new Vector2(0f, 0.5f), new Vector2(48f, 0f),
-            new Vector2(76f, 76f));
+            AccentGold, new Vector2(0f, 0.5f), new Vector2(42f, 0f),
+            new Vector2(64f, 64f));
         StyleRounded(avatarFrame.GetComponent<Image>(),
             new Color(1f, 0.84f, 0.45f), new Color(0.85f, 0.55f, 0.16f),
             GoldTrim);
         profileAvatar = MakePanel(avatarFrame, "Avatar",
             new Color(0.17f, 0.32f, 0.54f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(68f, 68f))
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f))
             .GetComponent<Image>();
         StyleRounded(profileAvatar, new Color(0.20f, 0.38f, 0.62f),
             new Color(0.10f, 0.20f, 0.38f), SoftTrim);
-        profileAvatarText = MakeText(avatarFrame, "AvatarLetter", "S", 38,
+        profileAvatarText = MakeText(avatarFrame, "AvatarLetter", "S", 32,
             Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(68f, 68f));
-        MakeText(profileButton.gameObject, "ProfileName", "Lyly", 30,
-            Color.white, new Vector2(0f, 0.5f), new Vector2(151f, 20f),
-            new Vector2(110f, 42f), TextAnchor.MiddleLeft);
+            new Vector2(56f, 56f));
+        MakeText(profileButton.gameObject, "ProfileName", "Lyly", 27,
+            Color.white, new Vector2(0f, 0.5f), new Vector2(132f, 16f),
+            new Vector2(104f, 36f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(profileButton.gameObject, "ProfileLabel", "profile",
-            19, AccentGold, new Vector2(0f, 0.5f), new Vector2(151f, -22f),
-            new Vector2(110f, 34f), 26f);
+            17, AccentGold, new Vector2(0f, 0.5f), new Vector2(132f, -18f),
+            new Vector2(104f, 30f), 23f);
         profileLevelText = MakeText(profileButton.gameObject, "ProfileLevel",
-            "Lv. 1", 21, Color.white, new Vector2(1f, 0.5f),
-            new Vector2(-48f, 20f), new Vector2(82f, 36f));
+            "Lv. 1", 20, Color.white, new Vector2(1f, 0.5f),
+            new Vector2(-42f, 16f), new Vector2(76f, 34f));
         MakeCircle(profileButton.gameObject, "CoinDot", AccentGold,
-            new Vector2(1f, 0.5f), new Vector2(-82f, -22f),
-            new Vector2(20f, 20f));
+            new Vector2(1f, 0.5f), new Vector2(-74f, -18f),
+            new Vector2(17f, 17f));
         profileCoinsText = MakeText(profileButton.gameObject, "ProfileCoins",
-            "0", 21, Color.white, new Vector2(1f, 0.5f),
-            new Vector2(-38f, -22f), new Vector2(64f, 36f),
+            "0", 20, Color.white, new Vector2(1f, 0.5f),
+            new Vector2(-34f, -18f), new Vector2(56f, 34f),
             TextAnchor.MiddleLeft);
 
         // Centre title.
-        MakeText(menuCanvas, "TitleShadow", "N ZONE", 54,
+        MakeText(menuCanvas, "TitleShadow", "N ZONE", 44,
             new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0.5f, 1f), new Vector2(3f, -43f), new Vector2(380f, 72f));
-        MakeText(menuCanvas, "TitleGlow", "N ZONE", 54,
+            new Vector2(0.5f, 1f), new Vector2(3f, -31f), new Vector2(340f, 56f));
+        MakeText(menuCanvas, "TitleGlow", "N ZONE", 44,
             new Color(0.98f, 0.62f, 0.18f, 0.45f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(380f, 72f));
-        MakeText(menuCanvas, "Title", "N ZONE", 54,
+            new Vector2(0.5f, 1f), new Vector2(0f, -25f), new Vector2(340f, 56f));
+        MakeText(menuCanvas, "Title", "N ZONE", 44,
             new Color(1f, 0.96f, 0.88f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(380f, 72f));
-        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 19, AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(0f, -88f),
-            new Vector2(430f, 34f), 26f);
+            new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(340f, 56f));
+        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 17, AccentGold,
+            new Vector2(0.5f, 1f), new Vector2(0f, -66f),
+            new Vector2(400f, 28f), 23f);
 
         // TOP-RIGHT: shop, setting, language.
         shopButton = MakeTopButton("ShopButton", "shop", "◆",
-            new Vector2(-332f, -58f), ShopBottom,
+            new Vector2(-300f, -42f), ShopBottom,
             () => OpenLobbyPanel("shop"));
         StyleRounded(shopButton, ShopTop, ShopBottom, GoldTrim);
         settingsButton = MakeTopButton("SettingsButton", "settings", "⚙",
-            new Vector2(-184f, -58f), ButtonDark,
+            new Vector2(-172f, -42f), ButtonDark,
             () => OpenLobbyPanel("settings"));
         StyleRounded(settingsButton, SlateTop, SlateBottom, SoftTrim);
-        langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 21,
-            ButtonDark, new Vector2(1f, 1f), new Vector2(-58f, -58f),
-            new Vector2(104f, 76f), ToggleLanguage, 34f);
+        langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 20,
+            ButtonDark, new Vector2(1f, 1f), new Vector2(-50f, -42f),
+            new Vector2(92f, 64f), ToggleLanguage, 31f);
         StyleRounded(langButton, TealTop, TealBottom, SoftTrim);
 
         // CENTRE hero identity + cycling arrows flanking the hero.
         var heroPill = MakePanel(menuCanvas, "HeroNamePill",
-            new Color(0.015f, 0.07f, 0.09f, 0.72f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 176f),
-            new Vector2(390f, 76f));
+            new Color(0.015f, 0.07f, 0.09f, 0.66f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 142f),
+            new Vector2(360f, 60f));
+        heroPill.GetComponent<Image>().raycastTarget = false;
         StyleRounded(heroPill.GetComponent<Image>(),
             new Color(0.06f, 0.16f, 0.20f, 0.78f),
             new Color(0.02f, 0.07f, 0.10f, 0.78f), GoldTrim);
-        MakeLocalizedLabel(menuCanvas, "CharLabel", "select", 18,
+        MakeLocalizedLabel(menuCanvas, "CharLabel", "select", 16,
             new Color(0.82f, 0.94f, 0.96f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 196f),
-            new Vector2(360f, 30f), 24f);
-        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 31,
-            AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 158f),
-            new Vector2(360f, 52f), 42f);
-        var prevBtn = MakeButton(menuCanvas, "CharPrev", "‹", 48, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(-300f, -34f),
-            new Vector2(68f, 92f), () => CycleCharacter(-1));
+            new Vector2(0.5f, 0f), new Vector2(0f, 158f),
+            new Vector2(330f, 26f), 21f);
+        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 29,
+            AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 128f),
+            new Vector2(330f, 44f), 38f);
+        var prevBtn = MakeButton(menuCanvas, "CharPrev", "‹", 44, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(-252f, -18f),
+            new Vector2(58f, 80f), () => CycleCharacter(-1));
         StyleRounded(prevBtn,
             new Color(0.10f, 0.22f, 0.28f, 0.82f),
             new Color(0.03f, 0.09f, 0.13f, 0.82f), GoldTrim);
-        var nextBtn = MakeButton(menuCanvas, "CharNext", "›", 48, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(300f, -34f),
-            new Vector2(68f, 92f), () => CycleCharacter(1));
+        var nextBtn = MakeButton(menuCanvas, "CharNext", "›", 44, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(252f, -18f),
+            new Vector2(58f, 80f), () => CycleCharacter(1));
         StyleRounded(nextBtn,
             new Color(0.10f, 0.22f, 0.28f, 0.82f),
             new Color(0.03f, 0.09f, 0.13f, 0.82f), GoldTrim);
 
         // BOTTOM-LEFT: invite friends (prominent, per Lyly).
         inviteButton = MakeLocalizedButton(menuCanvas, "InviteFriendsButton",
-            "invite_friends", 27, InviteBottom,
-            new Vector2(0f, 0f), new Vector2(190f, 62f),
-            new Vector2(348f, 86f), () => OpenLobbyPanel("invite"), 46f);
+            "invite_friends", 25, InviteBottom,
+            new Vector2(0f, 0f), new Vector2(164f, 48f),
+            new Vector2(300f, 72f), () => OpenLobbyPanel("invite"), 42f);
         StyleRounded(inviteButton, InviteTop, InviteBottom, GoldTrim);
-        MakeText(inviteButton.gameObject, "InviteIcon", "+", 42, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(34f, 2f),
-            new Vector2(52f, 62f));
+        MakeText(inviteButton.gameObject, "InviteIcon", "+", 38, Color.white,
+            new Vector2(0f, 0.5f), new Vector2(30f, 2f),
+            new Vector2(46f, 56f));
 
         // BOTTOM-CENTRE: difficulty.
-        MakeLocalizedLabel(menuCanvas, "DiffLabel", "difficulty", 19,
-            Color.white, new Vector2(0.5f, 0f), new Vector2(-42f, 112f),
-            new Vector2(300f, 32f), 26f);
+        MakeLocalizedLabel(menuCanvas, "DiffLabel", "difficulty", 17,
+            Color.white, new Vector2(0.5f, 0f), new Vector2(-42f, 94f),
+            new Vector2(280f, 26f), 23f);
         difficultyButtons = new Button[3];
         difficultyButtons[0] = MakeLocalizedButton(menuCanvas, "DiffEasy", "easy",
-            23, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-182f, 62f),
-            new Vector2(126f, 62f), () => SelectDifficulty(Difficulty.Easy), 36f);
+            21, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-150f, 48f),
+            new Vector2(104f, 54f), () => SelectDifficulty(Difficulty.Easy), 33f);
         difficultyButtons[1] = MakeLocalizedButton(menuCanvas, "DiffNormal", "normal",
-            23, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-42f, 62f),
-            new Vector2(140f, 62f), () => SelectDifficulty(Difficulty.Normal), 36f);
+            21, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-42f, 48f),
+            new Vector2(116f, 54f), () => SelectDifficulty(Difficulty.Normal), 33f);
         difficultyButtons[2] = MakeLocalizedButton(menuCanvas, "DiffHard", "hard",
-            23, ButtonDark, new Vector2(0.5f, 0f), new Vector2(98f, 62f),
-            new Vector2(126f, 62f), () => SelectDifficulty(Difficulty.Hard), 36f);
+            21, ButtonDark, new Vector2(0.5f, 0f), new Vector2(66f, 48f),
+            new Vector2(104f, 54f), () => SelectDifficulty(Difficulty.Hard), 33f);
         UpdateDifficultyButtons();
 
         // BOTTOM-RIGHT: big PLAY.
-        var playBtn = MakeLocalizedButton(menuCanvas, "PlayButton", "play", 48,
-            PlayBottom, new Vector2(1f, 0f), new Vector2(-190f, 62f),
-            new Vector2(348f, 96f), PressPlay, 64f);
+        var playBtn = MakeLocalizedButton(menuCanvas, "PlayButton", "play", 44,
+            PlayBottom, new Vector2(1f, 0f), new Vector2(-172f, 50f),
+            new Vector2(320f, 82f), PressPlay, 58f);
         StyleRounded(playBtn, PlayTop, PlayBottom,
             new Color(1f, 0.92f, 0.62f, 1f));
         playLabel = labels[labels.Count - 1];
@@ -943,13 +1024,13 @@ public class MenuUI : MonoBehaviour
         Color color, UnityAction onClick)
     {
         var btn = MakePanelButton(menuCanvas, name, color,
-            new Vector2(1f, 1f), pos, new Vector2(136f, 76f), onClick);
-        MakeText(btn.gameObject, "Icon", icon, 30, AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(0f, -20f),
-            new Vector2(70f, 38f));
-        MakeLocalizedLabel(btn.gameObject, "Label", key, 20, Color.white,
-            new Vector2(0.5f, 0f), new Vector2(0f, 19f),
-            new Vector2(128f, 34f), 28f);
+            new Vector2(1f, 1f), pos, new Vector2(118f, 64f), onClick);
+        MakeText(btn.gameObject, "Icon", icon, 26, AccentGold,
+            new Vector2(0.5f, 1f), new Vector2(0f, -17f),
+            new Vector2(64f, 32f));
+        MakeLocalizedLabel(btn.gameObject, "Label", key, 18, Color.white,
+            new Vector2(0.5f, 0f), new Vector2(0f, 16f),
+            new Vector2(112f, 30f), 25f);
         return btn;
     }
 
@@ -971,7 +1052,7 @@ public class MenuUI : MonoBehaviour
             Vector2.zero, new Vector2(2000f, 1200f));
         var panel = MakePanel(dim, name,
             new Color(0.025f, 0.10f, 0.13f, 0.98f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860f, 540f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820f, 510f));
         // Lyly "មានពណ៌" (colourful): each panel its own harmonious
         // accent hue — profile teal, shop amber, settings violet,
         // invite coral — rounded gradient + gold trim.
@@ -994,20 +1075,27 @@ public class MenuUI : MonoBehaviour
         StyleRounded(panel.GetComponent<Image>(), pTop, pBottom, GoldTrim);
         // Accent header band under the title.
         var band = MakePanel(panel, "PanelAccentBand", AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(0f, -92f),
-            new Vector2(760f, 5f));
+            new Vector2(0.5f, 1f), new Vector2(0f, -86f),
+            new Vector2(720f, 5f));
         StyleRounded(band.GetComponent<Image>(),
             new Color(1f, 0.82f, 0.40f), new Color(0.92f, 0.55f, 0.14f),
             new Color(0f, 0f, 0f, 0f));
-        MakeLocalizedLabel(panel, "PanelTitle", titleKey, 38, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(-40f, -52f),
-            new Vector2(620f, 64f), 50f);
-        var closeBtn = MakeLocalizedButton(panel, "CloseButton", "close", 23,
-            ButtonRed, new Vector2(1f, 1f), new Vector2(-82f, -52f),
-            new Vector2(132f, 58f), CloseLobbyPanels, 36f);
+        MakeLocalizedLabel(panel, "PanelTitle", titleKey, 36, Color.white,
+            new Vector2(0.5f, 1f), new Vector2(-36f, -48f),
+            new Vector2(560f, 60f), 47f);
+        var closeBtn = MakeLocalizedButton(panel, "CloseButton", "close", 22,
+            ButtonRed, new Vector2(1f, 1f), new Vector2(-76f, -48f),
+            new Vector2(124f, 54f), CloseLobbyPanels, 34f);
         StyleRounded(closeBtn, new Color(0.92f, 0.38f, 0.24f),
             new Color(0.70f, 0.18f, 0.12f), GoldTrim);
+        // CanvasGroup drives the cheap open animation (fade +
+        // scale + slide, unscaled time); input stays enabled.
+        var group = panel.AddComponent<CanvasGroup>();
+        group.alpha = 1f;
+        group.interactable = true;
+        group.blocksRaycasts = true;
         lobbyPanels[name] = dim;
+        lobbyPanelCards[name] = panel;
         dim.SetActive(false);
         return panel;
     }
@@ -1016,39 +1104,39 @@ public class MenuUI : MonoBehaviour
     {
         var panel = MakeLobbyPanel("profile", "profile");
         var frame = MakePanel(panel, "ProfileAvatarFrame", AccentGold,
-            new Vector2(0f, 0.5f), new Vector2(150f, 58f),
-            new Vector2(168f, 168f));
+            new Vector2(0f, 0.5f), new Vector2(132f, 58f),
+            new Vector2(148f, 148f));
         var avatar = MakePanel(frame, "ProfileAvatar",
             new Color(0.17f, 0.32f, 0.54f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(154f, 154f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(136f, 136f));
         profilePanelAvatar = avatar.GetComponent<Image>();
-        profilePanelAvatarText = MakeText(avatar, "ProfileAvatarLetter", "S", 76, Color.white,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(154f, 154f));
-        MakeText(panel, "ProfileName", "Lyly", 44, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(375f, 112f),
-            new Vector2(260f, 64f), TextAnchor.MiddleLeft);
+        profilePanelAvatarText = MakeText(avatar, "ProfileAvatarLetter", "S", 68, Color.white,
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(136f, 136f));
+        MakeText(panel, "ProfileName", "Lyly", 42, Color.white,
+            new Vector2(0f, 0.5f), new Vector2(350f, 112f),
+            new Vector2(250f, 60f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(panel, "ProfileLevelLabel", "level", 24,
-            AccentGold, new Vector2(0f, 0.5f), new Vector2(330f, 58f),
-            new Vector2(170f, 42f), 34f);
+            AccentGold, new Vector2(0f, 0.5f), new Vector2(305f, 58f),
+            new Vector2(150f, 42f), 34f);
         MakeText(panel, "ProfileLevelValue", "1", 30, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(452f, 58f),
-            new Vector2(80f, 48f), TextAnchor.MiddleLeft);
+            new Vector2(0f, 0.5f), new Vector2(430f, 58f),
+            new Vector2(70f, 48f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(panel, "SelectedHeroLabel", "selected_hero", 23,
             new Color(0.82f, 0.94f, 0.96f),
-            new Vector2(0f, 0.5f), new Vector2(360f, 4f),
-            new Vector2(330f, 42f), 32f);
+            new Vector2(0f, 0.5f), new Vector2(350f, 4f),
+            new Vector2(250f, 42f), 32f);
         profileHeroLabel = MakeLocalizedLabel(panel, "ProfileHero", "char_sokha",
-            30, AccentGold, new Vector2(0f, 0.5f), new Vector2(360f, -48f),
-            new Vector2(330f, 56f), 42f);
-        MakeStat(panel, "matches", "0", -300f);
+            30, AccentGold, new Vector2(0f, 0.5f), new Vector2(350f, -48f),
+            new Vector2(250f, 56f), 42f);
+        MakeStat(panel, "matches", "0", -272f);
         MakeStat(panel, "wins", "0", 0f);
-        MakeStat(panel, "kills", "0", 300f);
+        MakeStat(panel, "kills", "0", 272f);
         MakeLocalizedLabel(panel, "ProfileCoinsLabel", "coins", 24,
-            AccentGold, new Vector2(0.5f, 0f), new Vector2(-70f, 42f),
+            AccentGold, new Vector2(0.5f, 0f), new Vector2(-70f, 36f),
             new Vector2(180f, 42f), 34f);
         MakeText(panel, "ProfileCoinsValue",
             PlayerPrefs.GetInt("nzone_coins", 0).ToString(), 28, Color.white,
-            new Vector2(0.5f, 0f), new Vector2(70f, 42f),
+            new Vector2(0.5f, 0f), new Vector2(70f, 36f),
             new Vector2(120f, 48f), TextAnchor.MiddleLeft);
     }
 
@@ -1056,17 +1144,17 @@ public class MenuUI : MonoBehaviour
     {
         var stat = MakePanel(panel, "Stat_" + key,
             new Color(0.06f, 0.17f, 0.21f, 1f),
-            new Vector2(0.5f, 0f), new Vector2(x, 132f),
-            new Vector2(238f, 96f));
+            new Vector2(0.5f, 0f), new Vector2(x, 116f),
+            new Vector2(232f, 88f));
         StyleRounded(stat.GetComponent<Image>(),
             new Color(0.08f, 0.34f, 0.38f), new Color(0.03f, 0.17f, 0.21f),
             GoldTrim);
         MakeText(panel, "StatValue_" + key, value, 36, Color.white,
-            new Vector2(0.5f, 0f), new Vector2(x, 154f),
-            new Vector2(220f, 52f));
+            new Vector2(0.5f, 0f), new Vector2(x, 138f),
+            new Vector2(214f, 50f));
         MakeLocalizedLabel(panel, "StatLabel_" + key, key, 21, AccentGold,
-            new Vector2(0.5f, 0f), new Vector2(x, 108f),
-            new Vector2(220f, 38f), 30f);
+            new Vector2(0.5f, 0f), new Vector2(x, 94f),
+            new Vector2(214f, 38f), 30f);
     }
 
     void BuildShopPanel()
@@ -1081,29 +1169,29 @@ public class MenuUI : MonoBehaviour
             new Color(0.16f, 0.42f, 0.58f) };
         for (int i = 0; i < keys.Length; i++)
         {
-            float x = -320f + (i % 3) * 320f;
-            float y = i < 3 ? 58f : -142f;
-            if (i >= 3) x = -160f + (i - 3) * 320f;
+            float x = -272f + (i % 3) * 272f;
+            float y = i < 3 ? 48f : -128f;
+            if (i >= 3) x = -136f + (i - 3) * 272f;
             var card = MakePanel(panel, "ShopCard_" + keys[i],
                 new Color(0.06f, 0.17f, 0.21f, 1f),
                 new Vector2(0.5f, 0.5f), new Vector2(x, y),
-                new Vector2(286f, 168f));
+                new Vector2(250f, 156f));
             StyleRounded(card.GetComponent<Image>(),
                 Color.Lerp(colours[i], Color.black, 0.45f),
                 Color.Lerp(colours[i], Color.black, 0.72f),
                 new Color(colours[i].r, colours[i].g, colours[i].b, 0.85f));
             MakePanel(card, "ShopIcon", colours[i],
-                new Vector2(0.5f, 1f), new Vector2(0f, -42f),
-                new Vector2(92f, 62f));
-            MakeText(card, "ShopIconText", icons[i], icons[i].Length > 1 ? 25 : 38,
-                Color.white, new Vector2(0.5f, 1f), new Vector2(0f, -42f),
-                new Vector2(92f, 62f));
-            MakeLocalizedLabel(card, "ShopItem", keys[i], 23, Color.white,
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -18f),
-                new Vector2(268f, 48f), 34f);
-            MakeLocalizedLabel(card, "ShopState", "coming_soon", 20,
-                AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 25f),
-                new Vector2(240f, 38f), 30f);
+                new Vector2(0.5f, 1f), new Vector2(0f, -38f),
+                new Vector2(84f, 56f));
+            MakeText(card, "ShopIconText", icons[i], icons[i].Length > 1 ? 24 : 36,
+                Color.white, new Vector2(0.5f, 1f), new Vector2(0f, -38f),
+                new Vector2(84f, 56f));
+            MakeLocalizedLabel(card, "ShopItem", keys[i], 22, Color.white,
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -16f),
+                new Vector2(234f, 46f), 33f);
+            MakeLocalizedLabel(card, "ShopState", "coming_soon", 19,
+                AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 23f),
+                new Vector2(220f, 36f), 29f);
         }
     }
 
@@ -1112,33 +1200,33 @@ public class MenuUI : MonoBehaviour
         var panel = MakeLobbyPanel("settings", "settings");
         lobbySoundButton = MakeLocalizedButton(panel, "SettingSoundButton",
             "sound_on", 27, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(-190f, 118f), new Vector2(340f, 72f),
+            new Vector2(-182f, 108f), new Vector2(324f, 64f),
             ToggleSound, 44f);
         soundLabels.Add(labels[labels.Count - 1]);
         lobbyVibrateButton = MakeLocalizedButton(panel, "SettingVibrateButton",
             "vibrate_on", 27, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(190f, 118f), new Vector2(340f, 72f),
+            new Vector2(182f, 108f), new Vector2(324f, 64f),
             ToggleVibrate, 44f);
         vibrateLabels.Add(labels[labels.Count - 1]);
 
         MakeLocalizedLabel(panel, "LanguageLabel", "language", 26, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(-190f, 28f),
+            new Vector2(0.5f, 0.5f), new Vector2(-182f, 24f),
             new Vector2(300f, 48f), 38f);
         MakeLocalizedButton(panel, "SettingLangButton", "lang", 25, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(190f, 28f),
-            new Vector2(340f, 68f), ToggleLanguage, 40f);
+            new Vector2(0.5f, 0.5f), new Vector2(182f, 24f),
+            new Vector2(324f, 62f), ToggleLanguage, 40f);
 
         MakeLocalizedLabel(panel, "QualityLabel", "quality", 26, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(-190f, -62f),
+            new Vector2(0.5f, 0.5f), new Vector2(-182f, -60f),
             new Vector2(300f, 48f), 38f);
         qualityButtons = new Button[2];
         qualityButtons[0] = MakeLocalizedButton(panel, "QualityLowButton",
             "quality_low", 25, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(105f, -62f), new Vector2(160f, 68f),
+            new Vector2(98f, -60f), new Vector2(156f, 62f),
             () => SelectQuality(0), 40f);
         qualityButtons[1] = MakeLocalizedButton(panel, "QualityMediumButton",
             "quality_medium", 25, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(275f, -62f), new Vector2(160f, 68f),
+            new Vector2(266f, -60f), new Vector2(156f, 62f),
             () => SelectQuality(1), 40f);
         UpdateQualityButtons();
         RefreshToggleLabels();
@@ -1147,18 +1235,18 @@ public class MenuUI : MonoBehaviour
     void BuildInvitePanel()
     {
         var panel = MakeLobbyPanel("invite", "invite_friends");
-        MakeText(panel, "InviteIcon", "+", 92, AccentGold,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 92f),
-            new Vector2(160f, 130f));
+        MakeText(panel, "InviteIcon", "+", 84, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 82f),
+            new Vector2(150f, 118f));
         MakeLocalizedLabel(panel, "InviteBody", "invite_body", 30, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -12f),
-            new Vector2(720f, 64f), 48f);
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -8f),
+            new Vector2(680f, 60f), 46f);
         MakeLocalizedLabel(panel, "InviteSoon", "coming_soon", 27,
-            AccentGold, new Vector2(0.5f, 0.5f), new Vector2(0f, -92f),
-            new Vector2(520f, 56f), 42f);
+            AccentGold, new Vector2(0.5f, 0.5f), new Vector2(0f, -76f),
+            new Vector2(500f, 54f), 40f);
         MakeLocalizedButton(panel, "InviteCloseButton", "close", 27,
-            ButtonGreen, new Vector2(0.5f, 0f), new Vector2(0f, 58f),
-            new Vector2(280f, 72f), CloseLobbyPanels, 44f);
+            ButtonGreen, new Vector2(0.5f, 0f), new Vector2(0f, 52f),
+            new Vector2(268f, 64f), CloseLobbyPanels, 42f);
     }
 
     // Rounded-corner pass over a canvas subtree: every plain
@@ -1206,13 +1294,70 @@ public class MenuUI : MonoBehaviour
         {
             panel.SetActive(true);
             openPanelName = name;
+            if (lobbyPanelCards.TryGetValue(name, out var card) &&
+                card != null)
+            {
+                openPanelCard = card.GetComponent<RectTransform>();
+                openPanelGroup = card.GetComponent<CanvasGroup>();
+                openPanelDimImage = panel.GetComponent<Image>();
+                openPanelBasePos = openPanelCard != null
+                    ? openPanelCard.anchoredPosition : Vector2.zero;
+                panelAnimT = 0f;
+                // Starts near-visible (readable in an immediate
+                // screenshot), then settles over ~0.22 s.
+                ApplyPanelAnimation(0f);
+            }
             RefreshProfile();
             RefreshAllLabels();
         }
     }
 
+    void ApplyPanelAnimation(float t)
+    {
+        if (openPanelCard == null) return;
+        float e = 1f - Mathf.Pow(1f - t, 3f); // ease-out cubic
+        float scale = 0.965f + 0.035f * e;
+        openPanelCard.localScale = new Vector3(scale, scale, 1f);
+        openPanelCard.anchoredPosition = openPanelBasePos +
+            new Vector2(0f, -12f * (1f - e));
+        if (openPanelGroup != null)
+            openPanelGroup.alpha = 0.84f + 0.16f * e;
+        if (openPanelDimImage != null)
+        {
+            var c = openPanelDimImage.color;
+            c.a = 0.42f + 0.16f * e;
+            openPanelDimImage.color = c;
+        }
+    }
+
+    void UpdatePanelAnimation()
+    {
+        if (openPanelCard == null || panelAnimT >= 1f) return;
+        panelAnimT = Mathf.Min(1f,
+            panelAnimT + Time.unscaledDeltaTime / 0.22f);
+        ApplyPanelAnimation(panelAnimT);
+    }
+
     public void CloseLobbyPanels()
     {
+        // Reset any in-flight animation so the next open (and any
+        // immediate screenshot) starts from a clean state.
+        if (openPanelCard != null)
+        {
+            openPanelCard.localScale = Vector3.one;
+            openPanelCard.anchoredPosition = openPanelBasePos;
+        }
+        if (openPanelGroup != null) openPanelGroup.alpha = 1f;
+        if (openPanelDimImage != null)
+        {
+            var c = openPanelDimImage.color;
+            c.a = 0.58f;
+            openPanelDimImage.color = c;
+        }
+        openPanelCard = null;
+        openPanelGroup = null;
+        openPanelDimImage = null;
+        panelAnimT = 1f;
         foreach (var panel in lobbyPanels.Values)
             if (panel != null) panel.SetActive(false);
         openPanelName = "";
@@ -1250,20 +1395,22 @@ public class MenuUI : MonoBehaviour
 
     void UpdateQualityButtons()
     {
-        if (qualityButtons == null) return;
-        var allQuality = new List<Button>();
-        if (qualityButtons != null) allQuality.AddRange(qualityButtons);
-        if (hudQualityButtons != null) allQuality.AddRange(hudQualityButtons);
-        for (int i = 0; i < allQuality.Count; i++)
-        {
-            if (allQuality[i] == null) continue;
-            if ((i % 2) == selectedQuality)
-                StyleRounded(allQuality[i], TealTop, TealBottom, GoldTrim);
-            else
-                StyleRounded(allQuality[i], SlateTop, SlateBottom, SoftTrim);
-        }
+        StyleQualityPair(qualityButtons);
+        StyleQualityPair(hudQualityButtons);
     }
 
+    void StyleQualityPair(Button[] pair)
+    {
+        if (pair == null) return;
+        for (int i = 0; i < pair.Length; i++)
+        {
+            if (pair[i] == null) continue;
+            if (i == selectedQuality)
+                StyleRounded(pair[i], TealTop, TealBottom, GoldTrim);
+            else
+                StyleRounded(pair[i], SlateTop, SlateBottom, SoftTrim);
+        }
+    }
 
     // ---------- lobby 3D stage (deferred, never blocks UI) ----------
 
@@ -1285,8 +1432,8 @@ public class MenuUI : MonoBehaviour
         {
             // Low, slightly heroic lobby framing: hero large in
             // frame, vista and sunset layered behind.
-            cam.transform.localPosition = new Vector3(0f, 0.18f, -0.30f);
-            cam.transform.localRotation = Quaternion.Euler(4f, 0f, 0f);
+            cam.transform.localPosition = new Vector3(0f, 0.30f, -0.18f);
+            cam.transform.localRotation = Quaternion.Euler(5f, 0f, 0f);
             cam.backgroundColor = new Color(0.98f, 0.70f, 0.50f, 1f);
         }
         BuildLobbyHero();
@@ -1305,9 +1452,9 @@ public class MenuUI : MonoBehaviour
         var data = characterSelect.Selected;
         lobbyHero = HeroFactory.Build(data, "LobbyHero_" + data.characterName, true);
         lobbyHero.transform.SetParent(lobbyStage.transform, false);
-        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 2.05f);
-        lobbyHero.transform.localRotation = Quaternion.Euler(0f, 198f, 0f);
-        lobbyHero.transform.localScale = Vector3.one * 1.05f;
+        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 1.92f);
+        lobbyHero.transform.localRotation = Quaternion.Euler(0f, 194f, 0f);
+        lobbyHero.transform.localScale = Vector3.one * 1.20f;
         // Golden-hour grade + stronger portrait fill on the lobby
         // hero only (cloned materials; gameplay heroes untouched).
         var warmMats = new Dictionary<Material, Material>();
@@ -1321,10 +1468,10 @@ public class MenuUI : MonoBehaviour
                 if (!warmMats.TryGetValue(mats[i], out var clone))
                 {
                     clone = new Material(mats[i]);
-                    clone.SetFloat("_Warmth", 0.85f);
+                    clone.SetFloat("_Warmth", 0.95f);
                     if (clone.HasProperty("_Fill"))
                         clone.SetFloat("_Fill",
-                            Mathf.Min(clone.GetFloat("_Fill") + 0.14f, 0.34f));
+                            Mathf.Min(clone.GetFloat("_Fill") + 0.26f, 0.48f));
                     warmMats[mats[i]] = clone;
                 }
                 mats[i] = clone;
@@ -1332,9 +1479,9 @@ public class MenuUI : MonoBehaviour
             rend.sharedMaterials = mats;
         }
         LobbyHeroName = data.characterName;
-        var driver = lobbyHero.GetComponent<HeroAnimatorDriver>();
-        if (driver != null && driver.animator != null)
-            driver.animator.SetFloat("Speed", 0f); // AimIdle
+        lobbyHeroDriver = lobbyHero.GetComponent<HeroAnimatorDriver>();
+        if (lobbyHeroDriver != null && lobbyHeroDriver.animator != null)
+            lobbyHeroDriver.animator.SetFloat("Speed", 0f); // AimIdle
     }
 
     GameObject LobbyPart(string name, Mesh mesh, Vector3 pos, Vector3 scale,
@@ -1669,6 +1816,7 @@ public class MenuUI : MonoBehaviour
         if (lobbyStage != null) Destroy(lobbyStage);
         lobbyStage = null;
         lobbyHero = null;
+        lobbyHeroDriver = null;
         var cam = Camera.main;
         if (cam != null)
         {
@@ -1737,13 +1885,17 @@ public class MenuUI : MonoBehaviour
     {
         if (characterSelect == null || characterSelect.Selected == null) return;
         var d = characterSelect.Selected;
-        foreach (var img in new[] { profileAvatar, profilePanelAvatar,
-                                    hudProfileAvatar })
-            if (img != null) img.color = d.jacketColor;
-        foreach (var txt in new[] { profileAvatarText,
-                                    profilePanelAvatarText,
-                                    hudProfileAvatarText })
-            if (txt != null) txt.text = d.characterName.Substring(0, 1);
+        if (profileAvatar != null) profileAvatar.color = d.jacketColor;
+        if (profilePanelAvatar != null)
+            profilePanelAvatar.color = d.jacketColor;
+        if (hudProfileAvatar != null)
+            hudProfileAvatar.color = d.jacketColor;
+        string initial = d.characterName.Substring(0, 1);
+        if (profileAvatarText != null) profileAvatarText.text = initial;
+        if (profilePanelAvatarText != null)
+            profilePanelAvatarText.text = initial;
+        if (hudProfileAvatarText != null)
+            hudProfileAvatarText.text = initial;
         if (profileLevelText != null)
             profileLevelText.text = "Lv. " +
                 Mathf.Max(1, PlayerPrefs.GetInt("nzone_level", 1));
@@ -1861,37 +2013,37 @@ public class MenuUI : MonoBehaviour
         // (push further = run), RIGHT big round FIRE button.
         hudProfileCard = MakePanel(hudCanvas, "HudProfileCard",
             new Color(0.02f, 0.08f, 0.10f, 0.72f),
-            new Vector2(0f, 1f), new Vector2(172f, -54f),
-            new Vector2(328f, 92f));
+            new Vector2(0f, 1f), new Vector2(154f, -46f),
+            new Vector2(292f, 76f));
         MakePanel(hudProfileCard, "HudProfileAccent", AccentGold,
             new Vector2(0f, 0.5f), new Vector2(3f, 0f),
-            new Vector2(6f, 92f));
+            new Vector2(6f, 76f));
         var hudAvatarFrame = MakeCircle(hudProfileCard, "HudAvatarFrame",
-            AccentGold, new Vector2(0f, 0.5f), new Vector2(48f, 0f),
-            new Vector2(76f, 76f));
+            AccentGold, new Vector2(0f, 0.5f), new Vector2(40f, 0f),
+            new Vector2(64f, 64f));
         var hudAvatar = MakeCircle(hudAvatarFrame, "HudAvatar",
             new Color(0.17f, 0.32f, 0.54f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(66f, 66f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f));
         hudProfileAvatar = hudAvatar.GetComponent<Image>();
         hudProfileAvatarText = MakeText(hudAvatar, "HudAvatarLetter", "S",
-            34, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(66f, 66f));
-        MakeText(hudProfileCard, "HudProfileName", "Lyly", 27, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(148f, 24f),
-            new Vector2(104f, 38f), TextAnchor.MiddleLeft);
+            30, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(56f, 56f));
+        MakeText(hudProfileCard, "HudProfileName", "Lyly", 24, Color.white,
+            new Vector2(0f, 0.5f), new Vector2(128f, 18f),
+            new Vector2(92f, 34f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(hudProfileCard, "HudProfileLabel", "profile",
-            19, AccentGold, new Vector2(0f, 0.5f),
-            new Vector2(252f, 24f), new Vector2(104f, 34f), 26f);
-        var hp = MakeCounter(hudProfileCard, "HPCounter", "health", 22, 27f,
+            17, AccentGold, new Vector2(0f, 0.5f),
+            new Vector2(214f, 18f), new Vector2(76f, 30f), 23f);
+        var hp = MakeCounter(hudProfileCard, "HPCounter", "health", 20, 24f,
             new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-            new Vector2(96f, -8f), TextAnchor.MiddleLeft);
+            new Vector2(150f, -12f), TextAnchor.MiddleLeft);
         var hpBarBg = MakePanel(hudProfileCard, "HpBarBackground",
             new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0f, 0.5f), new Vector2(202f, -32f),
-            new Vector2(212f, 13f));
+            new Vector2(0f, 0.5f), new Vector2(190f, -30f),
+            new Vector2(176f, 11f));
         var hpBar = MakePanel(hpBarBg, "HpBarFill",
             new Color(0.25f, 0.85f, 0.35f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(208f, 10f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(172f, 8f));
         var hpBarImage = hpBar.GetComponent<Image>();
         hpBarImage.type = Image.Type.Filled;
         hpBarImage.fillMethod = Image.FillMethod.Horizontal;
@@ -1899,66 +2051,152 @@ public class MenuUI : MonoBehaviour
         hpBarImage.fillAmount = 1f;
         hpBarImage.raycastTarget = false;
 
-        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 25, 31f,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -36f),
+        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 22, 27f,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -30f),
             TextAnchor.MiddleCenter);
-        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 24, 30f,
-            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-104f, -36f),
+        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 21, 26f,
+            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-84f, -28f),
             TextAnchor.MiddleRight);
-        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 24, 30f,
-            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-104f, -78f),
+        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 21, 26f,
+            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-84f, -62f),
             TextAnchor.MiddleRight);
 
         // Settings (gear) top-right: opens pause/settings panel.
         var settingsGO = MakeCircle(hudCanvas, "HudSettingsButton",
-            ButtonDark, new Vector2(1f, 1f), new Vector2(-48f, -48f),
-            new Vector2(76f, 76f));
+            ButtonDark, new Vector2(1f, 1f), new Vector2(-40f, -40f),
+            new Vector2(64f, 64f));
         MakeCircle(settingsGO, "HudSettingsRing",
             new Color(0.98f, 0.72f, 0.25f, 0.9f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(76f, 76f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64f, 64f),
             true);
-        MakeText(settingsGO, "HudSettingsGear", "⚙", 42, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 7f),
-            new Vector2(76f, 52f));
+        MakeText(settingsGO, "HudSettingsGear", "⚙", 34, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 8f),
+            new Vector2(64f, 44f));
         MakeLocalizedLabel(settingsGO, "HudSettingsLabel", "settings",
-            15, AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -24f), new Vector2(72f, 24f), 18f);
+            13, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -21f), new Vector2(62f, 22f), 16f);
         hudSettingsButton = settingsGO.AddComponent<Button>();
         hudSettingsButton.targetGraphic = settingsGO.GetComponent<Image>();
         hudSettingsButton.onClick.AddListener(
             () => GameManager.Instance?.TogglePause(true));
 
-        // Minimap under the top-right counters (2D dots, no extra
-        // camera — safe on the Vivo Y21).
-        var minimap = MakePanel(hudCanvas, "Minimap",
-            new Color(0.03f, 0.10f, 0.09f, 0.66f),
-            new Vector2(1f, 1f), new Vector2(-92f, -196f),
-            new Vector2(156f, 156f));
-        MakePanel(minimap, "MinimapBorder", AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(0f, -2f),
-            new Vector2(156f, 4f));
-        var zoneRing = MakeCircle(minimap, "MinimapZoneRing",
-            new Color(0.35f, 0.75f, 1f, 0.85f),
+        // Circular minimap under the top-right counters (2D dots,
+        // no extra camera — safe on the Vivo Y21). A Mask clips the
+        // terrain backdrop, zone ring and dots to the disc so the
+        // square/ring mismatch is gone.
+        var minimap = MakeCircle(hudCanvas, "Minimap",
+            new Color(0.10f, 0.26f, 0.16f, 0.80f),
+            new Vector2(1f, 1f), new Vector2(-80f, -158f),
+            new Vector2(144f, 144f));
+        minimap.GetComponent<Image>().raycastTarget = false;
+        var minimapMask = minimap.AddComponent<Mask>();
+        minimapMask.showMaskGraphic = true;
+        // Terrain-ish backdrop: sea corner, sand shore, rice plots,
+        // village blocks and two dirt paths (all clipped to disc).
+        MakeCircle(minimap, "MinimapSea",
+            new Color(0.12f, 0.42f, 0.58f, 0.85f),
+            new Vector2(0.5f, 0.5f), new Vector2(42f, -42f),
+            new Vector2(104f, 104f))
+            .GetComponent<Image>().raycastTarget = false;
+        MakeCircle(minimap, "MinimapShore",
+            new Color(0.88f, 0.76f, 0.50f, 0.55f),
+            new Vector2(0.5f, 0.5f), new Vector2(30f, -30f),
+            new Vector2(104f, 104f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        MakeCircle(minimap, "MinimapLand",
+            new Color(0.24f, 0.48f, 0.24f, 0.55f),
+            new Vector2(0.5f, 0.5f), new Vector2(-16f, 14f),
+            new Vector2(116f, 116f))
+            .GetComponent<Image>().raycastTarget = false;
+        foreach (var patch in new[] {
+            new Vector4(-38f, 34f, 34f, 20f),
+            new Vector4(6f, 42f, 30f, 18f),
+            new Vector4(-44f, -6f, 28f, 22f) })
+        {
+            var rice = MakePanel(minimap, "MinimapRice",
+                new Color(0.55f, 0.78f, 0.34f, 0.50f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(patch.x, patch.y),
+                new Vector2(patch.z, patch.w));
+            rice.GetComponent<Image>().raycastTarget = false;
+        }
+        foreach (var house in new[] {
+            new Vector2(-12f, 8f), new Vector2(10f, 16f),
+            new Vector2(-2f, -14f), new Vector2(22f, -4f) })
+        {
+            var block = MakePanel(minimap, "MinimapVillage",
+                new Color(0.92f, 0.82f, 0.62f, 0.75f),
+                new Vector2(0.5f, 0.5f), house, new Vector2(11f, 8f));
+            block.GetComponent<Image>().raycastTarget = false;
+        }
+        var pathA = MakePanel(minimap, "MinimapPath",
+            new Color(0.82f, 0.66f, 0.42f, 0.55f),
+            new Vector2(0.5f, 0.5f), new Vector2(-4f, 2f),
+            new Vector2(132f, 7f));
+        pathA.GetComponent<Image>().raycastTarget = false;
+        pathA.transform.localRotation = Quaternion.Euler(0f, 0f, -16f);
+        var pathB = MakePanel(minimap, "MinimapPath",
+            new Color(0.82f, 0.66f, 0.42f, 0.45f),
+            new Vector2(0.5f, 0.5f), new Vector2(2f, 0f),
+            new Vector2(7f, 124f));
+        pathB.GetComponent<Image>().raycastTarget = false;
+        pathB.transform.localRotation = Quaternion.Euler(0f, 0f, 10f);
+        // Border rings inside the disc edge.
+        MakeCircle(minimap, "MinimapBorder",
+            new Color(0.98f, 0.72f, 0.25f, 0.95f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(150f, 150f), true);
+            new Vector2(144f, 144f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        MakeCircle(minimap, "MinimapInnerRing",
+            new Color(1f, 1f, 1f, 0.28f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(128f, 128f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        var zoneRing = MakeCircle(minimap, "MinimapZoneRing",
+            new Color(0.35f, 0.80f, 1f, 0.95f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(140f, 140f), true);
         zoneRing.GetComponent<Image>().raycastTarget = false;
-        var playerDot = MakeCircle(minimap, "MinimapPlayerDot",
+        // Faint outer zone ring that stretches with the main ring.
+        var zoneRingOuter = MakeCircle(zoneRing, "MinimapZoneRingOuter",
+            new Color(0.35f, 0.80f, 1f, 0.35f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(140f, 140f), true);
+        zoneRingOuter.GetComponent<Image>().raycastTarget = false;
+        var zroRt = zoneRingOuter.GetComponent<RectTransform>();
+        zroRt.anchorMin = Vector2.zero;
+        zroRt.anchorMax = Vector2.one;
+        zroRt.offsetMin = new Vector2(-7f, -7f);
+        zroRt.offsetMax = new Vector2(7f, 7f);
+        // Player arrow + dot (HUD rotates it with player yaw).
+        var playerDot = new GameObject("MinimapPlayerDot");
+        playerDot.transform.SetParent(minimap.transform, false);
+        Rect(playerDot, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(20f, 20f));
+        MakeCircle(playerDot, "MinimapPlayerHalo",
+            new Color(1f, 1f, 1f, 0.95f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(15f, 15f))
+            .GetComponent<Image>().raycastTarget = false;
+        MakeCircle(playerDot, "MinimapPlayerCore",
             AccentGold, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(13f, 13f));
-        playerDot.GetComponent<Image>().raycastTarget = false;
+            new Vector2(11f, 11f))
+            .GetComponent<Image>().raycastTarget = false;
+        MakeText(playerDot, "MinimapPlayerArrow", "▲", 15,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 13f), new Vector2(20f, 18f));
 
         // Crosshair + red hit marker (gold, larger on kill).
         var crosshair = new GameObject("Crosshair");
         crosshair.transform.SetParent(hudCanvas.transform, false);
         Rect(crosshair, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(54f, 54f));
+            new Vector2(44f, 44f));
         MakeCircle(crosshair, "CrosshairDot",
             new Color(1f, 1f, 1f, 0.92f), new Vector2(0.5f, 0.5f),
-            Vector2.zero, new Vector2(7f, 7f))
+            Vector2.zero, new Vector2(6f, 6f))
             .GetComponent<Image>().raycastTarget = false;
         foreach (var tick in new[] {
-            new Vector4(0f, 17f, 3f, 14f), new Vector4(0f, -17f, 3f, 14f),
-            new Vector4(-17f, 0f, 14f, 3f), new Vector4(17f, 0f, 14f, 3f) })
+            new Vector4(0f, 14f, 3f, 11f), new Vector4(0f, -14f, 3f, 11f),
+            new Vector4(-14f, 0f, 11f, 3f), new Vector4(14f, 0f, 11f, 3f) })
         {
             var t = MakePanel(crosshair, "CrosshairTick",
                 new Color(1f, 1f, 1f, 0.82f), new Vector2(0.5f, 0.5f),
@@ -1968,10 +2206,14 @@ public class MenuUI : MonoBehaviour
         var hitMarker = new GameObject("HitMarker");
         hitMarker.transform.SetParent(hudCanvas.transform, false);
         Rect(hitMarker, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(64f, 64f));
-        var hitText = MakeText(hitMarker, "HitMarkerX", "✕", 48,
+            new Vector2(88f, 88f));
+        var hitText = MakeText(hitMarker, "HitMarkerX", "✕", 64,
             new Color(1f, 0.16f, 0.10f, 1f), new Vector2(0.5f, 0.5f),
-            Vector2.zero, new Vector2(64f, 64f));
+            Vector2.zero, new Vector2(88f, 88f));
+        hitText.fontStyle = FontStyle.Bold;
+        var hitOutline = hitText.gameObject.AddComponent<Outline>();
+        hitOutline.effectColor = new Color(0.25f, 0.02f, 0.02f, 0.9f);
+        hitOutline.effectDistance = new Vector2(2f, -2f);
         hitMarker.SetActive(false);
 
         // Red enemy dots + edge direction indicators (pooled).
@@ -1985,61 +2227,119 @@ public class MenuUI : MonoBehaviour
             hud.hitMarkerText = hitText;
             hud.enemyMarkers.Clear();
             hud.enemyMarkerDistances.Clear();
+            hud.enemyMarkerHpFills.Clear();
+            hud.enemyMarkerHpImages.Clear();
             hud.edgeIndicators.Clear();
             for (int i = 0; i < 11; i++)
             {
                 var marker = new GameObject("EnemyMarker" + (i + 1));
                 marker.transform.SetParent(markerLayer.transform, false);
                 Rect(marker, new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(54f, 64f));
+                    new Vector2(52f, 80f));
                 MakeCircle(marker, "EnemyMarkerRing",
                     new Color(1f, 1f, 1f, 0.95f), new Vector2(0.5f, 0.5f),
-                    new Vector2(0f, 12f), new Vector2(30f, 30f), true)
+                    new Vector2(0f, 18f), new Vector2(28f, 28f), true)
                     .GetComponent<Image>().raycastTarget = false;
                 MakeCircle(marker, "EnemyRedDot",
                     new Color(0.96f, 0.10f, 0.08f, 1f),
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
-                    new Vector2(20f, 20f))
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, 18f),
+                    new Vector2(19f, 19f))
                     .GetComponent<Image>().raycastTarget = false;
-                MakeText(marker, "EnemyMarkerArrow", "▼", 20,
+                MakeText(marker, "EnemyMarkerArrow", "▼", 18,
                     new Color(0.96f, 0.10f, 0.08f, 1f),
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, -8f),
-                    new Vector2(30f, 26f));
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, -2f),
+                    new Vector2(28f, 24f));
                 var distText = MakeText(marker, "EnemyMarkerDistance",
-                    "", 17, Color.white, new Vector2(0.5f, 0.5f),
-                    new Vector2(0f, -27f), new Vector2(60f, 24f));
+                    "", 15, Color.white, new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, -20f), new Vector2(56f, 22f));
+                distText.fontStyle = FontStyle.Bold;
+                var distOutline = distText.gameObject
+                    .AddComponent<Outline>();
+                distOutline.effectColor =
+                    new Color(0f, 0f, 0f, 0.85f);
+                distOutline.effectDistance = new Vector2(1.5f, -1.5f);
+                // Small HP bar under the red dot (HUD fills/flashes
+                // it from bot Health when damage lands).
+                var hpBg = MakePanel(marker, "EnemyHpBackground",
+                    new Color(0f, 0f, 0f, 0.72f),
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, -34f),
+                    new Vector2(46f, 7f));
+                hpBg.GetComponent<Image>().raycastTarget = false;
+                var hpFill = MakePanel(hpBg, "EnemyHpFill",
+                    new Color(0.30f, 0.88f, 0.38f, 1f),
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(42f, 5f));
+                hpFill.GetComponent<Image>().raycastTarget = false;
                 marker.SetActive(false);
                 hud.enemyMarkers.Add(
                     marker.GetComponent<RectTransform>());
                 hud.enemyMarkerDistances.Add(distText);
+                hud.enemyMarkerHpFills.Add(
+                    hpFill.GetComponent<RectTransform>());
+                hud.enemyMarkerHpImages.Add(
+                    hpFill.GetComponent<Image>());
 
                 var edge = new GameObject("EnemyEdgeIndicator" + (i + 1));
                 edge.transform.SetParent(markerLayer.transform, false);
                 Rect(edge, new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(54f, 64f));
+                    new Vector2(50f, 60f));
                 MakeCircle(edge, "EdgeRedDot",
                     new Color(0.96f, 0.10f, 0.08f, 0.92f),
                     new Vector2(0.5f, 0.5f), new Vector2(0f, -8f),
-                    new Vector2(30f, 30f))
+                    new Vector2(28f, 28f))
                     .GetComponent<Image>().raycastTarget = false;
-                MakeText(edge, "EdgeArrow", "▲", 30,
+                MakeText(edge, "EdgeArrow", "▲", 28,
                     new Color(0.96f, 0.10f, 0.08f, 1f),
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, 20f),
-                    new Vector2(44f, 40f));
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, 18f),
+                    new Vector2(42f, 38f));
                 edge.SetActive(false);
                 hud.edgeIndicators.Add(edge.GetComponent<RectTransform>());
             }
         }
 
-        var ammo = MakeCounter(hudCanvas, "AmmoCounter", "ammo", 26, 32f,
-            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-20f, 318f),
+        // Pooled floating damage numbers (Lyly: hits must be
+        // unmistakable). Created once here; HUD.ShowDamageNumber
+        // reuses slots with no per-hit allocation.
+        var damageLayer = new GameObject("DamageNumberLayer");
+        damageLayer.transform.SetParent(hudCanvas.transform, false);
+        Rect(damageLayer, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(1280f, 720f));
+        if (hud != null)
+        {
+            hud.damageNumbers.Clear();
+            hud.damageNumberTexts.Clear();
+            for (int i = 0; i < 12; i++)
+            {
+                var dmg = new GameObject("DamageNumber" + (i + 1));
+                dmg.transform.SetParent(damageLayer.transform, false);
+                Rect(dmg, new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(140f, 56f));
+                var dmgText = MakeText(dmg, "DamageText", "",
+                    36, new Color(1f, 0.92f, 0.45f, 1f),
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(140f, 56f));
+                dmgText.fontStyle = FontStyle.Bold;
+                var dmgOutline = dmgText.gameObject
+                    .AddComponent<Outline>();
+                dmgOutline.effectColor =
+                    new Color(0.20f, 0.05f, 0.02f, 0.95f);
+                dmgOutline.effectDistance = new Vector2(2.5f, -2.5f);
+                dmg.SetActive(false);
+                hud.damageNumbers.Add(
+                    dmg.GetComponent<RectTransform>());
+                hud.damageNumberTexts.Add(dmgText);
+            }
+        }
+
+        var ammo = MakeCounter(hudCanvas, "AmmoCounter", "ammo", 24, 29f,
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-18f, 312f),
             TextAnchor.MiddleRight);
-        var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 22, 28f,
-            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-20f, 268f),
+        var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 20, 25f,
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-18f, 270f),
             TextAnchor.MiddleRight);
         var weaponCounter = MakeCounter(hudCanvas, "WeaponCounter", "weapon_ar",
-            24, 30f, new Vector2(1f, 0f), new Vector2(1f, 0.5f),
-            new Vector2(-20f, 370f), TextAnchor.MiddleRight);
+            22, 27f, new Vector2(1f, 0f), new Vector2(1f, 0.5f),
+            new Vector2(-18f, 356f), TextAnchor.MiddleRight);
         var reloadLabel = MakeLocalizedLabel(hudCanvas, "ReloadIndicator",
             "reload", 28, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -170f), new Vector2(600f, 52f), 42f);
@@ -2065,61 +2365,77 @@ public class MenuUI : MonoBehaviour
             for (int i = 0; i < 11; i++)
             {
                 var dot = MakeCircle(minimap, "MinimapBotDot" + (i + 1),
-                    new Color(0.92f, 0.30f, 0.22f, 0.95f),
+                    new Color(0.96f, 0.22f, 0.16f, 0.98f),
                     new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(9f, 9f));
+                    new Vector2(10f, 10f));
+                MakeCircle(dot, "MinimapBotCore",
+                    Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(4f, 4f))
+                    .GetComponent<Image>().raycastTarget = false;
                 dot.GetComponent<Image>().raycastTarget = false;
                 hud.minimapBotDots.Add(dot.GetComponent<RectTransform>());
             }
             hud.minimapBoxDots.Clear();
             for (int i = 0; i < 5; i++)
             {
-                var dot = MakeCircle(minimap, "MinimapBoxDot" + (i + 1),
+                var dot = MakePanel(minimap, "MinimapBoxDot" + (i + 1),
                     new Color(1f, 0.80f, 0.28f, 0.98f),
                     new Vector2(0.5f, 0.5f), Vector2.zero,
                     new Vector2(11f, 11f));
+                dot.transform.localRotation =
+                    Quaternion.Euler(0f, 0f, 45f);
+                MakeCircle(dot, "MinimapBoxCore",
+                    new Color(0.35f, 0.20f, 0.05f, 1f),
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(4f, 4f))
+                    .GetComponent<Image>().raycastTarget = false;
                 dot.GetComponent<Image>().raycastTarget = false;
                 dot.SetActive(false);
                 hud.minimapBoxDots.Add(dot.GetComponent<RectTransform>());
             }
+            // Player arrow renders above bot/box dots.
+            playerDot.transform.SetAsLastSibling();
         }
         RefreshProfile();
 
-        // Circular joystick, bottom-left. Fixed base; analogue
-        // movement inside, gold outer ring + RUN label when pushed
-        // into the run zone.
+        // Circular joystick, bottom-left (Lyly's layout). Floating
+        // origin inside a tight capture zone (MobileControls):
+        // deadzone + response curve + smoothing, progressive gold
+        // run ring + RUN label with hysteresis.
         var joyBase = MakeCircle(hudCanvas, "JoystickBase",
             new Color(0.03f, 0.10f, 0.12f, 0.52f),
-            new Vector2(0f, 0f), new Vector2(150f, 150f),
-            new Vector2(196f, 196f));
+            new Vector2(0f, 0f), new Vector2(146f, 146f),
+            new Vector2(184f, 184f));
         joyBase.GetComponent<Image>().raycastTarget = false;
         var runRing = MakeCircle(joyBase, "JoystickRunRing",
-            new Color(0.98f, 0.72f, 0.25f, 0.28f),
+            new Color(0.98f, 0.72f, 0.25f, 0.24f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(196f, 196f), true);
+            new Vector2(184f, 184f), true);
         runRing.GetComponent<Image>().raycastTarget = false;
+        // Inner ring marks the walk -> run boundary (0.78 of the
+        // 70-unit stick radius, doubled for diameter).
         MakeCircle(joyBase, "JoystickInnerRing",
-            new Color(1f, 1f, 1f, 0.20f),
+            new Color(1f, 1f, 1f, 0.30f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(128f, 128f), true)
+            new Vector2(109f, 109f), true)
             .GetComponent<Image>().raycastTarget = false;
         var knob = MakeCircle(joyBase, "JoystickKnob",
             new Color(0.92f, 0.96f, 0.97f, 0.82f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(82f, 82f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(78f, 78f));
         knob.GetComponent<Image>().raycastTarget = false;
-        MakeText(knob, "JoystickKnobMark", "✥", 34,
+        MakeText(knob, "JoystickKnobMark", "✥", 30,
             new Color(0.05f, 0.16f, 0.20f, 0.85f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(82f, 82f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(78f, 78f));
         var runLabel = MakeLocalizedLabel(hudCanvas, "RunLabel", "run",
-            24, AccentGold, new Vector2(0f, 0f),
-            new Vector2(150f, 272f), new Vector2(150f, 44f), 34f);
+            22, AccentGold, new Vector2(0f, 0f),
+            new Vector2(146f, 254f), new Vector2(140f, 40f), 31f);
         runLabel.Text.transform.parent.gameObject.SetActive(false);
         hudJoystick = joyBase;
         if (mobile != null)
         {
             mobile.joystickBase = joyBase.GetComponent<RectTransform>();
             mobile.joystickKnob = knob.GetComponent<RectTransform>();
-            mobile.joystickRadius = 76f;
+            mobile.joystickRadius = 70f;
             mobile.runRing = runRing.GetComponent<Image>();
             mobile.runLabel = runLabel.Text.transform.parent.gameObject;
             mobile.RefreshRunVisual();
@@ -2128,95 +2444,129 @@ public class MenuUI : MonoBehaviour
         // Big round FIRE button, right side, with gold ring and
         // pressed scale/colour feedback (see Update).
         var fireGO = MakeCircle(hudCanvas, "FireButton", ButtonRed,
-            new Vector2(1f, 0f), new Vector2(-132f, 142f),
-            new Vector2(176f, 176f));
+            new Vector2(1f, 0f), new Vector2(-124f, 136f),
+            new Vector2(164f, 164f));
         MakeCircle(fireGO, "FireRing",
             new Color(0.98f, 0.72f, 0.25f, 0.95f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(176f, 176f), true)
+            new Vector2(164f, 164f), true)
             .GetComponent<Image>().raycastTarget = false;
-        MakeText(fireGO, "FireIcon", "◎", 54, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 28f),
-            new Vector2(120f, 70f));
-        MakeLocalizedLabel(fireGO, "Label", "fire", 30, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -38f),
-            new Vector2(150f, 54f), 40f);
+        MakeText(fireGO, "FireIcon", "◎", 50, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 26f),
+            new Vector2(112f, 64f));
+        MakeLocalizedLabel(fireGO, "Label", "fire", 28, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -35f),
+            new Vector2(140f, 50f), 38f);
         hudFireButton = fireGO;
         hudFireImage = fireGO.GetComponent<Image>();
+        hudFireRect = fireGO.GetComponent<RectTransform>();
         AddHoldButton(fireGO, mobile);
         // Tidy round companions around FIRE: reload above-left,
         // wall left. No clutter over the aim area.
         var reloadGO = MakeCircle(hudCanvas, "ReloadButton", ButtonDark,
-            new Vector2(1f, 0f), new Vector2(-286f, 226f),
-            new Vector2(92f, 92f));
-        MakeText(reloadGO, "ReloadIcon", "↻", 42, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 10f),
-            new Vector2(92f, 56f));
-        MakeLocalizedLabel(reloadGO, "ReloadLabel", "reload", 16,
+            new Vector2(1f, 0f), new Vector2(-272f, 218f),
+            new Vector2(82f, 82f));
+        MakeText(reloadGO, "ReloadIcon", "↻", 38, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 9f),
+            new Vector2(82f, 50f));
+        MakeLocalizedLabel(reloadGO, "ReloadLabel", "reload", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -28f), new Vector2(88f, 28f), 20f);
+            new Vector2(0f, -26f), new Vector2(80f, 26f), 19f);
         var reloadBtn = reloadGO.AddComponent<Button>();
         reloadBtn.targetGraphic = reloadGO.GetComponent<Image>();
         reloadBtn.onClick.AddListener(() => mobile?.OnReloadButton());
         var wallGO = MakeCircle(hudCanvas, "WallButton", ButtonDark,
-            new Vector2(1f, 0f), new Vector2(-308f, 104f),
-            new Vector2(92f, 92f));
-        MakeText(wallGO, "WallIcon", "▦", 36, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
-            new Vector2(92f, 54f));
-        MakeLocalizedLabel(wallGO, "WallLabel", "wall", 16,
+            new Vector2(1f, 0f), new Vector2(-292f, 102f),
+            new Vector2(82f, 82f));
+        // Drawn brick-wall pictogram (clearer than a font glyph).
+        MakeIconPart(wallGO, "WallBrick", Color.white,
+            new Vector2(-13f, 22f), new Vector2(22f, 10f));
+        MakeIconPart(wallGO, "WallBrick", Color.white,
+            new Vector2(13f, 22f), new Vector2(22f, 10f));
+        MakeIconPart(wallGO, "WallBrick", Color.white,
+            new Vector2(0f, 9f), new Vector2(24f, 10f));
+        MakeIconPart(wallGO, "WallBrick", Color.white,
+            new Vector2(-13f, -4f), new Vector2(22f, 10f));
+        MakeIconPart(wallGO, "WallBrick", Color.white,
+            new Vector2(13f, -4f), new Vector2(22f, 10f));
+        MakeLocalizedLabel(wallGO, "WallLabel", "wall", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -28f), new Vector2(88f, 28f), 20f);
+            new Vector2(0f, -26f), new Vector2(80f, 26f), 19f);
         var wallBtn = wallGO.AddComponent<Button>();
         wallBtn.targetGraphic = wallGO.GetComponent<Image>();
         wallBtn.onClick.AddListener(() => mobile?.OnWallButton());
 
         // v1.4.0 stance + snap buttons (Lyly): crouch/prone stacked
         // right of the joystick, snap above FIRE. Round, colourful,
-        // active state recolours gold (see Update).
+        // active state recolours gold (see Update). Icons are drawn
+        // pictograms — font glyphs read as crude letters.
         var crouchGO = MakeCircle(hudCanvas, "CrouchButton",
             new Color(0.08f, 0.48f, 0.50f, 0.94f),
-            new Vector2(0f, 0f), new Vector2(302f, 104f),
-            new Vector2(92f, 92f));
-        MakeText(crouchGO, "CrouchIcon", "v", 40, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
-            new Vector2(92f, 54f));
-        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 16,
+            new Vector2(0f, 0f), new Vector2(282f, 100f),
+            new Vector2(84f, 84f));
+        MakeIconPart(crouchGO, "CrouchHead", Color.white,
+            new Vector2(-15f, 27f), new Vector2(13f, 13f), 0f, true);
+        MakeIconPart(crouchGO, "CrouchBack", Color.white,
+            new Vector2(-5f, 13f), new Vector2(8f, 30f), -38f);
+        MakeIconPart(crouchGO, "CrouchThigh", Color.white,
+            new Vector2(7f, 0f), new Vector2(32f, 8f));
+        MakeIconPart(crouchGO, "CrouchShin", Color.white,
+            new Vector2(20f, -9f), new Vector2(8f, 20f));
+        MakeIconPart(crouchGO, "CrouchFoot", Color.white,
+            new Vector2(24f, -18f), new Vector2(18f, 5f));
+        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 15,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -28f), new Vector2(88f, 28f), 20f);
+            new Vector2(0f, -31f), new Vector2(82f, 24f), 18f);
         hudCrouchImage = crouchGO.GetComponent<Image>();
         var crouchBtn = crouchGO.AddComponent<Button>();
         crouchBtn.targetGraphic = hudCrouchImage;
         crouchBtn.onClick.AddListener(() => mobile?.OnCrouchButton());
         var proneGO = MakeCircle(hudCanvas, "ProneButton",
             new Color(0.38f, 0.30f, 0.72f, 0.94f),
-            new Vector2(0f, 0f), new Vector2(302f, 214f),
-            new Vector2(92f, 92f));
-        MakeText(proneGO, "ProneIcon", "=", 40, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
-            new Vector2(92f, 54f));
-        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 16,
+            new Vector2(0f, 0f), new Vector2(282f, 202f),
+            new Vector2(84f, 84f));
+        MakeIconPart(proneGO, "ProneHead", Color.white,
+            new Vector2(-26f, 18f), new Vector2(13f, 13f), 0f, true);
+        MakeIconPart(proneGO, "ProneBody", Color.white,
+            new Vector2(2f, 12f), new Vector2(48f, 9f), -4f);
+        MakeIconPart(proneGO, "ProneLegs", Color.white,
+            new Vector2(28f, 4f), new Vector2(30f, 8f), 12f);
+        MakeIconPart(proneGO, "ProneArm", Color.white,
+            new Vector2(-14f, -2f), new Vector2(8f, 24f), 25f);
+        MakeIconPart(proneGO, "ProneGround",
+            new Color(1f, 1f, 1f, 0.55f),
+            new Vector2(0f, -16f), new Vector2(62f, 4f));
+        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 15,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -28f), new Vector2(88f, 28f), 20f);
+            new Vector2(0f, -31f), new Vector2(82f, 24f), 18f);
         hudProneImage = proneGO.GetComponent<Image>();
         var proneBtn = proneGO.AddComponent<Button>();
         proneBtn.targetGraphic = hudProneImage;
         proneBtn.onClick.AddListener(() => mobile?.OnProneButton());
         var snapGO = MakeCircle(hudCanvas, "SnapButton",
             new Color(0.92f, 0.58f, 0.10f, 0.94f),
-            new Vector2(1f, 0f), new Vector2(-272f, 352f),
-            new Vector2(96f, 96f));
+            new Vector2(1f, 0f), new Vector2(-258f, 342f),
+            new Vector2(88f, 88f));
         MakeCircle(snapGO, "SnapRing",
-            new Color(1f, 1f, 1f, 0.85f),
+            new Color(1f, 1f, 1f, 0.70f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(104f, 104f), true)
+            new Vector2(88f, 88f), true)
             .GetComponent<Image>().raycastTarget = false;
-        MakeText(snapGO, "SnapIcon", "+", 44, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 14f),
-            new Vector2(104f, 56f));
+        // Scope pictogram: ring + cross lines + centre dot.
+        MakeCircle(snapGO, "SnapScopeRing", Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
+            new Vector2(40f, 40f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        MakeIconPart(snapGO, "SnapCrossH", Color.white,
+            new Vector2(0f, 12f), new Vector2(48f, 4f));
+        MakeIconPart(snapGO, "SnapCrossV", Color.white,
+            new Vector2(0f, 12f), new Vector2(4f, 48f));
+        MakeIconPart(snapGO, "SnapDot",
+            new Color(0.96f, 0.16f, 0.10f, 1f),
+            new Vector2(0f, 12f), new Vector2(8f, 8f), 0f, true);
         MakeLocalizedLabel(snapGO, "SnapLabel", "snap", 15,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -30f), new Vector2(98f, 28f), 19f);
+            new Vector2(0f, -31f), new Vector2(86f, 24f), 18f);
         hudSnapImage = snapGO.GetComponent<Image>();
         AddSnapHoldButton(snapGO, mobile);
 
@@ -2224,29 +2574,29 @@ public class MenuUI : MonoBehaviour
         // + scope overlay for DMR/sniper snap aim.
         var banner = MakePanel(hudCanvas, "EnemyDetectedBanner",
             new Color(0.72f, 0.10f, 0.08f, 0.92f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -118f),
-            new Vector2(380f, 56f));
+            new Vector2(0.5f, 1f), new Vector2(0f, -104f),
+            new Vector2(340f, 48f));
         StyleRounded(banner.GetComponent<Image>(),
             new Color(0.88f, 0.18f, 0.12f, 0.95f),
             new Color(0.55f, 0.06f, 0.05f, 0.95f), GoldTrim);
-        MakeText(banner, "DetectedIcon", "!", 30, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(-158f, 0f),
-            new Vector2(40f, 44f));
+        MakeText(banner, "DetectedIcon", "!", 27, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(-142f, 0f),
+            new Vector2(36f, 40f));
         MakeLocalizedLabel(banner, "DetectedLabel", "enemy_detected",
-            24, Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(18f, 0f), new Vector2(320f, 46f), 32f);
+            22, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(16f, 0f), new Vector2(292f, 42f), 30f);
         banner.SetActive(false);
         if (hud != null) hud.detectedBanner = banner;
         var lootPrompt = MakePanel(hudCanvas, "LootPrompt",
             new Color(0.10f, 0.42f, 0.24f, 0.94f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 128f),
-            new Vector2(340f, 54f));
+            new Vector2(0.5f, 0f), new Vector2(0f, 118f),
+            new Vector2(300f, 48f));
         StyleRounded(lootPrompt.GetComponent<Image>(),
             new Color(0.16f, 0.62f, 0.32f, 0.95f),
             new Color(0.05f, 0.32f, 0.16f, 0.95f), GoldTrim);
         MakeLocalizedLabel(lootPrompt, "LootPromptLabel", "loot",
-            24, Color.white, new Vector2(0.5f, 0.5f),
-            Vector2.zero, new Vector2(320f, 46f), 32f);
+            22, Color.white, new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(284f, 42f), 30f);
         lootPrompt.SetActive(false);
         if (hud != null) hud.lootPrompt = lootPrompt;
         var scope = new GameObject("ScopeOverlay");
@@ -2275,9 +2625,10 @@ public class MenuUI : MonoBehaviour
         scope.SetActive(false);
         if (hud != null) hud.scopeOverlay = scope;
 
-        debugText = MakeText(hudCanvas, "DebugOverlay", "", 17,
-            new Color(1f, 1f, 1f, 0.8f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 18f), new Vector2(1100f, 30f));
+        // Diagnostics stay available but faint/tiny in normal play.
+        debugText = MakeText(hudCanvas, "DebugOverlay", "", 11,
+            new Color(1f, 1f, 1f, 0.34f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(920f, 18f));
 
         // Pause / settings panel (hidden): resume, sound, vibrate,
         // language, quality, quit to menu — all bilingual.
@@ -2285,50 +2636,50 @@ public class MenuUI : MonoBehaviour
             new Color(0.01f, 0.05f, 0.07f, 0.88f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
         var pauseCard = MakePanel(pausePanel, "PauseCard", PanelDark,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 620f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(720f, 580f));
         StyleRounded(pauseCard.GetComponent<Image>(),
             new Color(0.06f, 0.31f, 0.35f, 0.97f),
             new Color(0.02f, 0.14f, 0.18f, 0.97f), GoldTrim);
         MakePanel(pauseCard, "PauseAccent", AccentGold,
             new Vector2(0.5f, 1f), new Vector2(0f, -4f),
-            new Vector2(760f, 8f));
-        MakeLocalizedLabel(pauseCard, "PauseTitle", "settings", 46,
-            Color.white, new Vector2(0.5f, 0.5f), new Vector2(0f, 248f),
+            new Vector2(720f, 8f));
+        MakeLocalizedLabel(pauseCard, "PauseTitle", "settings", 44,
+            Color.white, new Vector2(0.5f, 0.5f), new Vector2(0f, 232f),
             new Vector2(560f, 80f), 58f);
         MakeLocalizedButton(pauseCard, "ResumeButton", "resume", 30,
-            ButtonGreen, new Vector2(0.5f, 0.5f), new Vector2(0f, 164f),
+            ButtonGreen, new Vector2(0.5f, 0.5f), new Vector2(0f, 152f),
             new Vector2(340f, 76f),
             () => GameManager.Instance?.TogglePause(false), 48f);
         soundToggleButton = MakeLocalizedButton(pauseCard,
             "SoundToggleButton", "sound_on", 26, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(-178f, 72f),
+            new Vector2(0.5f, 0.5f), new Vector2(-172f, 64f),
             new Vector2(330f, 68f), ToggleSound, 42f);
         soundLabels.Add(labels[labels.Count - 1]);
         vibrateToggleButton = MakeLocalizedButton(pauseCard,
             "VibrateToggleButton", "vibrate_on", 26, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(178f, 72f),
+            new Vector2(0.5f, 0.5f), new Vector2(172f, 64f),
             new Vector2(330f, 68f), ToggleVibrate, 42f);
         vibrateLabels.Add(labels[labels.Count - 1]);
         MakeLocalizedLabel(pauseCard, "HudLanguageLabel", "language", 25,
-            Color.white, new Vector2(0.5f, 0.5f), new Vector2(-178f, -16f),
+            Color.white, new Vector2(0.5f, 0.5f), new Vector2(-172f, -16f),
             new Vector2(300f, 48f), 36f);
         MakeLocalizedButton(pauseCard, "HudLangButton", "lang", 25,
-            ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(178f, -16f),
+            ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(172f, -16f),
             new Vector2(330f, 68f), ToggleLanguage, 40f);
         MakeLocalizedLabel(pauseCard, "HudQualityLabel", "quality", 25,
-            Color.white, new Vector2(0.5f, 0.5f), new Vector2(-178f, -104f),
+            Color.white, new Vector2(0.5f, 0.5f), new Vector2(-172f, -96f),
             new Vector2(300f, 48f), 36f);
         hudQualityButtons = new Button[2];
         hudQualityButtons[0] = MakeLocalizedButton(pauseCard,
             "HudQualityLowButton", "quality_low", 24, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(92f, -104f),
+            new Vector2(0.5f, 0.5f), new Vector2(88f, -96f),
             new Vector2(156f, 68f), () => SelectQuality(0), 38f);
         hudQualityButtons[1] = MakeLocalizedButton(pauseCard,
             "HudQualityMediumButton", "quality_medium", 24, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(264f, -104f),
+            new Vector2(0.5f, 0.5f), new Vector2(256f, -96f),
             new Vector2(156f, 68f), () => SelectQuality(1), 38f);
         MakeLocalizedButton(pauseCard, "QuitButton", "quit", 28,
-            ButtonRed, new Vector2(0.5f, 0.5f), new Vector2(0f, -202f),
+            ButtonRed, new Vector2(0.5f, 0.5f), new Vector2(0f, -188f),
             new Vector2(340f, 76f),
             () => SceneManager.LoadScene(
                 SceneManager.GetActiveScene().buildIndex), 44f);
@@ -2343,16 +2694,16 @@ public class MenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
         var endCard = MakePanel(endPanel, "EndCard",
             new Color(0.03f, 0.10f, 0.13f, 0.96f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 460f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(720f, 430f));
         StyleRounded(endCard.GetComponent<Image>(),
             new Color(0.38f, 0.24f, 0.07f, 0.97f),
             new Color(0.16f, 0.09f, 0.03f, 0.97f), GoldTrim);
         var endTitleText = MakeText(endPanel, "EndTitle", "", 56, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 90f), new Vector2(600f, 90f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 82f), new Vector2(580f, 86f));
         var endTitleImageGO = new GameObject("EndTitleImage");
         endTitleImageGO.transform.SetParent(endPanel.transform, false);
-        Rect(endTitleImageGO, new Vector2(0.5f, 0.5f), new Vector2(0f, 90f),
-            new Vector2(600f, 76f));
+        Rect(endTitleImageGO, new Vector2(0.5f, 0.5f), new Vector2(0f, 82f),
+            new Vector2(580f, 72f));
         var endTitleImage = endTitleImageGO.AddComponent<Image>();
         endTitleImage.color = Color.white;
         endTitleImage.preserveAspect = true;
@@ -2362,7 +2713,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f),
             TextAnchor.MiddleCenter);
         MakeLocalizedButton(endPanel, "PlayAgainButton", "play_again", 30, ButtonGreen,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(300f, 80f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -84f), new Vector2(300f, 80f),
             () => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex), 48f);
         endPanel.SetActive(false);
         if (hud != null)
@@ -2403,24 +2754,19 @@ public class MenuUI : MonoBehaviour
     {
         foreach (var l in soundLabels)
             l.SetKey(NZoneAudio.IsMuted ? "sound_off" : "sound_on");
-        foreach (var b in new[] { soundToggleButton, lobbySoundButton })
-            if (b != null)
-            {
-                if (NZoneAudio.IsMuted)
-                    StyleRounded(b, SlateTop, SlateBottom, SoftTrim);
-                else
-                    StyleRounded(b, TealTop, TealBottom, GoldTrim);
-            }
+        StyleToggleButton(soundToggleButton, !NZoneAudio.IsMuted);
+        StyleToggleButton(lobbySoundButton, !NZoneAudio.IsMuted);
         foreach (var l in vibrateLabels)
             l.SetKey(NZoneHaptics.IsEnabled ? "vibrate_on" : "vibrate_off");
-        foreach (var b in new[] { vibrateToggleButton, lobbyVibrateButton })
-            if (b != null)
-            {
-                if (NZoneHaptics.IsEnabled)
-                    StyleRounded(b, TealTop, TealBottom, GoldTrim);
-                else
-                    StyleRounded(b, SlateTop, SlateBottom, SoftTrim);
-            }
+        StyleToggleButton(vibrateToggleButton, NZoneHaptics.IsEnabled);
+        StyleToggleButton(lobbyVibrateButton, NZoneHaptics.IsEnabled);
+    }
+
+    static void StyleToggleButton(Button b, bool on)
+    {
+        if (b == null) return;
+        if (on) StyleRounded(b, TealTop, TealBottom, GoldTrim);
+        else StyleRounded(b, SlateTop, SlateBottom, SoftTrim);
     }
 
     static void AddSnapHoldButton(GameObject go, MobileControls mobile)

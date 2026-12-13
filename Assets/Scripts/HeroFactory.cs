@@ -132,6 +132,19 @@ public static class HeroFactory
             }
         }
 
+        // Free Fire-style proportion language (original N Zone
+        // designs): slightly taller/slimmer bodies and larger
+        // heads/eyes than the scanned Rocketbox base. This is a
+        // uniform bone/instance transform, so every authored clip
+        // (Walk/Run/AimIdle/prone/crouch/snap/death) keeps working.
+        if (IsFeaturedHero(data.characterName))
+        {
+            Vector3 authoredScale = instance.transform.localScale;
+            instance.transform.localScale = Vector3.Scale(authoredScale,
+                new Vector3(0.95f, 1.025f, 0.95f));
+            ApplyStylisedHeadScale(instance.transform);
+        }
+
         // --- Animator: shared blend tree, hero's own clips ---
         var animator = instance.GetComponent<Animator>();
         if (animator == null) animator = instance.AddComponent<Animator>();
@@ -209,8 +222,31 @@ public static class HeroFactory
                            : SafeColour(mats[i] != null ? mats[i].color
                                                         : Color.white, data));
                 }
+                // v1.5.0 people-team pass: real atlas materials are
+                // "<Name>_head/_body/_gear", so the old face/skin
+                // check never fired. Brighten each atlas a touch and
+                // add frontal fill (warmth stays 0 in gameplay: it
+                // would rotate only the head's sun/fog vs the body).
+                if (!placeholder && tex != null &&
+                    IsFeaturedHero(data.characterName))
+                {
+                    if (lower.EndsWith("_head"))
+                        tint = new Color(1.15f, 1.09f, 1.03f, 1f);
+                    else if (lower.EndsWith("_body"))
+                        tint = new Color(1.17f, 1.13f, 1.08f, 1f);
+                    else if (lower.EndsWith("_gear"))
+                        tint = new Color(1.15f, 1.12f, 1.08f, 1f);
+                }
+                float warmth = 0f;
+                bool featured = IsFeaturedHero(data.characterName);
+                float fillBoost = !featured ? 0.025f
+                    : lower.EndsWith("_head") ? 0.10f
+                    : lower.EndsWith("_body") ||
+                      lower.EndsWith("_gear") ? 0.06f
+                    : lower.Contains("hair") ? 0.07f : 0f;
                 remapped[i] = NZoneMaterials.ForTexture(tex, tint,
-                    separateRifle ? "heroRifle" : matName);
+                    separateRifle ? "heroRifle" : matName,
+                    warmth, fillBoost);
             }
             renderer.sharedMaterials = remapped;
         }
@@ -222,13 +258,19 @@ public static class HeroFactory
                           ?? FindBone(instance.transform, "spine2", null)
                           ?? FindBone(instance.transform, "spine", null);
         GameObject rifle;
+        bool rifleIsSkinned = heroRifleRenderer != null;
         if (heroRifleRenderer != null)
         {
             // Hero's own skinned rifle (weighted to the hand bone,
-            // grip IK baked into the animations). Weapon switching
-            // scale is a visual no-op on a skinned mesh — the held
-            // rifle stays correct for every weapon type.
+            // grip IK baked into the animations). v1.5.0: it stays
+            // visible only until the driver's held-weapon socket
+            // calibrates, then the class-correct held model takes
+            // over. Reparenting the renderer under the hand bone
+            // does not affect skinning (the bones array drives the
+            // vertices) and keeps "rifle held in hand" true even
+            // while the original is hidden.
             rifle = heroRifleRenderer.gameObject;
+            if (hand != null) rifle.transform.SetParent(hand, true);
         }
         else
         {
@@ -254,27 +296,39 @@ public static class HeroFactory
         blob.transform.SetParent(root.transform, false);
         blob.transform.localPosition = new Vector3(0f, 0.012f, 0f);
         blob.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-        blob.AddComponent<MeshFilter>().sharedMesh = MeshGen.Quad(1.05f, 1.05f);
+        blob.AddComponent<MeshFilter>().sharedMesh = MeshGen.Quad(1.18f, 1.18f);
         var blobRenderer = blob.AddComponent<MeshRenderer>();
         var blobMat = NZoneMaterials.For("blobShadow",
-            new Color(0f, 0f, 0f, 0.5f), Vector2.one, NZMatKind.Transparent);
+            new Color(0f, 0f, 0f, 0.55f), Vector2.one, NZMatKind.Transparent);
         if (blobMat != null) blobRenderer.sharedMaterial = blobMat;
         blobRenderer.shadowCastingMode =
             UnityEngine.Rendering.ShadowCastingMode.Off;
         blobRenderer.receiveShadows = false;
 
         // --- Hit colliders (triggers; gameplay root owns movement) ---
+        // v1.5.0 hit registration: generous torso + head + legs so
+        // crosshair-on-body shots land (legs/arms had no hitbox;
+        // torso r0.32 was easy to miss with spread at range).
+        // Triggers only: movement/collision untouched, and bullets
+        // skip dead characters + non-character triggers.
         var torso = root.AddComponent<CapsuleCollider>();
         torso.isTrigger = true;
-        torso.radius = 0.32f;
+        torso.radius = 0.38f;
         torso.height = 1.55f;
-        torso.center = new Vector3(0f, 0.85f, 0f);
+        torso.center = new Vector3(0f, 0.88f, 0f);
+        var legCol = new GameObject("LegHit");
+        legCol.transform.SetParent(root.transform, false);
+        var legCapsule = legCol.AddComponent<CapsuleCollider>();
+        legCapsule.isTrigger = true;
+        legCapsule.radius = 0.30f;
+        legCapsule.height = 1.0f;
+        legCapsule.center = new Vector3(0f, 0.50f, 0f);
         var headCol = new GameObject("HeadHit");
         headCol.transform.SetParent(root.transform, false);
         headCol.transform.localPosition = new Vector3(0f, data.height - 0.14f, 0f);
         var headSphere = headCol.AddComponent<SphereCollider>();
         headSphere.isTrigger = true;
-        headSphere.radius = 0.17f;
+        headSphere.radius = 0.20f;
 
         // Original krama geometry: the licensed heroes carry the
         // check only as paint, so add the recognisable N Zone wrap
@@ -282,16 +336,40 @@ public static class HeroFactory
         // the chest bone so orientation is always correct).
         var krama = BuildKrama(root, data);
 
-        // --- LODGroup: LOD0/1/2 if the FBX has them, else single ---
-        SetupLodGroup(root, instance, rifle, blobRenderer, forceLod0,
-                      krama);
+        // People-team silhouette kit: hair/beard/brows, exaggerated
+        // headgear, shoulder/backpack mass and accent gear. Two
+        // merged follower groups; see HeroBeautyKit.cs.
+        var beautyKit = HeroBeautyKit.Build(root, data,
+            FindBone(instance.transform, "head", null), chest);
 
-        // --- Driver ---
+        // --- Driver (before LOD so held-weapon renderers can join
+        // every LOD level and the original rifle can leave it) ---
         var driver = root.AddComponent<HeroAnimatorDriver>();
         driver.animator = animator;
         driver.chestBone = chest;
         driver.handBone = hand;
         driver.rifle = rifle;
+        driver.rifleIsSkinned = rifleIsSkinned;
+        // Aim-distribution + IK bones (Bip01 names; FindBone is
+        // side-aware). All optional: driver null-checks each.
+        Transform B(string contains, string side = null) =>
+            FindBone(instance.transform, contains, side);
+        driver.pelvisBone = B("pelvis") ?? B("hips");
+        driver.spineBone = B("spine", null);
+        driver.spine1Bone = B("spine1") ?? B("spine2");
+        if (driver.spineBone == chest) driver.spineBone = null;
+        if (driver.spine1Bone == chest) driver.spine1Bone = null;
+        driver.neckBone = B("neck");
+        driver.headBone = B("head");
+        driver.upperArmLBone = B("upperarm", "l");
+        driver.foreLBone = B("forearm", "l");
+        driver.handLBone = B("hand", "l");
+        driver.thighLBone = B("thigh", "l") ?? B("upleg", "l");
+        driver.calfLBone = B("calf", "l") ?? B("leg", "l");
+        driver.footLBone = B("foot", "l");
+        driver.thighRBone = B("thigh", "r") ?? B("upleg", "r");
+        driver.calfRBone = B("calf", "r") ?? B("leg", "r");
+        driver.footRBone = B("foot", "r");
         driver.krama = krama != null ? krama.transform : null;
         var kramaTail = krama != null
             ? krama.transform.Find("KramaTails") : null;
@@ -300,7 +378,14 @@ public static class HeroFactory
         driver.assetUsed = used;
         driver.isPlaceholder = placeholder;
         driver.InitRifleBaseScale();
+        driver.PrepareHeldWeapons();
         driver.SetWeapon(WeaponType.AR);
+
+        // --- LODGroup: LOD0/1/2 if the FBX has them, else single ---
+        SetupLodGroup(root, instance, rifle, blobRenderer, forceLod0,
+                      krama, driver.HeldRenderers(),
+                      beautyKit != null ? beautyKit.Renderers() : null,
+                      null);
 
         if (loggedAssets.Add(used + "|" + data.characterName))
             Debug.Log($"[Heroes] {data.characterName} <- {used}" +
@@ -316,6 +401,34 @@ public static class HeroFactory
     static readonly Vector3 RifleHandPosition = new Vector3(0f, 0.02f, 0.02f);
     static readonly Vector3 RifleHandEuler = new Vector3(0f, 0f, 0f);
 
+
+
+    // Stylised head/eye scale for the Free Fire-style people pass.
+    // Uniform scale only: no rig or clip changes, and the beauty
+    // kit's head group is authored at the matching scale. Eye bones
+    // get a small extra scale so irises read at phone distance;
+    // blink/brow bones inherit the head scale.
+    // Lyly scope: four selectable heroes first; bot-only Maly and
+    // Piseth keep their existing proportions/look this round.
+    static bool IsFeaturedHero(string name) =>
+        name == "Sokha" || name == "Vannak" ||
+        name == "Dara" || name == "Rith";
+
+    static void ApplyStylisedHeadScale(Transform instance)
+    {
+        foreach (var t in instance.GetComponentsInChildren<Transform>(true))
+        {
+            string n = t.name.ToLowerInvariant()
+                .Replace(" ", "").Replace("_", "").Replace(".", "");
+            bool isHead = n.EndsWith("bip01head") || n == "head" ||
+                          n.EndsWith(":head");
+            bool isEye = n.EndsWith("bip01reye") ||
+                         n.EndsWith("bip01leye") ||
+                         n == "reye" || n == "leye";
+            if (isHead) t.localScale *= 1.11f;
+            else if (isEye) t.localScale *= 1.18f;
+        }
+    }
 
     static GameObject BuildKrama(GameObject root, CharacterData data)
     {
@@ -373,31 +486,49 @@ public static class HeroFactory
     static void SetupLodGroup(GameObject root, GameObject instance,
                               GameObject rifle, Renderer blobRenderer,
                               bool forceLod0 = false,
-                              GameObject krama = null)
+                              GameObject krama = null,
+                              Renderer[] heldRenderers = null,
+                              Renderer[] beautyRenderers = null,
+                              Renderer beautyHairRenderer = null)
     {
+        // The original rifle is deliberately NOT in the LODGroup:
+        // LODGroup forces renderer.enabled per level, which would
+        // resurrect it after the held-weapon model replaces it.
+        // The held models (below) ride every level instead.
+        var rifleRenderers = new HashSet<Renderer>(
+            rifle.GetComponentsInChildren<Renderer>(true));
         var byLevel = new Dictionary<int, List<Renderer>>();
         bool hasLods = false;
         foreach (var r in instance.GetComponentsInChildren<Renderer>(true))
         {
-            if (!r.enabled) continue; // hidden separate rifle
+            if (!r.enabled || rifleRenderers.Contains(r)) continue;
             int level = LodLevelOf(r.gameObject.name);
             if (level > 0) hasLods = true;
             if (!byLevel.TryGetValue(level, out var list))
                 byLevel[level] = list = new List<Renderer>();
             list.Add(r);
         }
-        // Blob shadow rides with LOD0. The rifle stays visible at
-        // every LOD level (it is small, and a vanishing weapon at
-        // distance reads as a bug).
         if (!byLevel.TryGetValue(0, out var lod0))
             byLevel[0] = lod0 = new List<Renderer>();
-        foreach (var r in rifle.GetComponentsInChildren<Renderer>(true))
-            foreach (var list in byLevel.Values)
-                if (!list.Contains(r)) list.Add(r);
+        // Held weapon visible at every LOD level (it is small, and
+        // a vanishing weapon at distance reads as a bug). Inactive
+        // class models stay hidden regardless of LOD toggling.
+        if (heldRenderers != null)
+            foreach (var r in heldRenderers)
+                foreach (var list in byLevel.Values)
+                    if (!list.Contains(r)) list.Add(r);
         if (krama != null)
             foreach (var r in krama.GetComponentsInChildren<Renderer>(true))
                 foreach (var list in byLevel.Values)
                     if (!list.Contains(r)) list.Add(r);
+        // Beauty kit silhouette at every LOD (two merged groups).
+        if (beautyRenderers != null)
+            foreach (var r in beautyRenderers)
+                foreach (var entry in byLevel)
+                {
+                    if (r == beautyHairRenderer && entry.Key >= 2) continue;
+                    if (!entry.Value.Contains(r)) entry.Value.Add(r);
+                }
         // Blob shadow at EVERY level: distant bots must stay grounded.
         foreach (var list in byLevel.Values)
             if (!list.Contains(blobRenderer)) list.Add(blobRenderer);

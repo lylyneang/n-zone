@@ -16,21 +16,31 @@ public class LootItem : MonoBehaviour
     public int tier; // 0 common, 1 uncommon, 2 rare, 3 epic
 
     Transform visual;
+    Transform partParent; // gunRoot for weapons (scale/centre), else visual
     float baseY;
     float phase;
     bool claimed;
 
     // Tier accent colours: grey / green / blue / purple-gold.
+    // v1.5.0: slightly desaturated so tier identity reads at
+    // distance without the saturated "toy gun" look; large parts
+    // (magazine, ammo box) use TierColourSoft, small parts (front
+    // sight, turret, brake slots, ring) keep the full accent.
     public static Color TierColour(int tier)
     {
         switch (Mathf.Clamp(tier, 0, 3))
         {
-            case 1: return new Color(0.30f, 0.80f, 0.35f);
-            case 2: return new Color(0.25f, 0.55f, 1.00f);
-            case 3: return new Color(0.75f, 0.35f, 0.95f);
+            case 1: return new Color(0.38f, 0.78f, 0.42f);
+            case 2: return new Color(0.36f, 0.58f, 0.96f);
+            case 3: return new Color(0.72f, 0.42f, 0.92f);
             default: return new Color(0.62f, 0.64f, 0.66f);
         }
     }
+
+    // Accent pulled toward gunmetal: tier-tinted, not painted.
+    public static Color TierColourSoft(int tier) =>
+        Color.Lerp(TierColour(tier), new Color(0.30f, 0.31f, 0.33f),
+                   0.48f);
 
     public void Configure(LootKind kind, WeaponType weapon, int amount, int tier)
     {
@@ -64,11 +74,19 @@ public class LootItem : MonoBehaviour
         foreach (var go in old) DestroyImmediate(go);
         visual = new GameObject("LootVisual").transform;
         visual.SetParent(transform, false);
+        partParent = visual;
         Color accent = TierColour(tier);
 
-        // Tier ring on the ground under the item.
-        Part("TierRing", MeshGen.Torus(0.52f, 0.045f),
-            new Vector3(0f, -0.42f, 0f), Quaternion.identity, accent);
+        // Tier ring on the ground under the item: thin, softened
+        // accent; epic gets a second inner ring (readable tier
+        // without painting the gun itself).
+        Part("TierRing", MeshGen.Torus(0.52f, 0.032f),
+            new Vector3(0f, -0.42f, 0f), Quaternion.identity,
+            TierColourSoft(tier));
+        if (tier >= 3)
+            Part("TierRingInner", MeshGen.Torus(0.40f, 0.020f),
+                new Vector3(0f, -0.415f, 0f), Quaternion.identity,
+                accent);
 
         switch (kind)
         {
@@ -77,6 +95,7 @@ public class LootItem : MonoBehaviour
             case LootKind.Medkit: BuildMedkit(accent); break;
             case LootKind.Armour: BuildArmour(accent); break;
         }
+        partParent = visual;
         MergeVisual();
     }
 
@@ -108,7 +127,7 @@ public class LootItem : MonoBehaviour
             var mesh = new Mesh { name = "LootMerged" };
             mesh.CombineMeshes(kv.Value.ToArray(), true, true);
             var go = new GameObject("LootMerged_" + (i++));
-            go.transform.SetParent(visual, false);
+            go.transform.SetParent(partParent != null ? partParent : visual, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = kv.Key;
         }
@@ -127,7 +146,35 @@ public class LootItem : MonoBehaviour
         var brass = new Color(0.95f, 0.72f, 0.30f);
         var lens = new Color(0.35f, 0.75f, 0.95f);
         var redDot = new Color(1.1f, 0.25f, 0.18f);
+        // Large surfaces get the softened tier tint; only small
+        // details (sights/turret/slots) carry the full accent.
+        Color accentSoft = TierColourSoft(tier);
         Quaternion X90 = Quaternion.Euler(90f, 0f, 0f);
+
+        // Consistent real-world scale + centred spin: models are
+        // authored oversized for readability (~1.4 m rifles);
+        // scale each type toward its true length relative to the
+        // others and shift so the spin axis passes through the
+        // receiver instead of orbiting. Slight roll/pitch tilt
+        // shows the silhouette while it turns.
+        float gunScale, centreZ;
+        switch (weaponType)
+        {
+            case WeaponType.Pistol:   gunScale = 0.80f; centreZ = 0.02f; break;
+            case WeaponType.Revolver: gunScale = 0.80f; centreZ = 0.06f; break;
+            case WeaponType.SMG:      gunScale = 0.74f; centreZ = 0.08f; break;
+            case WeaponType.Shotgun:  gunScale = 0.72f; centreZ = 0.10f; break;
+            case WeaponType.LMG:      gunScale = 0.70f; centreZ = 0.20f; break;
+            case WeaponType.DMR:      gunScale = 0.70f; centreZ = 0.26f; break;
+            case WeaponType.Sniper:   gunScale = 0.68f; centreZ = 0.34f; break;
+            default:                  gunScale = 0.72f; centreZ = 0.16f; break;
+        }
+        var gunRoot = new GameObject("LootGunRoot").transform;
+        gunRoot.SetParent(visual, false);
+        gunRoot.localPosition = new Vector3(0f, 0.02f, -centreZ * gunScale);
+        gunRoot.localRotation = Quaternion.Euler(-4f, 0f, 7f);
+        gunRoot.localScale = Vector3.one * gunScale;
+        partParent = gunRoot;
 
         void Box(string n, float w, float h, float d, Vector3 pos,
                  Quaternion rot, string tex, Color c) =>
@@ -248,10 +295,10 @@ public class LootItem : MonoBehaviour
                 Cyl("Barrel", 0.026f, 0.026f, 0.20f,
                     new Vector3(0f, 0.03f, 0.50f), "gunMetal", dark);
                 Cyl("Muzzle", 0.045f, 0.045f, 0.16f,
-                    new Vector3(0f, 0.03f, 0.62f), "gunMetal", accent);
+                    new Vector3(0f, 0.03f, 0.62f), "gunMetal", accentSoft);
                 Box("Magazine", 0.075f, 0.32f, 0.10f,
                     new Vector3(0f, -0.21f, 0.06f),
-                    Quaternion.Euler(6f, 0f, 0f), "gunPolymer", accent);
+                    Quaternion.Euler(6f, 0f, 0f), "gunPolymer", accentSoft);
                 Grip(-0.14f, "gunPolymer", polymer);
                 Box("Stock", 0.07f, 0.10f, 0.30f,
                     new Vector3(0f, 0.02f, -0.36f), Quaternion.identity,
@@ -274,7 +321,7 @@ public class LootItem : MonoBehaviour
                 Cyl("TubeMag", 0.030f, 0.030f, 0.56f,
                     new Vector3(0f, -0.045f, 0.36f), "gunMetal", dark);
                 Cyl("Muzzle", 0.044f, 0.044f, 0.09f,
-                    new Vector3(0f, 0.045f, 0.71f), "gunMetal", accent);
+                    new Vector3(0f, 0.045f, 0.71f), "gunMetal", accentSoft);
                 Box("Pump", 0.12f, 0.11f, 0.26f,
                     new Vector3(0f, -0.045f, 0.30f), Quaternion.identity,
                     "wood", wood);
@@ -304,7 +351,7 @@ public class LootItem : MonoBehaviour
                     new Vector3(0f, 0.035f, 0.85f), "gunMetal", dark);
                 Box("Magazine", 0.08f, 0.30f, 0.12f,
                     new Vector3(0f, -0.20f, 0.08f),
-                    Quaternion.Euler(14f, 0f, 0f), "gunPolymer", accent);
+                    Quaternion.Euler(14f, 0f, 0f), "gunPolymer", accentSoft);
                 Grip(-0.15f, "gunPolymer", polymer);
                 Box("ForeGrip", 0.07f, 0.16f, 0.08f,
                     new Vector3(0f, -0.13f, 0.38f),
@@ -342,10 +389,10 @@ public class LootItem : MonoBehaviour
                 // Curved magazine: two angled segments.
                 Box("Magazine", 0.075f, 0.24f, 0.11f,
                     new Vector3(0f, -0.17f, 0.07f),
-                    Quaternion.Euler(16f, 0f, 0f), "gunMetal", accent);
+                    Quaternion.Euler(16f, 0f, 0f), "gunPolymer", accentSoft);
                 Box("MagazineTip", 0.07f, 0.20f, 0.10f,
                     new Vector3(0f, -0.34f, 0.14f),
-                    Quaternion.Euler(34f, 0f, 0f), "gunMetal", accent);
+                    Quaternion.Euler(34f, 0f, 0f), "gunPolymer", accentSoft);
                 Grip(-0.14f, "wood", wood);
                 Stock(0.34f, -0.41f, "wood", wood);
                 Box("Selector", 0.02f, 0.05f, 0.16f,
@@ -391,7 +438,7 @@ public class LootItem : MonoBehaviour
                     new Vector3(0f, 0.16f, 0.22f), "glass", redDot);
                 Box("Magazine", 0.08f, 0.29f, 0.11f,
                     new Vector3(0f, -0.19f, 0.07f),
-                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", accent);
+                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", accentSoft);
                 Grip(-0.14f, "gunPolymer", polymer);
                 Box("ForeGrip", 0.07f, 0.15f, 0.08f,
                     new Vector3(0f, -0.12f, 0.36f),
@@ -421,14 +468,14 @@ public class LootItem : MonoBehaviour
                 Cyl("Barrel", 0.034f, 0.030f, 0.40f,
                     new Vector3(0f, 0.04f, 0.74f), "gunMetal", dark);
                 Cyl("MuzzleBrake", 0.052f, 0.052f, 0.14f,
-                    new Vector3(0f, 0.04f, 0.98f), "gunMetal", accent);
+                    new Vector3(0f, 0.04f, 0.98f), "gunMetal", accentSoft);
                 for (int i = 0; i < 3; i++)
                     PartTex("BrakeSlot", MeshGen.Box(0.11f, 0.04f, 0.03f),
                         new Vector3(0f, 0.04f, 0.93f + i * 0.05f),
                         Quaternion.identity, "gunMetal", dark);
                 Box("AmmoBox", 0.20f, 0.24f, 0.26f,
                     new Vector3(0f, -0.24f, 0.10f), Quaternion.identity,
-                    "gunPolymer", accent);
+                    "gunPolymer", accentSoft);
                 Box("AmmoBoxLid", 0.22f, 0.05f, 0.28f,
                     new Vector3(0f, -0.11f, 0.10f), Quaternion.identity,
                     "gunMetal", dark);
@@ -466,15 +513,15 @@ public class LootItem : MonoBehaviour
                 Cyl("Barrel", 0.028f, 0.024f, 0.48f,
                     new Vector3(0f, 0.035f, 0.82f), "gunMetal", dark);
                 Cyl("Muzzle", 0.044f, 0.044f, 0.12f,
-                    new Vector3(0f, 0.035f, 1.08f), "gunMetal", accent);
+                    new Vector3(0f, 0.035f, 1.08f), "gunMetal", accentSoft);
                 Box("Magazine", 0.08f, 0.22f, 0.12f,
                     new Vector3(0f, -0.16f, 0.08f),
-                    Quaternion.Euler(12f, 0f, 0f), "gunPolymer", accent);
+                    Quaternion.Euler(12f, 0f, 0f), "gunPolymer", accentSoft);
                 Grip(-0.15f, "gunPolymer", polymer);
                 Stock(0.36f, -0.43f, "gunPolymer", polymer);
                 Box("CheekRest", 0.10f, 0.07f, 0.24f,
                     new Vector3(0f, 0.09f, -0.42f), Quaternion.identity,
-                    "gunPolymer", accent);
+                    "gunPolymer", accentSoft);
                 Scope(0.20f, 0.02f, 0.34f, 0.055f);
                 Bipod(0.58f, 0.11f);
                 break;
@@ -496,7 +543,7 @@ public class LootItem : MonoBehaviour
                         Quaternion.identity, "gunMetal", accent);
                 Box("Magazine", 0.08f, 0.20f, 0.12f,
                     new Vector3(0f, -0.15f, 0.08f),
-                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", accent);
+                    Quaternion.Euler(10f, 0f, 0f), "gunPolymer", accentSoft);
                 Grip(-0.15f, "gunPolymer", polymer);
                 Stock(0.38f, -0.44f, "gunPolymer", polymer);
                 Box("CheekRest", 0.10f, 0.07f, 0.26f,
@@ -513,6 +560,13 @@ public class LootItem : MonoBehaviour
                 Bipod(0.56f, 0.12f);
                 break;
         }
+        // Thin tier band around the receiver: the one full-accent
+        // element on long guns, readable while spinning.
+        if (weaponType != WeaponType.Pistol &&
+            weaponType != WeaponType.Revolver)
+            Box("TierBand", 0.125f, 0.055f, 0.035f,
+                new Vector3(0f, 0.01f, -0.16f), Quaternion.identity,
+                "gunPolymer", accent);
     }
 
     void BuildAmmo(Color accent)
@@ -520,7 +574,7 @@ public class LootItem : MonoBehaviour
         Part("AmmoBox", MeshGen.Box(0.52f, 0.30f, 0.36f),
             Vector3.zero, Quaternion.identity, new Color(0.30f, 0.38f, 0.22f));
         Part("AmmoLid", MeshGen.Box(0.56f, 0.08f, 0.40f),
-            new Vector3(0f, 0.18f, 0f), Quaternion.identity, accent);
+            new Vector3(0f, 0.18f, 0f), Quaternion.identity, TierColourSoft(tier));
         // Brass cartridge tips peeking over the lid edge.
         Part("Cartridges", MeshGen.Box(0.40f, 0.10f, 0.08f),
             new Vector3(0f, 0.24f, 0.10f), Quaternion.identity,
@@ -537,7 +591,7 @@ public class LootItem : MonoBehaviour
         Part("CrossH", MeshGen.Box(0.38f, 0.05f, 0.13f),
             new Vector3(0f, 0.20f, 0f), Quaternion.identity, red);
         Part("MedkitStrap", MeshGen.Box(0.58f, 0.10f, 0.44f),
-            new Vector3(0f, -0.12f, 0f), Quaternion.identity, accent);
+            new Vector3(0f, -0.12f, 0f), Quaternion.identity, TierColourSoft(tier));
     }
 
     void BuildArmour(Color accent)
@@ -550,7 +604,7 @@ public class LootItem : MonoBehaviour
             new Vector3(0f, 0f, -0.14f), Quaternion.identity,
             new Color(0.20f, 0.23f, 0.29f));
         Part("VestStripe", MeshGen.Box(0.54f, 0.12f, 0.18f),
-            new Vector3(0f, 0.10f, 0.14f), Quaternion.identity, accent);
+            new Vector3(0f, 0.10f, 0.14f), Quaternion.identity, TierColourSoft(tier));
         Part("ShoulderStrap", MeshGen.Box(0.44f, 0.08f, 0.36f),
             new Vector3(0f, 0.34f, 0f), Quaternion.identity, accent);
     }
@@ -559,7 +613,7 @@ public class LootItem : MonoBehaviour
         Quaternion rot, string tex, Color color)
     {
         var go = new GameObject(name);
-        go.transform.SetParent(visual, false);
+        go.transform.SetParent(partParent != null ? partParent : visual, false);
         go.transform.localPosition = pos;
         go.transform.localRotation = rot;
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -572,7 +626,7 @@ public class LootItem : MonoBehaviour
         Quaternion rot, Color color)
     {
         var go = new GameObject(name);
-        go.transform.SetParent(visual, false);
+        go.transform.SetParent(partParent != null ? partParent : visual, false);
         go.transform.localPosition = pos;
         go.transform.localRotation = rot;
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -585,8 +639,10 @@ public class LootItem : MonoBehaviour
     {
         if (visual == null) return;
         // Cheap idle motion (~48 items): slow spin + gentle bob.
+        // Weapons turn slower so the silhouette/tier band reads.
         float t = Time.time * 1.6f + phase;
-        visual.localRotation = Quaternion.Euler(0f, t * 40f, 0f);
+        float spin = kind == LootKind.Weapon ? 26f : 40f;
+        visual.localRotation = Quaternion.Euler(0f, t * spin, 0f);
         var p = transform.position;
         p.y = baseY + Mathf.Sin(t) * 0.07f;
         transform.position = p;

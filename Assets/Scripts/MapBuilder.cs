@@ -10,7 +10,11 @@
 // broadleaf trees, rocks, bushes, grass tufts, sky dome + sun,
 // blob shadows. v1.2.0: ground patches/path edges, foliage cards,
 // house porches/props, distant hills + clouds, richer market/beach/
-// rice/pond detail. Static geometry is merged per material at the end
+// rice/pond detail. v1.5.0 beauty: Box() top-face tiling fix (rice
+// fields), single sky-shader sun (SunGlow quad removed), layered
+// soft clouds, triangular bunting pennants, dedicated vehicle
+// glass, desaturated harmonious palettes, layered tree line.
+// Static geometry is merged per material at the end
 // of the build so draw calls stay low on the Vivo Y21.
 // The map is built deferred behind the loading screen (BuildRoutine),
 // spread across frames — never before the first frame.
@@ -37,9 +41,10 @@ public class MapBuilder : MonoBehaviour
     // v1.3.0 beauty pass: richer tropical greens, harmonious fabric
     // colours, warmer ground patches (still small fixed palettes so
     // merged draw calls stay low).
-    static readonly Color[] LeafTints = { new Color(0.76f, 1.0f, 0.70f),
-        new Color(0.94f, 1.05f, 0.76f), new Color(0.58f, 0.90f, 0.58f),
-        new Color(0.86f, 1.02f, 0.66f), new Color(0.68f, 0.96f, 0.76f) };
+    // v1.5.0: pulled down/desaturated — v1.4 foliage read neon.
+    static readonly Color[] LeafTints = { new Color(0.70f, 0.90f, 0.64f),
+        new Color(0.86f, 0.96f, 0.70f), new Color(0.54f, 0.82f, 0.54f),
+        new Color(0.78f, 0.92f, 0.62f), new Color(0.62f, 0.88f, 0.70f) };
     static readonly Color[] FabricTints = { new Color(0.88f, 0.32f, 0.26f),
         new Color(0.16f, 0.52f, 0.78f), new Color(0.98f, 0.72f, 0.20f),
         new Color(0.22f, 0.70f, 0.42f), new Color(0.96f, 0.90f, 0.80f) };
@@ -150,7 +155,18 @@ public class MapBuilder : MonoBehaviour
         go.transform.localPosition = pos;
         go.transform.localScale = size;
         if (rot.HasValue) go.transform.localRotation = rot.Value;
-        var tiling = new Vector2(Mathf.Max(1f, size.x * tile), Mathf.Max(1f, size.y * tile));
+        // Tiling (v1.5.0 fix): a flat slab's visible face is its
+        // TOP (x by z) — the old size.x/size.y tiling stretched
+        // rice-field rows into corduroy stripes because size.y is
+        // the 0.24 m slab thickness. Walls keep horizontal-extent
+        // by height. One material tiling serves every face of the
+        // cube, so this picks the dominant visible face.
+        bool flatSlab = size.y <= size.x && size.y <= size.z;
+        var tiling = flatSlab
+            ? new Vector2(Mathf.Max(0.5f, size.x * tile),
+                          Mathf.Max(0.5f, size.z * tile))
+            : new Vector2(Mathf.Max(0.5f, Mathf.Max(size.x, size.z) * tile),
+                          Mathf.Max(0.5f, size.y * tile));
         NZoneMaterials.Apply(go, tex, c, tiling);
         if (collider) EnsureCollider<BoxCollider>(go);
         else { var col = go.GetComponent<Collider>(); if (col) Destroy(col); }
@@ -173,8 +189,11 @@ public class MapBuilder : MonoBehaviour
 
     void Blob(Vector3 pos, float size, float alpha = 0.35f, Transform parent = null)
     {
+        // Alpha boosted ~1.25x: the transparent shader's feather
+        // curve (v1.5.0) softens mid-alpha, grounding must not fade.
         Part("BlobShadow", MeshGen.Quad(size, size), pos + Vector3.up * 0.03f,
-             Vector3.one, "blobShadow", new Color(0, 0, 0, alpha), Vector2.one,
+             Vector3.one, "blobShadow",
+             new Color(0, 0, 0, Mathf.Min(0.55f, alpha * 1.25f)), Vector2.one,
              NZMatKind.Transparent, parent, true, Quaternion.Euler(90f, 0, 0));
     }
 
@@ -288,9 +307,13 @@ public class MapBuilder : MonoBehaviour
             float e = UnityEngine.Random.Range(-0.45f, 0.85f);
             Vector3 off = new Vector3(Mathf.Cos(a) * Mathf.Cos(e), Mathf.Sin(e),
                                       Mathf.Sin(a) * Mathf.Cos(e)) * radius;
-            float cs = s * UnityEngine.Random.Range(0.8f, 1.25f);
+            float cs = s * UnityEngine.Random.Range(0.75f, 1.2f);
+            // Varied aspect per card so clusters do not stamp the
+            // same rectangle silhouette around every crown.
             var card = Part("FoliageCard", MeshGen.Quad(2.3f, 1.7f),
-                 centre + off, Vector3.one * cs, tex,
+                 centre + off,
+                 new Vector3(cs, cs * UnityEngine.Random.Range(0.68f, 1.05f), cs),
+                 tex,
                  LeafTints[UnityEngine.Random.Range(0, LeafTints.Length)],
                  Vector2.one, NZMatKind.Cutout, parent);
             card.transform.localRotation = Quaternion.Euler(
@@ -325,7 +348,7 @@ public class MapBuilder : MonoBehaviour
             var leaf = Part("BananaLeaf",
                  MeshGen.FrondStrip(3.1f, 1.15f, 0.30f), crown,
                  Vector3.one * s * UnityEngine.Random.Range(0.85f, 1.15f),
-                 "frond", new Color(0.74f, 0.94f, 0.68f),
+                 "frond", new Color(0.72f, 0.90f, 0.66f),
                  Vector2.one, NZMatKind.Cutout, g.transform);
             leaf.transform.localRotation = Quaternion.Euler(0, a, 0) *
                 Quaternion.Euler(0, 0, lift);
@@ -438,16 +461,18 @@ public class MapBuilder : MonoBehaviour
              Vector3.one, "sky", Color.white, Vector2.one, NZMatKind.Sky,
              null, false);
         sky.GetComponent<Renderer>().enabled = true;
-        // Sun glow billboard-ish quad high in the sun direction.
-        var sun = Part("SunGlow", MeshGen.Quad(150f, 150f),
-             new Vector3(190f, 330f, 150f), Vector3.one, "sunGlow",
-             new Color(1f, 0.90f, 0.68f, 0.95f), Vector2.one,
-             NZMatKind.Transparent, null, false);
-        sun.transform.LookAt(Vector3.zero);
-        // Cloud billboards inside the dome (merged, 3 shared tints).
+        // v1.5.0: NO SunGlow quad here. The sky shader already
+        // draws the sun disc+halo in the same direction; the quad
+        // doubled it into two overlapping suns. One coherent sun
+        // now lives in NZoneSky.shader only. (sunGlow texture is
+        // still used for motes/weapon FX/lobby by other systems.)
+        // Cloud billboards inside the dome (merged, 3 shared
+        // tints). Layered: a main puff plus a smaller offset wisp
+        // for most clouds, varied aspect + slight roll, lower
+        // alpha — v1.4 clouds read as flat-bottom rectangles.
         string cloudTex = TexOr("cloud", "blobShadow");
-        Color[] cloudTints = { new Color(1f, 0.99f, 0.96f, 0.30f),
-            new Color(1f, 0.96f, 0.90f, 0.42f), new Color(0.96f, 0.97f, 1f, 0.52f) };
+        Color[] cloudTints = { new Color(1f, 0.99f, 0.96f, 0.24f),
+            new Color(1f, 0.96f, 0.90f, 0.34f), new Color(0.96f, 0.97f, 1f, 0.42f) };
         for (int i = 0; i < 30; i++)
         {
             float a = i / 30f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.12f, 0.12f);
@@ -456,10 +481,30 @@ public class MapBuilder : MonoBehaviour
             float w = Mathf.Round(UnityEngine.Random.Range(70f, 145f) / 5f) * 5f;
             var pos = new Vector3(Mathf.Cos(a) * rad, y, Mathf.Sin(a) * rad);
             var cloud = Part("Cloud", MeshGen.Quad(w, w * 0.32f), pos,
-                 Vector3.one, cloudTex, cloudTints[i % 3], Vector2.one,
+                 new Vector3(1f, UnityEngine.Random.Range(0.78f, 1.3f), 1f),
+                 cloudTex, cloudTints[i % 3], Vector2.one,
                  NZMatKind.Transparent);
             cloud.transform.LookAt(new Vector3(0, y * 0.62f, 0));
+            cloud.transform.Rotate(0f, 0f,
+                UnityEngine.Random.Range(-5f, 5f), Space.Self);
             RefreshMerge(cloud);
+            if (i % 5 != 4) // offset wisp layer (same 3 materials)
+            {
+                float w2 = w * 0.55f;
+                var wispPos = pos + new Vector3(
+                    UnityEngine.Random.Range(-w * 0.34f, w * 0.34f),
+                    UnityEngine.Random.Range(4f, 15f),
+                    UnityEngine.Random.Range(-w * 0.2f, w * 0.2f));
+                var wisp = Part("CloudWisp", MeshGen.Quad(w2, w2 * 0.32f),
+                     wispPos,
+                     new Vector3(1f, UnityEngine.Random.Range(0.65f, 1.0f), 1f),
+                     cloudTex, cloudTints[(i + 1) % 3], Vector2.one,
+                     NZMatKind.Transparent);
+                wisp.transform.LookAt(new Vector3(0, y * 0.62f, 0));
+                wisp.transform.Rotate(0f, 0f,
+                    UnityEngine.Random.Range(-7f, 7f), Space.Self);
+                RefreshMerge(wisp);
+            }
         }
         // Distant birds: tiny dark V wings.
         for (int i = 0; i < 9; i++)
@@ -484,8 +529,8 @@ public class MapBuilder : MonoBehaviour
     void BuildHorizon()
     {
         string hillTex = TexOr("distantHill", "leaf");
-        Color[] haze = { new Color(0.42f, 0.62f, 0.58f),
-            new Color(0.34f, 0.56f, 0.54f), new Color(0.52f, 0.68f, 0.62f) };
+        Color[] haze = { new Color(0.38f, 0.58f, 0.55f),
+            new Color(0.30f, 0.52f, 0.51f), new Color(0.47f, 0.63f, 0.58f) };
         for (int i = 0; i < 12; i++)
         {
             float a = i / 12f * Mathf.PI * 2f + 0.18f;
@@ -532,11 +577,18 @@ public class MapBuilder : MonoBehaviour
             Part("TreeLineTrunk", MeshGen.TaperedCyl(0.35f, 0.55f, h * 0.45f, 7),
                  tp + Vector3.up * (h * 0.22f - 2f), Vector3.one, "woodDark",
                  new Color(0.8f, 0.75f, 0.7f), Vector2.one);
+            // Two overlapping offset masses (same shared material):
+            // a single blob per tree read as a lollipop row.
+            float cw = UnityEngine.Random.Range(4.5f, 7f);
             Part("TreeLine", MeshGen.CanopyBlob(i % 6),
                  tp + Vector3.up * (h * 0.62f - 2f),
-                 new Vector3(UnityEngine.Random.Range(4.5f, 7f), h * 0.42f,
-                             UnityEngine.Random.Range(4.5f, 7f)),
-                 "leaf", new Color(0.44f, 0.68f, 0.46f),
+                 new Vector3(cw, h * 0.40f, cw * 0.9f),
+                 "leaf", new Color(0.42f, 0.64f, 0.44f),
+                 new Vector2(3f, 2f));
+            Part("TreeLine", MeshGen.CanopyBlob((i + 3) % 6),
+                 tp + new Vector3(cw * 0.42f, h * 0.72f - 2f, cw * 0.2f),
+                 new Vector3(cw * 0.68f, h * 0.32f, cw * 0.62f),
+                 "leaf", new Color(0.42f, 0.64f, 0.44f),
                  new Vector2(3f, 2f));
         }
     }
@@ -548,7 +600,7 @@ public class MapBuilder : MonoBehaviour
         ground.transform.SetParent(transform, false);
         ground.transform.localScale = new Vector3(mapSize / 10f, 1f, mapSize / 10f);
         // Grass texture tiled every ~4 m.
-        NZoneMaterials.Apply(ground, "grass", new Color(0.80f, 0.92f, 0.70f), new Vector2(100f, 100f));
+        NZoneMaterials.Apply(ground, "grass", new Color(0.78f, 0.88f, 0.68f), new Vector2(100f, 100f));
         EnsureCollider<MeshCollider>(ground);
     }
 
@@ -603,7 +655,7 @@ public class MapBuilder : MonoBehaviour
                 Flat("TyreTrack",
                      c + perp * (rut * width * 0.24f) + Vector3.up * 0.065f,
                      0.55f, 7.6f, patchTex,
-                     new Color(0.34f, 0.25f, 0.17f, 0.42f), yaw);
+                     new Color(0.36f, 0.27f, 0.19f, 0.32f), yaw);
             for (int side = -1; side <= 1; side += 2)
                 // pathEdge tiles along u: length along u, dirt at v=0
                 // toward the path, feathered grass at v=1 outward.
@@ -759,9 +811,14 @@ public class MapBuilder : MonoBehaviour
             Vector3 p = Vector3.Lerp(a, b, t);
             p.y -= Mathf.Sin(t * Mathf.PI) * 0.55f; // catenary sag
             float yaw = Mathf.Atan2(b.x - a.x, b.z - a.z) * Mathf.Rad2Deg;
-            PropBox("BuntingFlag", p, new Vector3(0.34f, 0.44f, 0.03f),
-                    "fabric", FabricTints[i % FabricTints.Length], null,
+            // Triangular cloth pennants (v1.5.0) instead of
+            // rectangular slabs; same shared fabric materials.
+            var flag = Part("BuntingFlag", MeshGen.Pennant(0.42f, 0.52f),
+                    p + Vector3.up * 0.24f, Vector3.one, "fabric",
+                    FabricTints[i % FabricTints.Length], Vector2.one,
+                    NZMatKind.Diffuse, null, true,
                     Quaternion.Euler(0, yaw, (i % 2 == 0 ? 6f : -6f)));
+            RefreshMerge(flag);
         }
         Beam(a, (a + b) / 2f + Vector3.down * 0.5f, 0.015f, "fabric",
              new Color(0.3f, 0.26f, 0.22f));
@@ -840,11 +897,11 @@ public class MapBuilder : MonoBehaviour
         // Stepped, textured hill north (0,0,120). NO temple (Lyly).
         var baseHill = Part("PhnomHillBase", MeshGen.TaperedCyl(38f, 26f, 9f, 24),
              new Vector3(0, 4.5f, 120), Vector3.one, "grass",
-             new Color(1.10f, 1.16f, 1.00f), new Vector2(18f, 3f), NZMatKind.Diffuse, null, false);
+             new Color(0.92f, 1.00f, 0.84f), new Vector2(18f, 3f), NZMatKind.Diffuse, null, false);
         EnsureCollider<MeshCollider>(baseHill);
         var topHill = Part("PhnomHillTop", MeshGen.TaperedCyl(24f, 15f, 7f, 24),
              new Vector3(0, 12f, 120), Vector3.one, "grass",
-             new Color(1.12f, 1.18f, 1.02f), new Vector2(12f, 3f), NZMatKind.Diffuse, null, false);
+             new Color(0.95f, 1.02f, 0.86f), new Vector2(12f, 3f), NZMatKind.Diffuse, null, false);
         EnsureCollider<MeshCollider>(topHill);
         // Rocky band + summit lookout platform (stone).
         Part("HillRockBand", MeshGen.TaperedCyl(27f, 24.5f, 2.2f, 24),
@@ -987,9 +1044,9 @@ public class MapBuilder : MonoBehaviour
     {
         string[] stalls = { "Psar_BanhChao", "Psar_Fruit", "Psar_Fish",
                             "Psar_Clothes", "Psar_Drinks", "Psar_Tools" };
-        Color[] canopy = { new Color(0.88f, 0.28f, 0.22f), new Color(0.12f, 0.50f, 0.78f),
-                           new Color(0.16f, 0.68f, 0.36f), new Color(0.98f, 0.66f, 0.14f),
-                           new Color(0.55f, 0.30f, 0.72f), new Color(0.92f, 0.42f, 0.18f) };
+        Color[] canopy = { new Color(0.82f, 0.32f, 0.26f), new Color(0.18f, 0.50f, 0.72f),
+                           new Color(0.22f, 0.62f, 0.38f), new Color(0.92f, 0.64f, 0.20f),
+                           new Color(0.52f, 0.34f, 0.66f), new Color(0.86f, 0.44f, 0.24f) };
         for (int i = 0; i < stalls.Length; i++)
         {
             float x = -27.5f + i * 11f;
@@ -1056,8 +1113,8 @@ public class MapBuilder : MonoBehaviour
                             Quaternion.Euler(0, cl * 7f - 10f, cl % 2 == 0 ? 3f : -3f));
             if (i == 2) // fish stall: wet sheen tray
                 PropBox("FishTray", new Vector3(-0.9f, 1.16f, 0.25f),
-                        new Vector3(1.7f, 0.09f, 1.1f), "glass",
-                        new Color(0.75f, 0.88f, 0.95f), stall.transform);
+                        new Vector3(1.7f, 0.09f, 1.1f), "vehicleGlass",
+                        new Color(0.90f, 1f, 1.05f), stall.transform);
             if (i == 1) // fruit stall: extra baskets of produce
                 for (int fb = 0; fb < 3; fb++)
                 {
@@ -1143,10 +1200,14 @@ public class MapBuilder : MonoBehaviour
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 3; c++)
             {
+                // Two alternating plot tints (young vs mature
+                // paddy) + the Box() top-face tiling fix: rows now
+                // tile in x AND z instead of stretching in z.
                 var plot = Box($"RiceField_{r}_{c}",
                     new Vector3(112 + c * 23f, 0.12f, -42 + r * 26f),
                     new Vector3(19, 0.24f, 22), "rice",
-                    new Color(0.68f, 0.88f, 0.54f), 0.35f,
+                    (r + c) % 2 == 0 ? new Color(0.62f, 0.84f, 0.52f)
+                                     : new Color(0.72f, 0.90f, 0.58f), 0.35f,
                     null, false);
                 plot.GetComponent<Renderer>().enabled = true;
             }
@@ -1165,7 +1226,7 @@ public class MapBuilder : MonoBehaviour
             for (int c = 0; c < 3; c++)
             {
                 float cx = 112 + c * 23f, cz = -42 + r * 26f;
-                Color bund = new Color(0.56f, 0.76f, 0.44f);
+                Color bund = new Color(0.54f, 0.72f, 0.44f);
                 Box("Bund", new Vector3(cx, 0.2f, cz - 11.2f),
                         new Vector3(19.8f, 0.42f, 0.85f), "grass", bund, 0.5f, null, false);
                 Box("Bund", new Vector3(cx, 0.2f, cz + 11.2f),
@@ -1231,11 +1292,11 @@ public class MapBuilder : MonoBehaviour
         // face stretched the sand into corduroy stripes).
         Part("BeachSand", MeshGen.Quad(64f, 210f),
              new Vector3(-142f, 0.14f, 0f), Vector3.one, "sand",
-             new Color(0.98f, 0.92f, 0.80f), new Vector2(6f, 20f),
+             new Color(0.96f, 0.90f, 0.79f), new Vector2(14f, 46f),
              NZMatKind.Diffuse, null, true, Quaternion.Euler(-90f, 0f, 0f));
         Part("BeachWetBand", MeshGen.Quad(9f, 210f),
              new Vector3(-171f, 0.16f, 0f), Vector3.one, "sand",
-             new Color(0.72f, 0.62f, 0.48f), new Vector2(2f, 20f),
+             new Color(0.74f, 0.65f, 0.52f), new Vector2(3f, 46f),
              NZMatKind.Diffuse, null, true, Quaternion.Euler(-90f, 0f, 0f));
         Part("BeachFoam", MeshGen.Quad(2.2f, 210f),
              new Vector3(-175.2f, 0.18f, 0f), Vector3.one, "fabric",
@@ -1249,7 +1310,8 @@ public class MapBuilder : MonoBehaviour
             hut.transform.localPosition = new Vector3(-138, 0, -55 + i * 55f);
             hut.transform.localRotation = Quaternion.Euler(0, 90f, 0);
             House(hut.transform, 5f, 4f, "wallPlaster",
-                  new Color(0.95f, 0.9f, 0.8f), "thatch", Color.white, false);
+                  new Color(0.95f, 0.9f, 0.8f), "thatch",
+                  new Color(1.04f, 0.94f, 0.76f), false);
         }
         // Fishing boats on the sand.
         for (int i = 0; i < 3; i++)
@@ -1351,7 +1413,9 @@ public class MapBuilder : MonoBehaviour
             bool tile = i % 2 == 0;
             House(house.transform, 6.5f, 5.5f,
                   i % 3 == 0 ? "wallPlaster" : "wood", walls[i % walls.Length],
-                  tile ? "roofTile" : "thatch", Color.white, true);
+                  tile ? "roofTile" : "thatch",
+                  tile ? new Color(1.02f, 0.84f, 0.74f)
+                       : new Color(1.04f, 0.94f, 0.76f), true);
         }
         if (startHouse + houseCount >= 8)
         {
@@ -1668,21 +1732,21 @@ public class MapBuilder : MonoBehaviour
     void BuildVehicles()
     {
         Pickup(new Vector3(9f, 0f, -34f), 8f,
-               new Color(0.16f, 0.42f, 0.72f));
+               new Color(0.22f, 0.44f, 0.68f));
         Sedan(new Vector3(-11f, 0f, -96f), -14f,
-              new Color(0.72f, 0.20f, 0.16f));
+              new Color(0.68f, 0.26f, 0.21f));
         Pickup(new Vector3(38f, 0f, 7f), 96f,
                new Color(0.88f, 0.86f, 0.82f));
         Sedan(new Vector3(-52f, 0f, -7f), 84f,
-              new Color(0.16f, 0.42f, 0.72f));
+              new Color(0.22f, 0.44f, 0.68f));
         TukTuk(new Vector3(14f, 0f, -108f), 22f,
-               new Color(0.72f, 0.20f, 0.16f));
+               new Color(0.68f, 0.26f, 0.21f));
         Motorbike(new Vector3(-8f, 0f, 30f), 40f,
-                  new Color(0.16f, 0.42f, 0.72f));
+                  new Color(0.22f, 0.44f, 0.68f));
         Motorbike(new Vector3(24f, 0f, -118f), -30f,
-                  new Color(0.72f, 0.20f, 0.16f));
+                  new Color(0.68f, 0.26f, 0.21f));
         TukTuk(new Vector3(-118f, 0f, 16f), 105f,
-               new Color(0.16f, 0.42f, 0.72f));
+               new Color(0.22f, 0.44f, 0.68f));
     }
 
     GameObject VehicleRoot(string name, Vector3 pos, float yaw,
@@ -1731,8 +1795,11 @@ public class MapBuilder : MonoBehaviour
     void VehicleGlass(Transform parent, Vector3 pos, Vector3 size,
                       Quaternion? rot = null)
     {
-        PropBox("VehicleGlass", pos, size, "glass",
-                new Color(0.42f, 0.58f, 0.70f), parent, rot);
+        // Dedicated vehicle-glass texture/material (v1.5.0):
+        // reflective blue-grey, no window-cross mullions, one
+        // shared merged material across every vehicle.
+        PropBox("VehicleGlass", pos, size, "vehicleGlass",
+                new Color(0.90f, 1f, 1.05f), parent, rot);
     }
 
     void Pickup(Vector3 pos, float yaw, Color paint)
@@ -1745,7 +1812,7 @@ public class MapBuilder : MonoBehaviour
         PropBox("PickupBody", new Vector3(0f, 0.72f, 0.25f),
                 new Vector3(1.86f, 0.62f, 4.7f), "fabric", paint, t);
         PropBox("PickupHood", new Vector3(0f, 1.06f, 1.78f),
-                new Vector3(1.78f, 0.16f, 1.25f), "metal",
+                new Vector3(1.78f, 0.16f, 1.25f), "fabric",
                 paint, t, Quaternion.Euler(-4f, 0f, 0f));
         PropBox("PickupCab", new Vector3(0f, 1.38f, 0.72f),
                 new Vector3(1.78f, 0.78f, 1.55f), "fabric", paint, t);
@@ -1761,16 +1828,22 @@ public class MapBuilder : MonoBehaviour
                     new Color(0.12f, 0.13f, 0.15f), t);
             PropBox("PickupBedWall", new Vector3(s * 0.88f, 1.18f, -1.28f),
                     new Vector3(0.10f, 0.58f, 2.15f), "fabric", paint, t);
-            PropBox("PickupDoorLine", new Vector3(s * 0.94f, 1.02f, 0.72f),
-                    new Vector3(0.025f, 0.72f, 1.34f), "metal",
-                    new Color(0.16f, 0.17f, 0.19f), t);
+            // Thin door seams in darkened paint (was a full black
+            // door panel that read as a hole in the bodywork).
+            Color seam = new Color(0.16f, 0.20f, 0.24f); // shared fabric mat
+            PropBox("PickupDoorLine", new Vector3(s * 0.94f, 1.02f, 1.36f),
+                    new Vector3(0.025f, 0.72f, 0.05f), "fabric", seam, t);
+            PropBox("PickupDoorLine", new Vector3(s * 0.94f, 1.02f, 0.10f),
+                    new Vector3(0.025f, 0.72f, 0.05f), "fabric", seam, t);
+            PropBox("PickupDoorLine", new Vector3(s * 0.94f, 0.68f, 0.72f),
+                    new Vector3(0.025f, 0.05f, 1.30f), "fabric", seam, t);
             PropBox("PickupHandle", new Vector3(s * 0.96f, 1.18f, 0.28f),
                     new Vector3(0.04f, 0.06f, 0.28f), "metal",
                     new Color(0.75f, 0.77f, 0.80f), t);
             Wheel(t, new Vector3(s * 0.88f, 0.42f, 1.62f), 0.42f, 0.30f);
             Wheel(t, new Vector3(s * 0.88f, 0.42f, -1.62f), 0.42f, 0.30f);
             PropBox("Headlight", new Vector3(s * 0.62f, 0.88f, 2.62f),
-                    new Vector3(0.42f, 0.22f, 0.07f), "glass",
+                    new Vector3(0.42f, 0.22f, 0.07f), "vehicleGlass",
                     new Color(1.05f, 0.95f, 0.70f), t);
             PropBox("TailLight", new Vector3(s * 0.72f, 0.92f, -2.38f),
                     new Vector3(0.30f, 0.24f, 0.07f), "fabric",
@@ -1827,8 +1900,13 @@ public class MapBuilder : MonoBehaviour
                     new Color(0.12f, 0.13f, 0.15f), t);
             Wheel(t, new Vector3(s * 0.84f, 0.38f, 1.48f), 0.38f, 0.28f);
             Wheel(t, new Vector3(s * 0.84f, 0.38f, -1.48f), 0.38f, 0.28f);
+            Color seam = new Color(0.16f, 0.20f, 0.24f); // shared fabric mat
+            PropBox("SedanDoorLine", new Vector3(s * 0.92f, 0.72f, 0.78f),
+                    new Vector3(0.025f, 0.52f, 0.05f), "fabric", seam, t);
+            PropBox("SedanDoorLine", new Vector3(s * 0.92f, 0.72f, -0.55f),
+                    new Vector3(0.025f, 0.52f, 0.05f), "fabric", seam, t);
             PropBox("Headlight", new Vector3(s * 0.60f, 0.76f, 2.25f),
-                    new Vector3(0.44f, 0.20f, 0.07f), "glass",
+                    new Vector3(0.44f, 0.20f, 0.07f), "vehicleGlass",
                     new Color(1.05f, 0.95f, 0.70f), t);
             PropBox("TailLight", new Vector3(s * 0.62f, 0.80f, -2.25f),
                     new Vector3(0.46f, 0.18f, 0.07f), "fabric",
@@ -1872,7 +1950,7 @@ public class MapBuilder : MonoBehaviour
              new Vector3(0.34f, 1.08f, 0.52f), 0.035f, "metal",
              new Color(0.58f, 0.61f, 0.65f), t);
         var lamp = Part("BikeHeadlight", MeshGen.Sphere(0.13f, 12, 9),
-            new Vector3(0f, 0.96f, 0.72f), Vector3.one, "glass",
+            new Vector3(0f, 0.96f, 0.72f), Vector3.one, "vehicleGlass",
             new Color(1.05f, 0.95f, 0.70f), Vector2.one,
             NZMatKind.Diffuse, t);
         PropBox("BikeExhaust", new Vector3(0.24f, 0.38f, -0.42f),
@@ -1922,7 +2000,7 @@ public class MapBuilder : MonoBehaviour
              new Vector3(0.32f, 1.12f, 0.62f), 0.035f, "metal",
              new Color(0.58f, 0.61f, 0.65f), t);
         var lamp = Part("TukHeadlight", MeshGen.Sphere(0.15f, 12, 9),
-            new Vector3(0f, 0.96f, 1.24f), Vector3.one, "glass",
+            new Vector3(0f, 0.96f, 1.24f), Vector3.one, "vehicleGlass",
             new Color(1.05f, 0.95f, 0.70f), Vector2.one,
             NZMatKind.Diffuse, t);
         for (int s = -1; s <= 1; s += 2)
@@ -2107,9 +2185,9 @@ public class MapBuilder : MonoBehaviour
                        : tier == 1 ? UnityEngine.Random.Range(10f, 26f)
                                    : UnityEngine.Random.Range(-14f, 4f);
             float len = UnityEngine.Random.Range(3.4f, 4.3f);
-            Color tint = tier == 0 ? new Color(0.78f, 0.95f, 0.72f)
-                       : tier == 1 ? new Color(0.84f, 0.94f, 0.78f)
-                                   : new Color(0.82f, 0.88f, 0.64f);
+            Color tint = tier == 0 ? new Color(0.74f, 0.90f, 0.68f)
+                       : tier == 1 ? new Color(0.80f, 0.90f, 0.74f)
+                                   : new Color(0.78f, 0.84f, 0.62f);
             var frond = Part("Frond",
                  MeshGen.FrondStrip(len, 1.55f, tier == 2 ? 0.42f : 0.26f),
                  crown + Vector3.up * 0.16f * s,
@@ -2188,7 +2266,7 @@ public class MapBuilder : MonoBehaviour
         // Dark inner mass first (depth), then irregular lit clusters
         // with alpha foliage cards breaking the silhouette.
         Part("CanopyCore", MeshGen.CanopyBlob(UnityEngine.Random.Range(0, 6)),
-             top + Vector3.up * 1.1f * s, new Vector3(1.75f, 1.5f, 1.75f) * s,
+             top + Vector3.up * 1.1f * s, new Vector3(1.55f, 1.35f, 1.55f) * s,
              "leaf", darkTint, new Vector2(3f, 2f),
              NZMatKind.Diffuse, tree.transform);
         foreach (var (c, r) in clusters)
@@ -2201,7 +2279,12 @@ public class MapBuilder : MonoBehaviour
             blob.transform.localRotation =
                 Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
             RefreshMerge(blob);
-            FoliageCards(c, r * 0.92f, 3, s * 0.78f, tree.transform);
+            // Visible twig tips poking past the leaf mass break
+            // the blobby silhouette (merged bark, no new draws).
+            Vector3 outDir = (c - (top + Vector3.up * 1.1f * s)).normalized;
+            Beam(c, c + outDir * r * 0.85f + Vector3.up * 0.22f * s,
+                 0.045f * s, barkTex, Color.white, tree.transform);
+            FoliageCards(c, r * 0.95f, 4, s * 0.66f, tree.transform);
         }
         if (UnityEngine.Random.value < 0.45f) // fruit dots (mango-like)
             for (int i = 0; i < 7; i++)
@@ -2243,7 +2326,7 @@ public class MapBuilder : MonoBehaviour
         for (int i = 0; i < 3; i++)
         {
             float a = i / 3f * Mathf.PI * 2f + UnityEngine.Random.Range(0f, 1f);
-            float r = (i == 0 ? 0.68f : 0.48f) * s;
+            float r = (i == 0 ? 0.60f : 0.43f) * s;
             Vector3 c = pos + new Vector3(Mathf.Cos(a) * 0.38f * s,
                         (i == 0 ? 0.62f : 0.45f) * s, Mathf.Sin(a) * 0.38f * s);
             var blob = Part("BushCore",
@@ -2254,12 +2337,14 @@ public class MapBuilder : MonoBehaviour
                 Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0);
             RefreshMerge(blob);
         }
-        FoliageCards(pos + Vector3.up * 0.66f * s, 0.78f * s, 4, s * 0.6f);
+        FoliageCards(pos + Vector3.up * 0.66f * s, 0.82f * s, 6, s * 0.5f);
         for (int i = 0; i < 2; i++)
         {
             var quad = Part("Bush", MeshGen.Quad(1.7f, 1.15f),
-                 pos + Vector3.up * 0.55f * s, Vector3.one * s, "bush",
-                 Color.white, Vector2.one, NZMatKind.Cutout);
+                 pos + Vector3.up * 0.55f * s,
+                 new Vector3(s * 0.92f, s, s), "bush",
+                 new Color(0.88f, 0.96f, 0.84f), Vector2.one,
+                 NZMatKind.Cutout);
             quad.transform.localRotation = Quaternion.Euler(0, i * 90f +
                 UnityEngine.Random.Range(0f, 40f), 0);
             RefreshMerge(quad);
@@ -2270,7 +2355,7 @@ public class MapBuilder : MonoBehaviour
     void GrassTuft(Vector3 pos, float s, bool lush = false)
     {
         Color tint = UnityEngine.Random.value < 0.5f
-            ? Color.white : new Color(0.88f, 1f, 0.82f);
+            ? new Color(0.90f, 0.97f, 0.86f) : new Color(0.82f, 0.94f, 0.78f);
         for (int i = 0; i < (lush ? 3 : 2); i++)
         {
             var quad = Part("GrassTuft", MeshGen.Quad(0.85f, 0.6f),

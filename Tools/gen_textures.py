@@ -8,6 +8,14 @@ Tiling textures use periodic (wrap-around) value noise / periodic patterns so
 edges tile seamlessly. Alpha sprites (cloud, foliageCard, groundPatch,
 pathEdge, cloudShadow, frond, grassTuft, bush) are non-tiling cards/decals.
 
+v1.5.0 scenery beauty: desaturated grass/foliage, gentler sand
+ripples, softer clouds/sky, house glass without painted cross
+mullions, new dedicated vehicleGlass.png, and alpha-coverage
+dilation on cutout sprites (paired with mipMapsPreserveCoverage
+importer metas + the cutout shader's footprint-eased clip).
+Selective regeneration: `python3 Tools/gen_textures.py grass cloud`
+regenerates only the named textures; no arguments = everything.
+
 Resolution policy (v1.4.0; Lyly lifted the app-size cap, Vivo Y21
 performance still governs):
   1024: hero atlases + large scenery surfaces (grass/dirt/wood/
@@ -95,6 +103,24 @@ def save(img, name):
         img = Image.fromarray(arr.clip(0, 255).astype(np.uint8), 'RGBA')
     img.save(os.path.join(OUT, name), optimize=True, compress_level=9)
     print(name, img.size, img.mode, os.path.getsize(os.path.join(OUT, name)))
+
+def coverage_dilate(img, cutoff=0.45, sharpen=1.3):
+    """Alpha-cutout mip-coverage help (v1.5.0), applied at source:
+    1) dilate RGB into transparent texels (blurred colour bleed) so
+       mip/ASTC filtering never mixes black into leaf edges;
+    2) sharpen alpha away from the 0.45 clip threshold so edge
+       texels survive minification as coverage, not grey mush.
+    The importer metas (mipMapsPreserveCoverage) do the rest."""
+    img = img.convert('RGBA')
+    arr = np.asarray(img).astype(float)
+    alpha = arr[..., 3] / 255.0
+    blurred = np.asarray(
+        img.convert('RGB').filter(ImageFilter.GaussianBlur(6))).astype(float)
+    bleed = np.clip(1.0 - alpha, 0, 1)[..., None]
+    arr[..., :3] = arr[..., :3] * (1 - bleed) + blurred * bleed
+    a = np.clip((alpha - cutoff) * sharpen + cutoff, 0, 1)
+    arr[..., 3] = a * 255
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGBA')
 
 def grade(img, sat=1.0, contrast=1.0, bright=1.0):
     if sat != 1.0: img = ImageEnhance.Color(img).enhance(sat)
@@ -246,7 +272,7 @@ def grass():
     img = speckle(img, 90, [hx('#e8e4d2'), hx('#e3c95e'), hx('#d8a7b8')], 1.2, 2.2, seed=24, alpha=220)
     img = pebbles(img, 130, seed=25, rmin=2, rmax=5)
     img = speckle(img, 1600, [hx('#4c3d28'), hx('#6b5636')], 0.8, 2.2, seed=26, alpha=110)
-    img = grade(grain(img, 5, 27), sat=0.92, contrast=1.03)
+    img = grade(grain(img, 5, 27), sat=0.80, contrast=1.02)
     save(img, 'grass.png')
 
 def dirt():
@@ -284,7 +310,7 @@ def sand():
     ys, xs = np.mgrid[0:S, 0:S].astype(float)
     warp = fbm(S, 3, 3, 54)
     ripple = 0.5 + 0.5 * np.sin(2 * np.pi * (ys * 9 + 26 * warp) / S)
-    ripple_shade = 0.90 + 0.17 * ripple ** 1.6
+    ripple_shade = 0.955 + 0.075 * ripple ** 1.6  # v1.5: no corduroy
     arr = ramp(t, [(0, '#b08e5c'), (.4, '#c8a874'), (.72, '#dec08e'), (1, '#eed6a6')]).astype(float)
     arr = shade_mul(arr, ripple_shade)
     wet = smoothstep(0.62, 0.9, fbm(S, 3, 4, 55))
@@ -297,7 +323,7 @@ def sand():
     img = speckle(img, 140, [hx('#f2e6d4'), hx('#e6cdb4'), hx('#d9b8a0')], 2, 4, seed=58, alpha=200)  # shell bits
     img = streaks(img, 1100, [hx('#9c7f52')], length=(14, 40), width=1, seed=59, alpha=60,
                   angle=0, spread=14)                                   # wind streaks
-    img = grade(grain(img, 5, 60), sat=0.92, contrast=1.02)
+    img = grade(grain(img, 5, 60), sat=0.86, contrast=1.01)
     save(img, 'sand.png')
 
 def rice():
@@ -334,7 +360,7 @@ def rice():
                 d.line([mx + dx, my + dy, x + lean + dx, y - L + dy], fill=c + (255,), width=4)
     img = _wrapped(img, fn)
     img = speckle(img, 1600, [hx('#cfe4d8'), hx('#8fb8a4')], 0.7, 2, seed=76, alpha=110)  # sparkle
-    img = grade(grain(img, 4, 77), sat=0.82, contrast=1.03)
+    img = grade(grain(img, 4, 77), sat=0.74, contrast=1.02)
     save(img, 'rice.png')
 
 def water():
@@ -407,7 +433,7 @@ def leaf():
         img = _wrapped(img, fn)
     img = speckle(img, 700, [hx('#8a9a4a'), hx('#a89a58')], 1.5, 4, seed=93, alpha=90)   # yellowing
     img = speckle(img, 500, [hx('#122c0e'), hx('#9ccb6e')], 1, 3, seed=94, alpha=100)
-    img = grade(grain(img, 5, 95), sat=0.84, contrast=1.04)
+    img = grade(grain(img, 5, 95), sat=0.74, contrast=1.03)
     save(img, 'leaf.png')
 
 def rock():
@@ -837,7 +863,7 @@ def glass():
     s = 256; ys, xs = np.mgrid[0:s, 0:s].astype(float)
     t = np.clip(0.58 - 0.38 * (ys / s) + 0.3 * (fbm(s, 4, 4, 251) - 0.5)
                 + 0.14 * (fbm(s, 26, 3, 252) - 0.5), 0, 1)
-    arr = ramp(t, [(0, '#14202a'), (.55, '#2a4050'), (1, '#527084')]).astype(float)
+    arr = ramp(t, [(0, '#1c2c38'), (.55, '#38566a'), (1, '#6a8a9c')]).astype(float)
     diag = (xs + ys) % 128
     streak = np.exp(-((diag - 40) ** 2) / (2 * 9 ** 2)) + 0.6 * np.exp(-((diag - 78) ** 2) / (2 * 5 ** 2))
     arr += streak[..., None] * np.array([54, 64, 68])
@@ -850,11 +876,42 @@ def glass():
     for _ in range(170):
         x, y, r = rng.random() * s, rng.random() * s, rng.uniform(0.8, 2.6)
         d.ellipse([x - r, y - r, x + r, y + r], fill=(190, 205, 210, int(rng.uniform(18, 55))))
-    d.rectangle([0, 0, 255, 255], outline=(14, 20, 26), width=7)
-    d.line([128, 0, 128, 256], fill=(14, 20, 26), width=6)
-    d.line([0, 128, 256, 128], fill=(14, 20, 26), width=6)
-    d.line([4, 4, 252, 4], fill=(90, 104, 112), width=2)
+    # Thin inset border only: house geometry already builds real
+    # frames + cross mullions, the painted cross doubled them.
+    d.rectangle([0, 0, 255, 255], outline=(16, 24, 30), width=5)
+    d.line([4, 4, 252, 4], fill=(110, 130, 142), width=2)
     save(grain(img, 3.5, 255), 'glass.png')
+
+def vehicle_glass():
+    """Dedicated vehicle glass 512x256 (v1.5.0): reflective
+    blue-grey, bright sky band up top, dark interior below,
+    diagonal reflection streaks, NO window frame/mullions.
+    One shared material for every vehicle in MapBuilder."""
+    W, H = 512, 256
+    ys, xs = np.mgrid[0:H, 0:W].astype(float)
+    v = ys / H  # 0 top (sky) .. 1 bottom (interior)
+    t = np.clip(0.92 - 0.78 * v + 0.16 * (fbm((H, W), 5, 4, 257, cells_y=3) - 0.5), 0, 1)
+    arr = ramp(t, [(0, '#16222c'), (.42, '#33505f'), (.72, '#6d93a8'),
+                   (1, '#b9d4e2')]).astype(float)
+    # horizon reflection band (bright line where sky meets ground)
+    band = np.exp(-((v - 0.38) ** 2) / (2 * 0.045 ** 2))
+    arr += band[..., None] * np.array([28, 33, 35])
+    # diagonal sky streaks
+    diag = (xs * 0.72 + ys) % 190
+    streak = np.exp(-((diag - 55) ** 2) / (2 * 13 ** 2)) \
+        + 0.65 * np.exp(-((diag - 118) ** 2) / (2 * 7 ** 2))
+    arr += (streak * (1 - v * 0.55))[..., None] * np.array([30, 36, 39])
+    # faint dust/grime low down
+    grime = smoothstep(0.55, 0.95, v) * smoothstep(0.55, 0.9, fbm((H, W), 9, 4, 258, cells_y=5))
+    arr = blend_color(arr, grime, hx('#4c5548'), 0.30)
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = np.random.default_rng(259)
+    for _ in range(130):  # dust spots
+        x, y, r = rng.random() * W, rng.random() * H, rng.uniform(0.8, 2.4)
+        d.ellipse([x - r, y - r, x + r, y + r],
+                  fill=(200, 216, 222, int(rng.uniform(14, 42))))
+    save(grain(img, 3.0, 260), 'vehicleGlass.png')
 
 # ---------- alpha sprites / cards / decals ----------
 def frond():
@@ -864,8 +921,8 @@ def frond():
     def stem_y(x): return (H * 0.42 + 58 * (x / W) ** 2) * SS
     pts = [(x * SS, stem_y(x)) for x in range(0, W, 8)]
     d.line(pts, fill=(66, 86, 34, 255), width=8 * SS)
-    greens = [(26, 70, 24), (34, 88, 28), (44, 104, 34), (58, 122, 40),
-              (36, 92, 36), (76, 138, 50), (52, 112, 44), (96, 148, 58)]
+    greens = [(30, 66, 28), (38, 82, 34), (48, 96, 40), (60, 112, 46),
+              (42, 86, 42), (72, 126, 56), (56, 104, 50), (88, 134, 64)]
     dry = [(140, 132, 74), (122, 114, 60)]
     for i in range(118):
         f = i / 117; x = 10 + f * (W - 30); y = stem_y(x) / SS
@@ -889,14 +946,14 @@ def frond():
     d.line(pts, fill=(92, 116, 48, 255), width=3 * SS)
     d.line([(x, y - 2 * SS) for x, y in pts], fill=(130, 152, 76, 160), width=SS)
     img = img.resize((W, H), Image.LANCZOS)
-    save(img, 'frond.png')
+    save(coverage_dilate(img), 'frond.png')
 
 def grass_tuft():
     s = 256; SS = 2
     img = Image.new('RGBA', (s * SS, s * SS), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
     rng = np.random.default_rng(271)
-    greens = [(40, 96, 32), (56, 122, 40), (76, 146, 50), (100, 168, 62),
-              (32, 80, 28), (124, 186, 76)]
+    greens = [(44, 90, 38), (60, 112, 48), (76, 132, 58), (96, 150, 70),
+              (38, 76, 36), (112, 166, 82)]
     dry = [(156, 140, 80), (134, 120, 66), (172, 154, 92)]
     # dark soil mound at base
     d.ellipse([(s/2 - 62) * SS, (s - 26) * SS, (s/2 + 62) * SS, (s + 8) * SS],
@@ -921,7 +978,7 @@ def grass_tuft():
                         (tip[0] + math.sin(a) * 13) * SS, (tip[1] - math.cos(a) * 13) * SS],
                        fill=(186, 168, 104, 235), width=max(1, SS))
     img = img.resize((s, s), Image.LANCZOS)
-    save(img, 'grassTuft.png')
+    save(coverage_dilate(img), 'grassTuft.png')
 
 def bush():
     s = 256; SS = 2
@@ -932,8 +989,8 @@ def bush():
     for (x, y, r) in blobs:
         d.ellipse([(x - r) * SS, (y - r * 0.82) * SS, (x + r) * SS, (y + r * 0.82) * SS],
                   fill=(28, 68, 26, 255))
-    greens = [(28, 72, 26), (38, 92, 32), (52, 112, 38), (70, 134, 48),
-              (18, 54, 20), (90, 154, 60), (60, 118, 54)]
+    greens = [(32, 68, 30), (42, 86, 38), (56, 102, 46), (72, 122, 56),
+              (24, 52, 26), (84, 138, 66), (62, 108, 58)]
     def inside(x, y, m=0.94):
         return any(((x - bx) / r) ** 2 + ((y - by) / (r * 0.82)) ** 2 < m for bx, by, r in blobs)
     placed = 0
@@ -961,7 +1018,7 @@ def bush():
             d.ellipse([(x - r * 0.4) * SS, (y - r * 0.6) * SS, (x + r * 0.2) * SS, (y - r * 0.1) * SS],
                       fill=(232, 150, 132, 255))
     img = img.resize((s, s), Image.LANCZOS)
-    save(img, 'bush.png')
+    save(coverage_dilate(img), 'bush.png')
 
 def foliage_card():
     """Alpha leaf-cluster card (512) for tree canopies: irregular silhouette,
@@ -974,8 +1031,8 @@ def foliage_card():
     for (x, y, r) in blobs:
         d.ellipse([(x - r) * SS, (y - r * 0.88) * SS, (x + r) * SS, (y + r * 0.88) * SS],
                   fill=(22, 54, 20, 255))
-    greens = [(26, 68, 24), (36, 88, 30), (48, 108, 36), (64, 128, 44),
-              (18, 54, 20), (84, 146, 56), (58, 116, 52), (102, 160, 66)]
+    greens = [(30, 64, 28), (40, 82, 36), (52, 100, 44), (66, 118, 52),
+              (24, 52, 26), (78, 132, 62), (60, 108, 58), (94, 146, 74)]
     def depth(x, y):
         return min(((x - bx) / r) ** 2 + ((y - by) / (r * 0.88)) ** 2 for bx, by, r in blobs)
     placed = 0
@@ -1000,11 +1057,11 @@ def foliage_card():
         x, y = rng.uniform(40, 472), rng.uniform(30, 220)
         if depth(x, y) > 0.98 or depth(x, y) < 0.35: continue
         L = rng.uniform(16, 34); ang = rng.uniform(0, 2 * math.pi)
-        c = (122, 176, 80) if rng.random() < 0.6 else (96, 156, 66)
+        c = (112, 162, 82) if rng.random() < 0.6 else (90, 144, 70)
         d.polygon([(px * SS, py * SS) for px, py in leaf_poly(x, y, L, L * 0.42, ang)],
                   fill=c + (235,))
     img = img.resize((s, s), Image.LANCZOS)
-    save(img, 'foliageCard.png')
+    save(coverage_dilate(img), 'foliageCard.png')
 
 def cloud():
     """Soft alpha cumulus 512x256: white sunlit tops, blue-grey flat-ish base."""
@@ -1024,18 +1081,19 @@ def cloud():
             * rng.uniform(0.45, 0.95)
     detail = fbm((H, W), 18, 6, 302, cells_y=9)
     density *= 0.45 + 0.95 * detail
-    # flatten the base
-    base_cut = smoothstep(0.98, 0.78, ys / H)
-    density *= 0.42 + 0.58 * base_cut
-    # fade to zero at all borders
-    win = (smoothstep(0, 46, xs) * smoothstep(W, W - 46, xs)
-           * smoothstep(0, 30, ys) * smoothstep(H, H - 26, ys))
-    alpha = smoothstep(0.22, 0.78, density) * win
+    # soften (not flatten) the base: v1.4 clouds had a ruler-flat
+    # bottom edge that read as a rectangle
+    base_cut = smoothstep(1.02, 0.72, ys / H + (detail - 0.5) * 0.20)
+    density *= 0.48 + 0.52 * base_cut
+    # fade to zero at all borders, wide feather
+    win = (smoothstep(0, 96, xs) * smoothstep(W, W - 96, xs)
+           * smoothstep(0, 58, ys) * smoothstep(H, H - 52, ys))
+    alpha = smoothstep(0.16, 1.12, density) * win
     # shading: lit by height + density; warm-white top, cool grey-blue base
     v = ys / H
     shade = np.clip(1.08 - 0.60 * v + 0.30 * (detail - 0.5)
                     + 0.22 * smoothstep(0.3, 0.95, density), 0, 1.15)
-    top = np.array([255, 253, 248], float); base = np.array([196, 208, 224], float)
+    top = np.array([255, 253, 248], float); base = np.array([206, 216, 230], float)
     m = np.clip(v * 1.25 - 0.12, 0, 1)[..., None]
     col = (top * (1 - m) + base * m) * shade[..., None]
     arr = np.zeros((H, W, 4))
@@ -1172,8 +1230,8 @@ def sky():
     # 1024x1024 gradient dome texture. Orientation preserved from v1.1.0:
     # top row (v=1) = zenith, bottom row (v=0) = warm hazy horizon.
     W = H = 1024
-    stops = [(0.0, '#2e62b4'), (0.30, '#4a86cc'), (0.55, '#7db1e0'),
-             (0.74, '#aacfec'), (0.87, '#d8e9ef'), (0.95, '#f2e2c0'), (1.0, '#f7d3a2')]
+    stops = [(0.0, '#3a6cb4'), (0.30, '#578fd0'), (0.55, '#86b6e2'),
+             (0.74, '#b2d4ec'), (0.87, '#dcebf0'), (0.95, '#f2e4c4'), (1.0, '#f7d6a6')]
     t = np.linspace(0, 1, H)[:, None] * np.ones((1, W))
     arr = ramp(t, stops).astype(float)
     # subtle horizontal haze banding + faint high cirrus wisps (periodic in x)
@@ -1918,14 +1976,40 @@ def jacket_detail():
     d.line([0, 462, s, 462], fill=dark, width=5)
     save(grain(img, 3.5, 575), 'jacketDetail.png')
 
-def main():
+SELECTIVE = {
+    'grass': grass, 'dirt': dirt, 'sand': sand, 'rice': rice,
+    'water': water, 'leaf': leaf, 'rock': rock, 'thatch': thatch,
+    'roofTile': roof_tile, 'wallPlaster': wall_plaster,
+    'stone': stone, 'palmBark': palm_bark, 'treeBark': tree_bark,
+    'distantHill': distant_hill, 'denim': denim, 'skin': skin_tex,
+    'hair': hair_tex, 'stripes': stripes, 'crate': crate,
+    'metal': metal, 'glass': glass, 'vehicleGlass': vehicle_glass,
+    'frond': frond, 'grassTuft': grass_tuft, 'bush': bush,
+    'foliageCard': foliage_card, 'cloud': cloud,
+    'cloudShadow': cloud_shadow, 'groundPatch': ground_patch,
+    'pathEdge': path_edge, 'blobShadow': blob_shadow,
+    'sunGlow': sun_glow, 'sky': sky,
+}
+
+def main(argv=None):
+    import sys
+    names = list(argv if argv is not None else sys.argv[1:])
+    if names:
+        for name in names:
+            fn = SELECTIVE.get(name)
+            if fn is None:
+                raise SystemExit(f'unknown texture {name!r}; '
+                                 f'known: {sorted(SELECTIVE)}')
+            fn()
+        print('DONE (selective) ->', OUT)
+        return
     grass(); dirt(); sand(); rice(); water(); leaf(); rock()
     wood('wood.png', [(0, '#63452a'), (.45, '#85603a'), (.8, '#a37a4c'), (1, '#bb9160')], 441)
     wood('woodDark.png', [(0, '#34220f'), (.45, '#4e341c'), (.8, '#684626'), (1, '#7f5a34')],
          443, size=1024, plank_w=256, weather=0.28)
     thatch(); roof_tile(); wall_plaster(); stone(); palm_bark(); tree_bark(); distant_hill()
     fabric('fabric.png', [(0, '#bdbdbd'), (.5, '#e2e2e2'), (1, '#fbfbfb')], 447, size=512, weave=4)
-    denim(); skin_tex(); hair_tex(); stripes(); crate(); metal(); glass()
+    denim(); skin_tex(); hair_tex(); stripes(); crate(); metal(); glass(); vehicle_glass()
     shirt_detail(); pants_detail(); vest(); boot(); gun_metal(); gun_polymer()
     krama(); camo(); jacket_detail()
     frond(); grass_tuft(); bush(); foliage_card(); cloud(); cloud_shadow()

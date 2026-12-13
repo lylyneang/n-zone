@@ -14,10 +14,13 @@ public class PlayerController : MonoBehaviour
     public bool IsSnapping { get; private set; }
     public float CrouchAmount { get; private set; }
     public float ProneAmount { get; private set; }
+    // Relative to the player root, which sits 1 m up: stand muzzle
+    // ~1.42 m world = +0.42 here (was +1.42, FX floated overhead).
     public float MuzzleHeight =>
-        Mathf.Lerp(1.42f, 1.02f, CrouchAmount) * (1f - ProneAmount) +
-        0.45f * ProneAmount;
+        Mathf.Lerp(0.42f, 0.02f, CrouchAmount) * (1f - ProneAmount) -
+        0.55f * ProneAmount;
     HeroAnimatorDriver heroDriver;
+    CharacterAnimator fallbackAnim;
     bool wasSnapping;
 
     public void ToggleCrouch() =>
@@ -32,10 +35,10 @@ public class PlayerController : MonoBehaviour
         NZoneHaptics.Shoot(false);
     }
     // Research caps at this game's scale: crouch ~1.9 m/s,
-    // prone crawl ~0.9 m/s (walk base 6 m/s).
+    // prone crawl ~0.9 m/s (walk base 5 m/s, v1.5.0 run fix).
     public float StanceSpeedMultiplier =>
-        Stance == PlayerStance.Prone ? 0.15f :
-        Stance == PlayerStance.Crouch ? 0.32f : 1f;
+        Stance == PlayerStance.Prone ? 0.18f :
+        Stance == PlayerStance.Crouch ? 0.38f : 1f;
     public float AdsAmount { get; private set; }
     Vector3 planarVelocity;
     public float SpreadMultiplier =>
@@ -44,8 +47,13 @@ public class PlayerController : MonoBehaviour
         (IsSnapping ? 0.55f : 1f);
 
     [Header("Movement")]
-    public float walkSpeed = 6f;
-    public float sprintSpeed = 9f;
+    // v1.5.0 run-control fix: walk 5.0 / sprint 7.6 m/s. The old
+    // 6/9 sat far above the hero blend tree (pure Run at ~5.6) so
+    // every gait was one stretched run cycle (foot skating); 7.6
+    // is still +52% over walk — clearly faster — and stays well
+    // under the anti-cheat legit-speed cap.
+    public float walkSpeed = 5f;
+    public float sprintSpeed = 7.6f;
     public float jumpForce = 5f;
     public float mouseSensitivity = 2f;
 
@@ -54,7 +62,17 @@ public class PlayerController : MonoBehaviour
     public int armour = 0; // 0-100, absorbs half damage while > 0
     public int coverWalls = 2;
     public bool IsRunning { get; private set; }
+    // Actual planar speed after collision (not input intent).
     public float CurrentSpeed { get; private set; }
+    // Actual planar velocity after collision, world space, m/s.
+    public Vector3 PlanarVelocity { get; private set; }
+    // Clamped analogue move-input magnitude 0..1 (stick / WASD).
+    public float MoveInputMagnitude { get; private set; }
+    // Desired ground speed from the analogue curve, pre-accel.
+    public float DesiredSpeed { get; private set; }
+    bool runLatched; // outer-ring hysteresis, see movement code
+    float sprintCamAmt; // smoothed sprint FOV/pull-back amount
+    float lastFireTime = -10f;
 
     CharacterController controller;
     Health health;
@@ -73,6 +91,9 @@ public class PlayerController : MonoBehaviour
         health.onDeath += _ =>
         {
             GetComponentInChildren<HeroAnimatorDriver>()?.OnDeath();
+            // Corpse must not block bullets/movement.
+            foreach (var col in GetComponentsInChildren<Collider>())
+                col.enabled = false;
             GameManager.Instance?.RegisterDeath(true);
         };
         // HUD HP can never go stale, whatever damaged the player.
@@ -93,19 +114,27 @@ public class PlayerController : MonoBehaviour
         IsSnapping = Input.GetMouseButton(1) || MobileControls.SnapHeld;
         if (IsSnapping && !wasSnapping) SnapToEnemy();
         wasSnapping = IsSnapping;
-        // Smooth stance blend (animation research: transitions,
-        // never pops) driving model pose + collider + camera.
-        float blendRate = 4.5f * Time.deltaTime;
+        // Smooth stance blend (research §4.2 timings: crouch
+        // ~0.28 s, prone down ~0.65 s, prone up ~0.85 s) driving
+        // model pose + collider + camera together, never popping.
         CrouchAmount = Mathf.MoveTowards(CrouchAmount,
-            Stance == PlayerStance.Crouch ? 1f : 0f, blendRate);
+            Stance == PlayerStance.Crouch ? 1f : 0f,
+            Time.deltaTime / 0.28f);
+        float proneTime = Stance == PlayerStance.Prone ? 0.65f : 0.85f;
         ProneAmount = Mathf.MoveTowards(ProneAmount,
-            Stance == PlayerStance.Prone ? 1f : 0f, blendRate);
+            Stance == PlayerStance.Prone ? 1f : 0f,
+            Time.deltaTime / proneTime);
         if (controller != null)
         {
             float h = Mathf.Lerp(2f, 1.25f, CrouchAmount);
             h = Mathf.Lerp(h, 0.7f, ProneAmount);
-            controller.height = h;
-            controller.center = new Vector3(0f, (h - 2f) * 0.5f, 0f);
+            // Only write on real change: height/center writes
+            // recreate the controller and drop trigger contacts.
+            if (Mathf.Abs(controller.height - h) > 0.001f)
+            {
+                controller.height = h;
+                controller.center = new Vector3(0f, (h - 2f) * 0.5f, 0f);
+            }
         }
         if (heroDriver == null)
             heroDriver = GetComponentInChildren<HeroAnimatorDriver>();
@@ -114,8 +143,17 @@ public class PlayerController : MonoBehaviour
             heroDriver.SetStance(CrouchAmount, ProneAmount);
             heroDriver.RecoilScale = SpreadMultiplier;
             heroDriver.SetAimPitch(pitch);
+            heroDriver.SetAds(AdsAmount);
             heroDriver.SetAirborne(controller != null &&
                                    !controller.isGrounded);
+        }
+        if (fallbackAnim == null && heroDriver == null)
+            fallbackAnim = GetComponentInChildren<CharacterAnimator>();
+        if (fallbackAnim != null)
+        {
+            fallbackAnim.SetStance(CrouchAmount, ProneAmount);
+            fallbackAnim.SetAimPitch(pitch);
+            fallbackAnim.SetAds(AdsAmount);
         }
         if (weapon != null)
         {
@@ -146,18 +184,29 @@ public class PlayerController : MonoBehaviour
             camTarget = Vector3.Lerp(camTarget,
                 new Vector3(0f, 1.25f, -5.3f), ProneAmount);
             float fovTarget = 63f;
+            float adsEase = AdsAmount * AdsAmount *
+                            (3f - 2f * AdsAmount);
             if (AdsAmount > 0.01f && weapon != null &&
                 weapon.Current != null)
             {
                 camTarget = Vector3.Lerp(camTarget, new Vector3(0.55f,
-                    camTarget.y - 0.55f, -3.1f), AdsAmount);
+                    camTarget.y - 0.55f, -3.1f), adsEase);
                 float adsFov = weapon.Current.type == WeaponType.Sniper
                     ? 22f : weapon.Current.type == WeaponType.DMR
                     ? 30f : weapon.Current.type == WeaponType.Ranger ||
                       weapon.Current.type == WeaponType.Carbine ||
                       weapon.Current.type == WeaponType.AR ? 42f : 50f;
-                fovTarget = Mathf.Lerp(63f, adsFov, AdsAmount);
+                fovTarget = Mathf.Lerp(63f, adsFov, adsEase);
             }
+            // Sprint speed cue (research H): +4 FOV and 0.35 m
+            // pull-back eased over ~0.35 s, hip only (ADS lerp
+            // below overrides toward the scope FOV/position).
+            sprintCamAmt = Mathf.MoveTowards(sprintCamAmt,
+                IsRunning && AdsAmount < 0.1f ? 1f : 0f,
+                Time.deltaTime / 0.35f);
+            camTarget.z -= 0.35f * sprintCamAmt;
+            camTarget.y += 0.10f * sprintCamAmt;
+            fovTarget += 4f * sprintCamAmt * (1f - AdsAmount);
             float k = 1f - Mathf.Exp(-10f * Time.deltaTime);
             cam.transform.localPosition = Vector3.Lerp(
                 cam.transform.localPosition, camTarget, k);
@@ -165,14 +214,29 @@ public class PlayerController : MonoBehaviour
         }
 
         // Move: WASD keys + virtual joystick (either source works).
+        // input.x = strafe, input.z = forward (input.y is ALWAYS 0
+        // here — the old code tested input.y for sprint/backpedal,
+        // so run speed never triggered and the backpedal cap never
+        // applied; the RUN ring showed while only walking).
         Vector2 stick = MobileControls.MoveStick;
         Vector3 input = new Vector3(Input.GetAxis("Horizontal") + stick.x, 0f,
                                      Input.GetAxis("Vertical") + stick.y);
         input = Vector3.ClampMagnitude(input, 1f);
-        // Sprint only in the forward cone (research): strafing /
-        // backpedalling caps at walk speed.
-        IsRunning = Stance == PlayerStance.Stand && input.y > 0.35f &&
-            (Input.GetKey(KeyCode.LeftShift) || MobileControls.IsRunning);
+        float mag = input.magnitude;
+        MoveInputMagnitude = mag;
+        float forwardness = mag > 0.001f ? input.z / mag : 0f;
+        bool shiftHeld = Input.GetKey(KeyCode.LeftShift) ||
+                         Input.GetKey(KeyCode.RightShift);
+        bool firingHeld = Input.GetButton("Fire1") ||
+                          MobileControls.FireHeld;
+        // Run intent: joystick outer ring (same threshold as the
+        // RUN ring/label) or Shift. Hysteresis on the ring so the
+        // state does not flicker at the edge; speed itself is a
+        // continuous curve of magnitude, so no pop either way.
+        if (MobileControls.IsRunning) runLatched = true;
+        else if (mag < MobileControls.RunThreshold - 0.06f)
+            runLatched = false;
+        bool runIntent = runLatched || shiftHeld;
         // ADS01: smooth aim amount, weapon-class ADS time.
         float adsTime = weapon != null && weapon.Current != null
             ? (weapon.Current.type == WeaponType.Sniper ? 0.33f :
@@ -183,39 +247,139 @@ public class PlayerController : MonoBehaviour
             : 0.19f;
         AdsAmount = Mathf.MoveTowards(AdsAmount,
             IsSnapping ? 1f : 0f, Time.deltaTime / adsTime);
-        float speed = (IsRunning ? sprintSpeed : walkSpeed) *
-                      StanceSpeedMultiplier *
-                      Mathf.Lerp(1f, 0.45f, AdsAmount);
-        if (input.y < -0.1f) speed *= 0.72f; // backpedal cap
-        Vector3 desired = transform.TransformDirection(input) * speed;
-        // Acceleration/deceleration (research): no instant pops.
-        float accel = desired.sqrMagnitude > planarVelocity.sqrMagnitude
-            ? 16f : 22f;
+        // Sprint only in the forward cone, standing, not aiming:
+        // strafing / backpedalling caps below walk speed.
+        IsRunning = runIntent && Stance == PlayerStance.Stand &&
+                    forwardness > 0.35f && mag >= 0.5f &&
+                    AdsAmount < 0.35f;
+        // Smooth analogue speed curve, continuous across the
+        // walk->run boundary (no binary 0.81/0.82 jump):
+        //   mag 0..0.82  walk zone, eased up to walkSpeed
+        //   mag 0.82..1  run zone, eased walkSpeed -> sprintSpeed
+        // Keyboard W without Shift (mag 1, no run intent) stays at
+        // walkSpeed; W+Shift takes the full run boost.
+        float runT = MobileControls.RunThreshold;
+        float walkT = Mathf.Clamp01(mag / runT);
+        float walkCurve = walkSpeed *
+            (0.35f * walkT + 0.65f * walkT * walkT * (3f - 2f * walkT));
+        // Direction caps blend continuously: pure strafe 0.80x,
+        // pure backpedal 0.62x, forward 1x.
+        float dirFactor = forwardness >= 0f
+            ? Mathf.Lerp(0.80f, 1f, forwardness)
+            : Mathf.Lerp(0.80f, 0.62f, -forwardness);
+        float speed = walkCurve * dirFactor;
+        // Ramp starts just inside the ring (0.76) so crossing
+        // into the outer ring already feels like running, and
+        // full deflection = full sprint speed.
+        if (runIntent && Stance == PlayerStance.Stand && mag > 0.76f)
+        {
+            float u = Mathf.Clamp01((mag - 0.76f) / 0.24f);
+            float cone = Mathf.Clamp01((forwardness - 0.2f) / 0.6f);
+            speed += (sprintSpeed - walkSpeed) *
+                     (u * u * (3f - 2f * u)) * cone;
+        }
+        // Stance scales the analogue curve (crouch ~1.9, prone
+        // ~0.9 at full stick); ADS slows and caps scoped speed.
+        if (Stance != PlayerStance.Stand)
+            speed = Mathf.Min(speed, walkSpeed) * StanceSpeedMultiplier;
+        speed *= Mathf.Lerp(1f, 0.5f, AdsAmount);
+        speed = Mathf.Min(speed,
+            Mathf.Lerp(sprintSpeed, 2.6f, AdsAmount));
+        DesiredSpeed = speed;
+        Vector3 desired = mag > 0.001f
+            ? transform.TransformDirection(input / mag) * speed
+            : Vector3.zero;
+        // Responsive accel/decel/turn (research E): 0->walk
+        // ~0.21 s, walk->sprint ~0.19 s, stop from sprint ~0.27 s,
+        // direction changes bleed through the velocity vector
+        // instead of snapping or fighting camera yaw. Weak air
+        // control so jumps keep their arc.
+        float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+        float curPlanar = planarVelocity.magnitude;
+        float angle = curPlanar > 0.1f && speed > 0.1f
+            ? Vector3.Angle(planarVelocity, desired) : 0f;
+        float rate = !controller.isGrounded ? 4f :
+            angle > 90f ? 38f :   // reversal: accel x1.6, no dead halt
+            angle > 50f ? 26f :
+            speed > curPlanar
+                ? (curPlanar < walkSpeed ? 24f : 14f) // jog->sprint ramp
+                : 28f;
         planarVelocity = Vector3.MoveTowards(planarVelocity, desired,
-                                             accel * Time.deltaTime);
-        CurrentSpeed = planarVelocity.magnitude;
+                                             rate * dt);
+        if (speed < 0.01f && planarVelocity.magnitude < 0.05f)
+            planarVelocity = Vector3.zero;
+        // Visible facing (model-only yaw in the driver; root,
+        // camera and shot direction never change): turn toward
+        // travel direction while moving, face aim while firing /
+        // snapping / prone. Backpedal keeps aim facing (backing
+        // away shooting); strafe turns part-way, run turns fully.
+        if (heroDriver != null)
+        {
+            if (firingHeld) lastFireTime = Time.time;
+            bool aimFacing = firingHeld || IsSnapping ||
+                             Time.time - lastFireTime < 0.5f ||
+                             AdsAmount > 0.25f || ProneAmount > 0.35f;
+            float facingWeight = 0f;
+            float facingOffset = 0f;
+            if (!aimFacing && mag > 0.18f && speed > 0.6f)
+            {
+                facingOffset = Vector3.SignedAngle(transform.forward,
+                    desired.normalized, Vector3.up);
+                facingWeight =
+                    Mathf.Clamp01((mag - 0.18f) / 0.45f) *
+                    Mathf.Clamp01(speed / 2.5f) *
+                    Mathf.Clamp01((forwardness + 0.55f) / 0.9f) *
+                    (1f - CrouchAmount * 0.6f);
+            }
+            heroDriver.SetMoveFacing(facingOffset, facingWeight);
+        }
         Vector3 move = planarVelocity;
         // Grounded: pin vertical velocity so it cannot accumulate
         // while standing (it used to grow without bound).
-        if (controller.isGrounded && velocity.y < 0f) velocity.y = -2f;
+        if (controller.isGrounded && velocity.y < 0f)
+            velocity.y = -Mathf.Min(2f + CurrentSpeed * 0.3f, 4.5f);
         velocity.y -= 20f * Time.deltaTime;
         if (controller.isGrounded && Input.GetButtonDown("Jump") &&
             Stance == PlayerStance.Stand) velocity.y = jumpForce;
-        controller.Move((move + new Vector3(0f, velocity.y, 0f)) * Time.deltaTime);
-        // Footsteps: distance-based stride while grounded and moving.
+        Vector3 preMovePos = transform.position;
+        // Substep at low frame rates (Y21 at 30 fps: sprint step
+        // 0.25 m/frame) so stairs/slopes/walls stay stable.
+        int subSteps = dt > 1f / 30f ? 2 : 1;
+        CollisionFlags hitFlags = CollisionFlags.None;
+        for (int i = 0; i < subSteps; i++)
+            hitFlags |= controller.Move(
+                (move + new Vector3(0f, velocity.y, 0f)) *
+                (dt / subSteps));
+        // Actual velocity after collision drives speed/diagnostics
+        // and animation (via the driver's own measurement), so
+        // running into a wall reads as stopped, not sprinting.
+        Vector3 actualDelta = transform.position - preMovePos;
+        actualDelta.y = 0f;
+        Vector3 actualVel = actualDelta / dt;
+        if (actualVel.magnitude > 14f) actualVel = planarVelocity;
+        PlanarVelocity = actualVel;
+        CurrentSpeed = actualVel.magnitude;
+        // Don't store push-velocity against a wall: blend the
+        // internal velocity toward what actually happened (keeps
+        // the slide component, kills the pop when leaving cover).
+        if ((hitFlags & CollisionFlags.Sides) != 0)
+            planarVelocity = Vector3.Lerp(planarVelocity, actualVel,
+                                          0.65f);
+        // Footsteps: stride length from actual ground speed.
         Vector3 delta = transform.position - lastPos;
         lastPos = transform.position;
-        if (controller.isGrounded)
+        if (controller.isGrounded && CurrentSpeed > 0.5f)
         {
             strideAccum += new Vector2(delta.x, delta.z).magnitude;
-            float stride = speed > walkSpeed ? 3.0f : 2.3f;
+            float stride = Mathf.Clamp(1.4f + 0.22f * CurrentSpeed,
+                                       1.6f, 3.1f);
             if (strideAccum >= stride)
             {
                 strideAccum = 0f;
                 NZoneAudio.PlayFootstep(transform.position, true);
             }
         }
-        else strideAccum = 0f;
+        else strideAccum = Mathf.Min(strideAccum, 1.2f);
         // Anti-fall safety: if anything ever drops the player through
         // the world, put them back on the ground instead of dying.
         if (transform.position.y < -5f)

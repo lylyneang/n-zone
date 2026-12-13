@@ -57,6 +57,13 @@ public class PlayTestRunner : MonoBehaviour
     float[] botAnimTimesAtStart;
     Vector3 hudMoveStart;
     int hudAmmoBefore;
+    // v1.5.0 priority-bug test state.
+    float maxRunSpeed;
+    PlayerController cachedPc;
+    int botTracersBefore, botShotsBefore;
+    int killShots, killsBefore, aliveBefore, boxesBeforeKill;
+    float killHpStart;
+    bool killTestSetup;
 
     void Start()
     {
@@ -127,6 +134,13 @@ public class PlayTestRunner : MonoBehaviour
     {
         t += Time.deltaTime;
         phaseT += Time.deltaTime;
+        if (cachedPc == null)
+        {
+            var pl = GameObject.Find("Player");
+            if (pl != null) cachedPc = pl.GetComponent<PlayerController>();
+        }
+        if (cachedPc != null && cachedPc.IsRunning)
+            maxRunSpeed = Mathf.Max(maxRunSpeed, cachedPc.CurrentSpeed);
 
         if (phase == 0 && t > 0.5f &&
             ((FindObjectOfType<MenuUI>()?.LobbyReady ?? false) || t > 5f))
@@ -171,6 +185,35 @@ public class PlayTestRunner : MonoBehaviour
                 }
             }
             Check(panelsOk, "profile/shop/settings/invite panels open + close");
+            // v1.5.0: shop cards fully inside the panel (overflow fix).
+            bool shopInside = false;
+            if (menu != null)
+            {
+                menu.OpenLobbyPanel("shop");
+                var shopPanel = GameObject.Find("shop");
+                if (shopPanel != null)
+                {
+                    var pr = shopPanel.GetComponent<RectTransform>();
+                    shopInside = true;
+                    int cards = 0;
+                    foreach (Transform child in shopPanel.transform)
+                    {
+                        if (!child.name.StartsWith("ShopCard_")) continue;
+                        cards++;
+                        var cr = child.GetComponent<RectTransform>();
+                        shopInside &=
+                            Mathf.Abs(cr.anchoredPosition.x) +
+                                cr.sizeDelta.x * 0.5f <=
+                                pr.sizeDelta.x * 0.5f + 0.5f &&
+                            Mathf.Abs(cr.anchoredPosition.y) +
+                                cr.sizeDelta.y * 0.5f <=
+                                pr.sizeDelta.y * 0.5f + 0.5f;
+                    }
+                    shopInside &= cards == 5;
+                }
+                menu.CloseLobbyPanels();
+            }
+            Check(shopInside, "shop panel cards fully inside panel");
             if (hasGraphics)
             {
                 CaptureTo("/tmp/nzone-lobby.png");
@@ -339,14 +382,38 @@ public class PlayTestRunner : MonoBehaviour
             }
             else if (menu != null && lobbyPanelStep == panelNames.Length + 2)
             {
+                // ScreenCapture is async: wait a step before cycling
+                // so each file shows the intended hero.
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero2.png");
-                menu.CycleCharacter(1); // Dara in the lobby
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
             else if (menu != null && lobbyPanelStep == panelNames.Length + 3)
             {
+                menu.CycleCharacter(1); // Dara in the lobby
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 4)
+            {
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero3.png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 5)
+            {
+                menu.CycleCharacter(1); // Rith, fourth selectable hero
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 6)
+            {
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero4.png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 7)
+            {
                 menu.CycleCharacter(1); // back to Sokha
                 lobbyPanelStep++;
                 phaseT = 0f;
@@ -562,7 +629,7 @@ public class PlayTestRunner : MonoBehaviour
                     $"v1.2.0 realism textures present ({realismFound}/{realismTextures.Length})");
                 int playerRenderers = player != null
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
-                Check(playerRenderers >= 3 && playerRenderers <= 10,
+                Check(playerRenderers >= 3 && playerRenderers <= 11,
                     $"sculpted character draw calls bounded ({playerRenderers} renderers)");
                 // Hero outfit identity: every selectable character
                 // has distinct headgear + krama scarf + jacket, and
@@ -589,10 +656,10 @@ public class PlayTestRunner : MonoBehaviour
                         DestroyImmediate(probe);
                     }
                 }
-                Check(rosterSel != null && rosterSel.characters.Count == 3 &&
-                      rosterSel.botCharacters.Count == 3 &&
+                Check(rosterSel != null && rosterSel.characters.Count == 4 &&
+                      rosterSel.botCharacters.Count == 2 &&
                       rosterSel.BotRoster().Count == 5,
-                    $"3 selectable heroes + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
+                    $"4 selectable heroes + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
                 Check(heroCount == 6 && heroesWithGear == 6,
                     $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
                 // Sculpted factory: all six slots build with their
@@ -723,6 +790,7 @@ public class PlayTestRunner : MonoBehaviour
                 // Secret research tech: spatial audio + haptics (safe headless).
                 NZoneAudio.EnsureStarted();
                 int playedBefore = NZoneAudio.PlayedCount;
+                int ownBefore = NZoneAudio.OwnGunshotsPlayed;
                 if (player != null)
                 {
                     NZoneAudio.PlayFootstep(player.transform.position, true);
@@ -734,6 +802,14 @@ public class PlayTestRunner : MonoBehaviour
                       NZoneAudio.SourceCount >= 8 &&
                       NZoneAudio.PlayedCount > playedBefore,
                     $"spatial audio started ({NZoneAudio.ClipCount} clips, {NZoneAudio.SourceCount} sources, played {NZoneAudio.PlayedCount})");
+                // v1.5.0 Lyly bug: own gun inaudible. Own shots must
+                // route non-spatial at full volume, sound default ON.
+                Check(NZoneAudio.OwnGunshotsPlayed > ownBefore &&
+                      NZoneAudio.LastOwnGunshotName == "gun_ar" &&
+                      NZoneAudio.LastOwnGunshotVolume >= 0.99f &&
+                      NZoneAudio.LastOwnGunshotSpatialBlend == 0f &&
+                      !NZoneAudio.IsMuted && NZoneAudio.Volume > 0.2f,
+                    $"own gunshot full-volume 2D (vol {NZoneAudio.LastOwnGunshotVolume:0.00}, blend {NZoneAudio.LastOwnGunshotSpatialBlend:0.00}, muted {NZoneAudio.IsMuted})");
                 int hapticBefore = NZoneHaptics.CallCount;
                 NZoneHaptics.Shoot(false);
                 NZoneHaptics.Hit();
@@ -827,6 +903,9 @@ public class PlayTestRunner : MonoBehaviour
             {
                 weapon0.Equip(WeaponType.Sniper);
                 float sniperLen = pDriver.rifle.transform.localScale.z;
+                var sniperHeld = weapon0.CurrentHeldVisualType;
+                weapon0.Equip(WeaponType.Pistol);
+                var pistolHeld = weapon0.CurrentHeldVisualType;
                 weapon0.Equip(WeaponType.AR);
                 float arLen = pDriver.rifle.transform.localScale.z;
                 Check(pDriver.CurrentWeapon == WeaponType.AR &&
@@ -834,6 +913,12 @@ public class PlayTestRunner : MonoBehaviour
                       hud != null && hud.weaponLabel != null &&
                       hud.weaponLabel.sprite != null,
                     $"weapon switching visual + HUD name (sniper {sniperLen:0.00} > AR {arLen:0.00})");
+                Check(sniperHeld == HeldVisualType.Marksman &&
+                      pistolHeld == HeldVisualType.Pistol &&
+                      weapon0.CurrentHeldVisualType == HeldVisualType.Rifle &&
+                      pDriver.HeldVisualCalibrated &&
+                      pDriver.HeldVisualVisible,
+                    $"held weapon model matches equipped (sniper {sniperHeld}, pistol {pistolHeld}, AR {weapon0.CurrentHeldVisualType}, calibrated {pDriver.HeldVisualCalibrated})");
             }
             else Check(false, "weapon/driver present for switching test");
 
@@ -907,9 +992,9 @@ public class PlayTestRunner : MonoBehaviour
                 if (pDriverFx != null) pDriverFx.OnReload(0.6f);
                 Check(WeaponFx.MuzzleFlashesSpawned > 0 &&
                       WeaponFx.TracersSpawned > 0 &&
-                      WeaponFx.ImpactsSpawned > 0 &&
+                      WeaponFx.ActiveTracers > 0 &&
                       pDriverFx != null && pDriverFx.IsReloadPosing,
-                    $"v1.4.0 weapon FX pooled (flash {WeaponFx.MuzzleFlashesSpawned}, tracer {WeaponFx.TracersSpawned}, impact {WeaponFx.ImpactsSpawned}) + reload pose");
+                    $"weapon FX travelling tracer active (flash {WeaponFx.MuzzleFlashesSpawned}, tracer {WeaponFx.TracersSpawned}, active {WeaponFx.ActiveTracers}) + reload pose");
                 Check(pHealth != null && !pHealth.IsDead,
                     "player did not shoot themselves");
             }
@@ -1048,8 +1133,8 @@ public class PlayTestRunner : MonoBehaviour
                         new Vector3(82f, 6f, -18f), new Vector3(138f, 1f, 8f));
                     Scenic("/tmp/nzone-plaza.png",
                         new Vector3(0f, 3.2f, -34f), new Vector3(0f, 1.6f, 0f));
-                    // Hero lineup: all six original N Zone characters
-                    // side by side at the market for visual inspection.
+                    // Hero lineup: the four selectable original
+                    // N Zone heroes side by side at the market.
                     var lineupSel = FindObjectOfType<CharacterSelect>();
                     if (lineupSel != null)
                     {
@@ -1058,7 +1143,6 @@ public class PlayTestRunner : MonoBehaviour
                         var lineupPeople =
                             new System.Collections.Generic.List<CharacterData>();
                         lineupPeople.AddRange(lineupSel.characters);
-                        lineupPeople.AddRange(lineupSel.botCharacters);
                         for (int hi = 0; hi < lineupPeople.Count; hi++)
                         {
                             var hero = HeroFactory.Build(
@@ -1066,9 +1150,9 @@ public class PlayTestRunner : MonoBehaviour
                                 "Lineup_" + lineupPeople[hi].characterName,
                                 true);
                             hero.transform.position =
-                                new Vector3(3.4f - hi * 1.36f, 0.02f, -110f);
+                                new Vector3(2.04f - hi * 1.36f, 0.02f, -110f);
                             hero.transform.rotation =
-                                Quaternion.Euler(0f, (hi - 2.5f) * 4f, 0f);
+                                Quaternion.Euler(0f, (hi - 1.5f) * 4f, 0f);
                             // Pose via the Animator (AimIdle) — fresh
                             // models have not ticked yet.
                             var hd = hero.GetComponent<HeroAnimatorDriver>();
@@ -1146,6 +1230,14 @@ public class PlayTestRunner : MonoBehaviour
                     hudMoveStart) : 0f;
             Check(hudMoved > 1.5f,
                 $"joystick RUN moved player ({hudMoved:0.0} m)");
+            // v1.5.0 run-control research A: the previous test only
+            // checked MobileControls.IsRunning and missed that
+            // PlayerController sprint never engaged (input.y bug).
+            var pcRun = playerHud != null
+                ? playerHud.GetComponent<PlayerController>() : null;
+            Check(pcRun != null && pcRun.IsRunning &&
+                  maxRunSpeed >= 6.5f,
+                $"outer-ring stick = player RUN state + sprint speed (running {(pcRun != null && pcRun.IsRunning)}, max {maxRunSpeed:0.0} m/s)");
             Check(weaponHud != null &&
                   weaponHud.AmmoInMag < hudAmmoBefore,
                 $"FIRE button shot (ammo {hudAmmoBefore} -> " +
@@ -1184,11 +1276,29 @@ public class PlayTestRunner : MonoBehaviour
                     $"({hudNow.VisibleEnemyMarkerCount} visible)");
                 weaponHud.Equip(WeaponType.AR);
                 Vector3 chest = bot1.transform.position + Vector3.up * 1.3f;
+                var bot1Health = bot1.GetComponent<Health>();
+                int botHpBefore = bot1Health != null
+                    ? bot1Health.CurrentHealth : 0;
+                int pTracersBefore = WeaponFx.PlayerTracersSpawned;
+                int ownShotsBefore = NZoneAudio.OwnGunshotsPlayed;
+                int dmgNumsBefore = hudNow.DamageNumbersShown;
                 bool hitFired = weaponHud.TryFire(
                     cam.transform.position,
                     (chest - cam.transform.position).normalized);
                 Check(hitFired && hudNow.HitMarkerVisible,
                     "red hit marker on landed shot");
+                int dealtNow = bot1Health != null
+                    ? botHpBefore - bot1Health.CurrentHealth : 0;
+                Check(WeaponFx.PlayerTracersSpawned > pTracersBefore &&
+                      WeaponFx.ActiveTracers > 0 &&
+                      WeaponFx.LastTracerWasPlayer &&
+                      Vector3.Distance(WeaponFx.LastTracerEnd, chest) < 2f &&
+                      NZoneAudio.OwnGunshotsPlayed > ownShotsBefore &&
+                      NZoneAudio.LastOwnGunshotVolume >= 0.99f &&
+                      hudNow.DamageNumbersShown > dmgNumsBefore &&
+                      dealtNow > 0 &&
+                      hudNow.LastDamageNumber == dealtNow,
+                    $"player tracer flies to bot + own gun loud + damage number (dealt {dealtNow}, shown {hudNow.LastDamageNumber}, tracerEnd {Vector3.Distance(WeaponFx.LastTracerEnd, chest):0.0} m from chest)");
                 if (hasGraphics)
                 {
                     ScreenCapture.CaptureScreenshot(
@@ -1235,6 +1345,8 @@ public class PlayTestRunner : MonoBehaviour
             var botD = FindBot(1);
             var botWeaponD = botD != null
                 ? botD.GetComponent<WeaponSystem>() : null;
+            botTracersBefore = WeaponFx.BotTracersSpawned;
+            botShotsBefore = NZoneAudio.BotGunshotsPlayed;
             if (botD != null && botWeaponD != null)
                 botWeaponD.TryFire(
                     botD.transform.position + Vector3.up * 1.5f,
@@ -1263,6 +1375,10 @@ public class PlayTestRunner : MonoBehaviour
                   camS.fieldOfView < 52f,
                 $"snap aim held, FOV zoomed ({(camS != null ? camS.fieldOfView : 0f):0} deg)");
             if (hudS != null) hudS.UpdateEnemyMarkers(true);
+            Check(WeaponFx.BotTracersSpawned > botTracersBefore &&
+                  NZoneAudio.BotGunshotsPlayed > botShotsBefore &&
+                  WeaponFx.ImpactsSpawned > 0,
+                $"bot tracer + spatial gunshot + delayed impact (botTracers {WeaponFx.BotTracersSpawned}, botShots {NZoneAudio.BotGunshotsPlayed}, impacts {WeaponFx.ImpactsSpawned})");
             Check(hudS != null && hudS.DetectedCount > 0 &&
                   hudS.detectedBanner != null &&
                   hudS.detectedBanner.activeSelf,
@@ -1339,8 +1455,186 @@ public class PlayTestRunner : MonoBehaviour
             Check(crouchOk && pcS != null &&
                   pcS.Stance == PlayerStance.Stand,
                 "crouch toggle on/off back to stand");
-            phase = 35;
+            phase = 36;
             phaseT = 0f;
+        }
+        else if (phase == 36 && !killTestSetup)
+        {
+            // v1.5.0 end-to-end kill test setup (Lyly: "shoot but
+            // they don't die") + walk-stick check. Player at road,
+            // Bot3 ahead at typical range, AI off, full HP.
+            killTestSetup = true;
+            var playerK = GameObject.Find("Player");
+            var botK = FindBot(3);
+            var mobileK = FindObjectOfType<MobileControls>();
+            if (playerK != null && botK != null)
+            {
+                var botAiK = botK.GetComponent<BotAI>();
+                if (botAiK != null) botAiK.enabled = false;
+                botK.GetComponent<Health>()?.Heal(100);
+                playerK.transform.position = new Vector3(0f, 1f, -58f);
+                playerK.transform.rotation = Quaternion.identity;
+                botK.transform.position = new Vector3(-8f, 1f, -44f);
+                botK.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                Physics.SyncTransforms();
+                var bh = botK.GetComponent<Health>();
+                killHpStart = bh != null ? bh.CurrentHealth : 0;
+                killsBefore = GameManager.Instance != null
+                    ? GameManager.Instance.killCount : 0;
+                aliveBefore = GameManager.Instance != null
+                    ? GameManager.Instance.aliveCount : 0;
+                boxesBeforeKill = DeathLootBox.Active.Count;
+                killShots = 0;
+                var weaponK = playerK.GetComponent<WeaponSystem>();
+                weaponK?.Equip(WeaponType.AR);
+            }
+            // Mid stick = walk, not run (analogue curve).
+            mobileK?.SetStick(new Vector2(0f, 0.55f));
+            phaseT = 0f;
+        }
+        else if (phase == 36 && killTestSetup && phaseT > 0.8f)
+        {
+            var playerK = GameObject.Find("Player");
+            var pcK = playerK != null
+                ? playerK.GetComponent<PlayerController>() : null;
+            var mobileK = FindObjectOfType<MobileControls>();
+            Check(pcK != null && !pcK.IsRunning &&
+                  !MobileControls.IsRunning &&
+                  pcK.CurrentSpeed > 0.3f && pcK.CurrentSpeed < 4.2f,
+                $"mid stick = analogue walk, no run (speed {(pcK != null ? pcK.CurrentSpeed : -1f):0.0} m/s)");
+            mobileK?.SetStick(Vector2.zero);
+            // Direction change: full right stick, character should
+            // travel sideways and model yaw toward travel.
+            if (playerK != null)
+            {
+                playerK.transform.position = new Vector3(0f, 1f, -58f);
+                playerK.transform.rotation = Quaternion.identity;
+                Physics.SyncTransforms();
+            }
+            mobileK?.SetStick(new Vector2(1f, 0f));
+            phase = 37;
+            phaseT = 0f;
+        }
+        else if (phase == 37 && phaseT > 0.8f)
+        {
+            var playerK = GameObject.Find("Player");
+            var pcK = playerK != null
+                ? playerK.GetComponent<PlayerController>() : null;
+            var driverK = playerK != null
+                ? playerK.GetComponentInChildren<HeroAnimatorDriver>()
+                : null;
+            var mobileK = FindObjectOfType<MobileControls>();
+            Check(playerK != null && playerK.transform.position.x > 1f &&
+                  pcK != null && !pcK.IsRunning &&
+                  driverK != null &&
+                  Mathf.Abs(driverK.ModelYawOffset) > 30f,
+                $"side stick travels sideways, model faces travel, no sprint (x {(playerK != null ? playerK.transform.position.x : 0f):0.0}, yawOffset {(driverK != null ? driverK.ModelYawOffset : 0f):0} deg)");
+            mobileK?.SetStick(Vector2.zero);
+            // Reset for the kill shots.
+            if (playerK != null)
+            {
+                playerK.transform.position = new Vector3(0f, 1f, -58f);
+                playerK.transform.rotation = Quaternion.identity;
+                Physics.SyncTransforms();
+            }
+            phase = 38;
+            phaseT = 0f;
+        }
+        else if (phase == 38 && phaseT > 0.35f)
+        {
+            // Fire AR at Bot3 respecting fire rate until dead or
+            // 8 shots (expected 4 body shots at 26 dmg vs 100 HP).
+            var playerK = GameObject.Find("Player");
+            var botK = FindBot(3);
+            var camK = Camera.main;
+            var weaponK = playerK != null
+                ? playerK.GetComponent<WeaponSystem>() : null;
+            var bh = botK != null ? botK.GetComponent<Health>() : null;
+            if (weaponK != null && botK != null && camK != null &&
+                bh != null && !bh.IsDead && killShots < 8)
+            {
+                Vector3 chest = botK.transform.position +
+                                Vector3.up * 1.3f;
+                if (weaponK.TryFire(camK.transform.position,
+                        (chest - camK.transform.position).normalized))
+                    killShots++;
+                AntiCheat.Instance?.ResetViolations();
+                phaseT = 0f;
+            }
+            else
+            {
+                Check(bh != null && bh.IsDead && killShots >= 1 &&
+                      killShots <= 6 &&
+                      GameManager.Instance != null &&
+                      GameManager.Instance.killCount == killsBefore + 1 &&
+                      GameManager.Instance.aliveCount == aliveBefore - 1 &&
+                      DeathLootBox.Active.Count == boxesBeforeKill + 1,
+                    $"AR kills bot end-to-end ({killShots} shots, HP {killHpStart:0}->dead, kills {(GameManager.Instance != null ? GameManager.Instance.killCount : -1)}, death box +1)");
+                // Second weapon class: sniper one-shot on Bot4.
+                var bot4 = FindBot(4);
+                if (bot4 != null && playerK != null && camK != null &&
+                    weaponK != null)
+                {
+                    var ai4 = bot4.GetComponent<BotAI>();
+                    if (ai4 != null) ai4.enabled = false;
+                    bot4.GetComponent<Health>()?.Heal(100);
+                    bot4.transform.position = new Vector3(8f, 1f, -44f);
+                    bot4.transform.rotation =
+                        Quaternion.Euler(0f, 180f, 0f);
+                    Physics.SyncTransforms();
+                    weaponK.Equip(WeaponType.Sniper);
+                    Vector3 chest4 = bot4.transform.position +
+                                     Vector3.up * 1.3f;
+                    bool sniperFired = weaponK.TryFire(
+                        camK.transform.position,
+                        (chest4 - camK.transform.position).normalized);
+                    AntiCheat.Instance?.ResetViolations();
+                    var h4 = bot4.GetComponent<Health>();
+                    Check(sniperFired && h4 != null && h4.IsDead &&
+                          GameManager.Instance != null &&
+                          GameManager.Instance.killCount ==
+                              killsBefore + 2,
+                        $"sniper one-shot kill + kill counter (dead {(h4 != null && h4.IsDead)}, kills {(GameManager.Instance != null ? GameManager.Instance.killCount : -1)})");
+                    weaponK.Equip(WeaponType.AR);
+                }
+                else Check(false, "bot4 present for sniper kill test");
+                // Bots can hurt the player fairly after spawn
+                // protection (long expired by now).
+                var pHealthK = playerK != null
+                    ? playerK.GetComponent<Health>() : null;
+                int pHpBefore = pHealthK != null
+                    ? pHealthK.CurrentHealth : 0;
+                var bot5 = FindBot(5);
+                var bot5Weapon = bot5 != null
+                    ? bot5.GetComponent<WeaponSystem>() : null;
+                bool botHitPlayer = false;
+                if (bot5 != null && bot5Weapon != null &&
+                    playerK != null)
+                {
+                    var ai5 = bot5.GetComponent<BotAI>();
+                    if (ai5 != null) ai5.enabled = false;
+                    bot5.GetComponent<Health>()?.Heal(100);
+                    bot5Weapon.Equip(WeaponType.AR);
+                    // Bot roots sit at y=0 (player root y=1).
+                    bot5.transform.position = new Vector3(
+                        playerK.transform.position.x, 0f,
+                        playerK.transform.position.z + 10f);
+                    Physics.SyncTransforms();
+                    Vector3 pChest = playerK.transform.position +
+                                     Vector3.up * 0.2f;
+                    Vector3 origin5 = bot5.transform.position +
+                                      Vector3.up * 1.5f;
+                    botHitPlayer = bot5Weapon.TryFire(origin5,
+                        (pChest - origin5).normalized);
+                }
+                Check(botHitPlayer && pHealthK != null &&
+                      pHealthK.CurrentHealth < pHpBefore &&
+                      !pHealthK.IsDead,
+                    $"bot damages player fairly (HP {pHpBefore} -> {(pHealthK != null ? pHealthK.CurrentHealth : -1)})");
+                if (pHealthK != null) pHealthK.Heal(100);
+                phase = 35;
+                phaseT = 0f;
+            }
         }
         else if (phase == 35 && phaseT > 0.7f)
         {

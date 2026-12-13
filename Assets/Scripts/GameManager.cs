@@ -47,8 +47,11 @@ public class GameManager : MonoBehaviour
 
     public void RegisterKill(string killerName)
     {
+        // Kill credit only. RegisterDeath owns aliveCount; decrementing
+        // here as well would count one bot death twice. (v1.5.0 bug:
+        // RegisterKill was never called, so Lyly's kills counter
+        // stayed at zero even when a bot died.)
         killCount++;
-        aliveCount = Mathf.Max(1, aliveCount - 1);
         if (HUD.Instance != null) HUD.Instance.RefreshCounts(aliveCount, killCount);
     }
 

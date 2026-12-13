@@ -26,6 +26,12 @@
 //     so faces keep a modelling shadow side; hash dither vs banding
 // Hemisphere ambient, height-aware fog with sun inscatter and the
 // vignette from the earlier realism pass are kept.
+// v1.5.0 scenery beauty: _Macro world-space large-scale variation
+// (dry/lush patchiness, up-facing only, uniform-gated so heroes and
+// props pay nothing) breaks ground tiling; fog unified with the
+// cutout/transparent/sky shaders (start 48 m, range 240 m, one fog
+// colour family); saturation grade eased so grass/foliage stop
+// reading neon.
 Shader "NZone/Diffuse"
 {
     Properties
@@ -42,6 +48,7 @@ Shader "NZone/Diffuse"
         _HairAniso("Hair Aniso", Range(0,1)) = 0
         _Fill("Hero Fill", Range(0,0.4)) = 0
         _Warmth("Golden Hour", Range(0,1)) = 0
+        _Macro("Macro Variation", Range(0,1)) = 0
     }
     SubShader
     {
@@ -67,6 +74,23 @@ Shader "NZone/Diffuse"
             half _HairAniso;
             half _Fill;
             half _Warmth;
+            half _Macro;
+
+            // Cheap smooth value noise for macro variation.
+            float NZHash(float2 p)
+            {
+                return frac(sin(dot(p, float2(127.1, 311.7)))
+                            * 43758.5453);
+            }
+            float NZNoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(NZHash(i), NZHash(i + float2(1, 0)), f.x),
+                            lerp(NZHash(i + float2(0, 1)),
+                                 NZHash(i + float2(1, 1)), f.x), f.y);
+            }
 
             struct appdata
             {
@@ -111,6 +135,22 @@ Shader "NZone/Diffuse"
                 half ndv = saturate(dot(n, v));
                 half fres = 1.0 - ndv;
                 fres = fres * fres * fres;
+
+                // Macro variation: ~37 m + ~9 m world-space patches
+                // of dry-warm vs lush-cool ground, up-facing only.
+                if (_Macro > 0.001)
+                {
+                    float m = (NZNoise(i.wp.xz * 0.027) * 0.65
+                             + NZNoise(i.wp.xz * 0.11 + 13.7) * 0.35
+                             - 0.5) * _Macro * saturate(n.y);
+                    albedo *= 1.0 + m * 0.34;
+                    albedo = lerp(albedo,
+                                  albedo * half3(1.09, 1.02, 0.80),
+                                  saturate(m * 1.5));
+                    albedo = lerp(albedo,
+                                  albedo * half3(0.87, 1.03, 0.93),
+                                  saturate(-m * 1.5));
+                }
 
                 // Hemisphere ambient: sky blue above, warm bounce
                 // below. Lower than before so faces keep modelling;
@@ -224,21 +264,21 @@ Shader "NZone/Diffuse"
                 // Split tone: slightly cool shadows, warm highlights.
                 col *= lerp(half3(0.985, 1.0, 1.03), half3(1.04, 1.0, 0.94),
                             saturate(gLum));
-                col = lerp(half3(gLum, gLum, gLum), col, 1.10); // saturation
+                col = lerp(half3(gLum, gLum, gLum), col, 1.05); // saturation
                 half3 sc = saturate(col);
                 col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.24); // S-curve
 
                 // Height-aware fog with sun inscatter: denser near the
                 // ground, warm glow when looking toward the sun, capped
                 // at 0.88 so distant silhouettes never fully vanish.
-                half fogF = saturate((dist - lerp(55.0, 13.0, _Warmth)) / lerp(265.0, 78.0, _Warmth));
+                half fogF = saturate((dist - lerp(48.0, 13.0, _Warmth)) / lerp(240.0, 78.0, _Warmth));
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
-                fogF *= lerp(1.12, 0.50, saturate(i.wp.y / 50.0));
+                fogF *= lerp(1.08, 0.55, saturate(i.wp.y / 50.0));
                 half sv = saturate(dot(-v, sun));
                 half sv2 = sv * sv;
                 half inscatter = sv2 * sv2 * sv2; // pow6, no pow()
-                half3 fogCol = lerp(half3(0.72, 0.84, 0.92),
-                                    half3(1.0, 0.80, 0.52), inscatter * 0.62);
+                half3 fogCol = lerp(half3(0.70, 0.82, 0.90),
+                                    half3(1.0, 0.79, 0.52), inscatter * 0.62);
                 fogCol = lerp(fogCol, half3(0.98, 0.70, 0.50), _Warmth * 0.85);
                 fogCol = lerp(fogCol, half3(0.62, 0.76, 0.90),
                               saturate(i.wp.y / 80.0) * 0.35);

@@ -54,8 +54,12 @@ public class GameBootstrap : MonoBehaviour
             cc.height = 2f;
             cc.radius = 0.45f;
             cc.center = Vector3.zero;
-            cc.stepOffset = 0.3f;
-            cc.skinWidth = 0.08f;
+            // Run-control research I: stepOffset 0.35 for stairs,
+            // skinWidth ~10% of radius (0.045) so the capsule does
+            // not sink into walls/props, slopeLimit 50 for the hill.
+            cc.stepOffset = 0.35f;
+            cc.skinWidth = 0.045f;
+            cc.slopeLimit = 50f;
             cc.minMoveDistance = 0f;
             if (player.GetComponent<Health>() == null)
                 player.AddComponent<Health>();

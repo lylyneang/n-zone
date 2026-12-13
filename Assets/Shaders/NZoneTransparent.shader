@@ -9,7 +9,11 @@
 //     sun is warm inscatter, matching NZone/Diffuse)
 //   - same slight vignette as the opaque shaders
 // Blending/depth unchanged: SrcAlpha/OneMinusSrcAlpha, ZWrite Off,
-// Transparent queue. Alpha out is exactly tex.a * _Color.a.
+// Transparent queue. v1.5.0: fog unified with the opaque shaders
+// (48 m / 240 m, same fog colour) and alpha is softened with a
+// gentle power curve so cloud/decal edges feather instead of
+// ending in a visible quad-shaped plateau; blob shadows are dark
+// and low-alpha, the curve only makes them a touch softer.
 Shader "NZone/Transparent"
 {
     Properties
@@ -67,13 +71,13 @@ Shader "NZone/Transparent"
                 float dist = length(viewVec);
                 float3 v = viewVec / max(dist, 0.001);
                 float3 sun = float3(0.458, 0.814, 0.356);
-                half fogF = saturate((dist - 65.0) / 285.0);
+                half fogF = saturate((dist - 48.0) / 240.0);
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
                 half sv = saturate(dot(-v, sun));
                 half sv2 = sv * sv;
-                half3 fogCol = lerp(half3(0.74, 0.85, 0.92),
-                                    half3(1.0, 0.82, 0.58),
-                                    (sv2 * sv2 * sv2) * 0.55);
+                half3 fogCol = lerp(half3(0.70, 0.82, 0.90),
+                                    half3(1.0, 0.79, 0.52),
+                                    (sv2 * sv2 * sv2) * 0.62);
                 col = lerp(col, fogCol,
                            fogF * 0.35 * saturate(lum * 2.0));
 
@@ -81,7 +85,12 @@ Shader "NZone/Transparent"
                 sp.x *= _ScreenParams.x / _ScreenParams.y;
                 col *= 1.0 - 0.16 * saturate((dot(sp, sp) - 0.18) / 0.75);
 
-                return half4(col, tex.a * _Color.a);
+                // Feathered alpha: pow curve pulls the mid-alpha
+                // plateau down so soft sprites melt into the sky /
+                // ground instead of showing their quad silhouette.
+                half a = tex.a * _Color.a;
+                a = a * (0.55 + 0.45 * a);
+                return half4(col, a);
             }
             ENDCG
         }

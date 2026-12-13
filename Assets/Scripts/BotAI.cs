@@ -301,6 +301,10 @@ public class BotAI : MonoBehaviour
         health.onDeath += _ =>
         {
             GetComponentInChildren<HeroAnimatorDriver>()?.OnDeath();
+            // Corpse must not block bullets (raycasts also skip
+            // dead characters; belt and braces).
+            foreach (var col in GetComponentsInChildren<Collider>())
+                col.enabled = false;
             // Lyly: loot box where the bot died.
             DeathLootBox.Spawn(transform.position,
                 weapon != null && weapon.Current != null
@@ -317,6 +321,9 @@ public class BotAI : MonoBehaviour
         player = playerTransform;
         skillLevel = difficulty == Difficulty.Easy ? 1 : difficulty == Difficulty.Normal ? 2 : 3;
         speed = personality == BotPersonality.Rusher ? 6.5f : 5f;
+        // Per-bot pace variation +-8% (deterministic, no RNG use).
+        speedVariation = 0.92f + ((GetInstanceID() & 15) / 15f) * 0.16f;
+        driver = GetComponentInChildren<HeroAnimatorDriver>();
         attackRange = personality == BotPersonality.Sniper ? 50f : 25f;
         sightRange = personality == BotPersonality.Sniper ? 60f : 40f;
         hasTarget = false;
@@ -338,8 +345,14 @@ public class BotAI : MonoBehaviour
     // Aggression nudges are modest: speed within ±15%, attack range
     // within about ±7%, so EaseOff/PushHard never feel like a
     // different game and spawn safety distances are untouched.
-    float EffectiveSpeed => speed * Mathf.Clamp(AggressionMult, 0.85f, 1.15f);
+    float EffectiveSpeed => speed * speedVariation * Mathf.Clamp(AggressionMult, 0.85f, 1.15f);
     float currentSpeed; // acceleration-smoothed (research)
+    Vector3 lastMoveDir;
+    float strafeTimer, strafeDir = 1f;
+    bool strafePausing;
+    HeroAnimatorDriver driver;
+    float botCrouch, botProne, crouchTarget, proneTarget;
+    float speedVariation = 1f;
     static BotAI[] allBots;
     float speedScale = 1f; // arrival slowdown
     float EffectiveAttackRange =>
@@ -387,6 +400,7 @@ public class BotAI : MonoBehaviour
         }
 
         stateTimer += Time.deltaTime;
+        crouchTarget = 0f; proneTarget = 0f;
         switch (state)
         {
             case BotState.Looting:
@@ -428,11 +442,45 @@ public class BotAI : MonoBehaviour
                 if (stateTimer > 3f) { state = BotState.Healing; stateTimer = 0f; hasTarget = false; }
                 break;
             case BotState.Healing:
-                healTimer += Time.deltaTime;
-                if (healTimer > 2f) { health.Heal(20); healTimer = 0f; }
-                if (health.CurrentHealth >= 70 || stateTimer > 6f) { state = BotState.Looting; stateTimer = 0f; hasTarget = false; }
+                // Healing cannot erase a fight: any damage in the
+                // last 4 s interrupts/delays it, then +10 per
+                // 2.5 s up to 70 HP.
+                crouchTarget = 1f; proneTarget = 0f;
+                if (health.TimeSinceDamage < 4f) healTimer = 0f;
+                else
+                {
+                    healTimer += Time.deltaTime;
+                    if (healTimer > 2.5f)
+                    {
+                        health.Heal(Mathf.Min(10,
+                            70 - health.CurrentHealth));
+                        healTimer = 0f;
+                    }
+                }
+                if (health.CurrentHealth >= 70 || stateTimer > 10f) { state = BotState.Looting; stateTimer = 0f; hasTarget = false; }
                 break;
         }
+    }
+
+    // Smooth stance pose + aim scan fed to the hero driver.
+    void LateUpdate()
+    {
+        if (driver == null)
+            driver = GetComponentInChildren<HeroAnimatorDriver>();
+        if (driver == null) return;
+        float dt = Time.deltaTime;
+        botCrouch = Mathf.MoveTowards(botCrouch, crouchTarget, dt / 0.3f);
+        botProne = Mathf.MoveTowards(botProne, proneTarget, dt / 0.65f);
+        driver.SetStance(botCrouch, botProne);
+        driver.SetAds(state == BotState.Fighting ? 0.85f :
+                      state == BotState.Hunting ? 0.4f : 0.1f);
+        // Searching: irregular head scan (summed sines, per-bot
+        // phase); fighting/hunting: eyes on the threat point.
+        float scan = searching
+            ? Mathf.Sin(Time.time * 0.9f + GetInstanceID()) * 18f +
+              Mathf.Sin(Time.time * 0.37f + GetInstanceID() * 2f) * 10f
+            : 0f;
+        driver.SetAimYaw(scan);
     }
 
     // Move to the last seen position (from a flank offset against a
@@ -488,6 +536,15 @@ public class BotAI : MonoBehaviour
     void FightVisiblePlayer(float distToPlayer)
     {
         FacePlayer();
+        // Cover stance by personality/situation (visual + smaller
+        // profile): snipers go prone at range, looters and
+        // reloading bots crouch instead of standing in the open.
+        if (personality == BotPersonality.Sniper && distToPlayer > 24f)
+            proneTarget = 1f;
+        else if (personality == BotPersonality.Looter ||
+                 (weapon != null && weapon.IsReloading) ||
+                 health.CurrentHealth < 45)
+            crouchTarget = 1f;
         bool repositioned = false;
 
         if (AdaptedToRusher && distToPlayer < 15f)
@@ -496,9 +553,20 @@ public class BotAI : MonoBehaviour
             // run the bot down; keep facing (and firing) throughout.
             Vector3 back = transform.position - lastSeenPlayerPos;
             back.y = 0f;
-            Vector3 strafe = Vector3.Cross(Vector3.up, back.normalized)
-                * Mathf.Sin(Time.time * 1.7f + GetInstanceID());
-            Step((back.normalized + strafe * 0.8f).normalized, faceMovement: false);
+            // Strafe bursts with aim pauses (not a sine glide).
+            strafeTimer -= Time.deltaTime;
+            if (strafeTimer <= 0f)
+            {
+                strafePausing = !strafePausing;
+                if (!strafePausing && Random.value < 0.6f)
+                    strafeDir = -strafeDir;
+                strafeTimer = strafePausing
+                    ? Random.Range(0.25f, 0.6f)
+                    : Random.Range(0.5f, 0.95f);
+            }
+            Vector3 strafe = strafePausing ? Vector3.zero
+                : Vector3.Cross(Vector3.up, back.normalized) * strafeDir;
+            Step((back.normalized + strafe * 0.85f).normalized, faceMovement: false);
             repositioned = true;
         }
         else if (AdaptedToCamper)
@@ -557,6 +625,8 @@ public class BotAI : MonoBehaviour
     void Step(Vector3 dir, bool faceMovement)
     {
         if (dir.sqrMagnitude < 0.001f) return;
+        // Prone snipers hold position and fire; no prone sliding.
+        if (botProne > 0.6f && state == BotState.Fighting) return;
         dir.y = 0f;
         dir.Normalize();
 
@@ -571,6 +641,12 @@ public class BotAI : MonoBehaviour
             dir = AvoidObstacles(dir);
         }
 
+        // Corner slowdown: sharp heading change caps speed until
+        // aligned (no instant direction flips at full pace).
+        if (lastMoveDir.sqrMagnitude > 0.01f &&
+            Vector3.Dot(lastMoveDir, dir) < 0.5f)
+            speedScale = Mathf.Min(speedScale, 0.62f);
+        lastMoveDir = dir;
         // Acceleration + separation (research bot believability).
         float targetSpeed = EffectiveSpeed * speedScale;
         currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed,
@@ -609,6 +685,7 @@ public class BotAI : MonoBehaviour
 
         // Stuck detection: trying to move but barely progressing means
         // we are grinding on a wall — sidestep for a moment.
+        speedScale = 1f; // arrival/corner cap is per-step
         stuckTimer += Time.deltaTime;
         if (stuckTimer > 1.2f)
         {
@@ -660,7 +737,7 @@ public class BotAI : MonoBehaviour
     bool HasLineOfSight()
     {
         Vector3 origin = transform.position + Vector3.up * 1.6f;
-        Vector3 dir = (player.position + Vector3.up * 1.2f - origin).normalized;
+        Vector3 dir = (player.position + Vector3.up * 0.2f - origin).normalized;
         float dist = Vector3.Distance(origin, player.position);
         if (!Physics.Raycast(origin, dir, out RaycastHit hit, dist, LayerMask.GetMask("Default")))
             return true;
@@ -728,7 +805,7 @@ public class BotAI : MonoBehaviour
         if (Random.value > missChance)
         {
             Vector3 origin = transform.position + Vector3.up * 1.5f;
-            Vector3 dir = (player.position + Vector3.up * 1.2f - origin).normalized;
+            Vector3 dir = (player.position + Vector3.up * 0.2f - origin).normalized;
             weapon.TryFire(origin, dir);
         }
         else

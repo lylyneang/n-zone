@@ -532,9 +532,12 @@ public static class MeshGen
         });
 
     // Irregular foliage cluster: a sphere displaced by seeded
-    // low-frequency lumps (variant 0..5) with a flattened underside,
-    // so canopies read as layered leaf masses, not smooth balls.
-    // Unit radius; scale non-uniformly when placing.
+    // low+mid-frequency lumps (variant 0..5) with a flattened
+    // underside, so canopies read as layered leaf masses, not
+    // smooth balls. v1.5.0: stronger multi-octave displacement and
+    // per-variant axis stretch — the v1.4 canopies/bushes read as
+    // blobby lollipops. Same triangle count. Unit radius; scale
+    // non-uniformly when placing.
     public static Mesh CanopyBlob(int variant) =>
         Cached($"canopy{variant}", () =>
             Grid(18, 12, (u, v) =>
@@ -546,12 +549,18 @@ public static class MeshGen
                                       Mathf.Cos(th) * Mathf.Sin(phi));
                 float s = variant * 1.73f;
                 float lump = 1f
-                    + 0.16f * Mathf.Sin(dir.x * 3.1f + s) * Mathf.Cos(dir.z * 2.7f - s)
-                    + 0.11f * Mathf.Sin(dir.y * 4.3f + dir.x * 2.2f + s * 2f)
-                    + 0.07f * Mathf.Sin((dir.x + dir.z) * 6.1f - s);
+                    + 0.19f * Mathf.Sin(dir.x * 3.1f + s) * Mathf.Cos(dir.z * 2.7f - s)
+                    + 0.13f * Mathf.Sin(dir.y * 4.3f + dir.x * 2.2f + s * 2f)
+                    + 0.09f * Mathf.Sin((dir.x + dir.z) * 6.1f - s)
+                    + 0.055f * Mathf.Sin(dir.x * 9.3f - dir.y * 7.1f + s * 3f)
+                    + 0.04f * Mathf.Cos(dir.z * 11.7f + dir.y * 5.3f - s);
                 var p = dir * lump;
-                if (p.y < 0f) p.y *= 0.58f;          // flat-ish underside
-                p.x *= 1.08f; p.z *= 0.94f;          // never a perfect ball
+                if (p.y < 0f) p.y *= 0.62f;          // flat-ish underside
+                // Per-variant stretch: never a perfect ball, and
+                // neighbouring clusters do not share a silhouette.
+                p.x *= 1.04f + (variant % 3) * 0.07f;
+                p.z *= 0.98f - (variant % 2) * 0.09f;
+                p.y *= 0.92f + ((variant + 1) % 3) * 0.06f;
                 return p;
             }));
 
@@ -563,7 +572,7 @@ public static class MeshGen
     public static Mesh FrondStrip(float len, float width, float droop) =>
         Cached($"frond{K(len)}_{K(width)}_{K(droop)}", () =>
         {
-            const int seg = 7;
+            const int seg = 9; // v1.5.0: smoother arc, same cost class
             var verts = new List<Vector3>(); var uvs = new List<Vector2>();
             var tris = new List<int>();
             for (int i = 0; i <= seg; i++)
@@ -575,9 +584,12 @@ public static class MeshGen
                 float w = width * 0.5f * Mathf.Sin(Mathf.PI * (0.06f + 0.88f * t))
                           * (1f - 0.25f * t);
                 float fold = w * 0.42f;
-                verts.Add(new Vector3(x, y - fold, -w));
-                verts.Add(new Vector3(x, y, 0f));
-                verts.Add(new Vector3(x, y - fold, w));
+                // Slight asymmetric fold + lateral sweep so fronds
+                // do not read as identical stamped strips.
+                float sweep = Mathf.Sin(t * 2.4f) * width * 0.05f;
+                verts.Add(new Vector3(x, y - fold * 0.82f, -w + sweep));
+                verts.Add(new Vector3(x, y, sweep));
+                verts.Add(new Vector3(x, y - fold * 1.12f, w + sweep));
                 uvs.Add(new Vector2(t, 0f));
                 uvs.Add(new Vector2(t, 0.5f));
                 uvs.Add(new Vector2(t, 1f));
@@ -624,6 +636,27 @@ public static class MeshGen
                 foreach (var t in seg.triangles) tris.Add(t + baseIdx);
             }
             return Build(verts, uvs, tris, true);
+        });
+
+    // Triangular pennant flag (v1.5.0): top edge along X, point
+    // hanging down -Y with a slight cloth billow in Z. Geometry is
+    // double-sided (two windings) because the diffuse shader culls
+    // back faces — bunting reads as cloth triangles from both
+    // sides instead of the old rectangular slabs. UVs cover the
+    // fabric texture once.
+    public static Mesh Pennant(float w, float h) =>
+        Cached($"pennant{K(w)}_{K(h)}", () =>
+        {
+            var a = new Vector3(-w / 2f, 0f, 0f);
+            var b = new Vector3(w / 2f, 0f, 0f);
+            var c = new Vector3(w * 0.08f, -h, w * 0.10f); // billowed tip
+            var verts = new List<Vector3> { a, b, c, a, c, b };
+            var uvs = new List<Vector2>
+            {
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.55f, 0),
+                new Vector2(0, 1), new Vector2(0.55f, 0), new Vector2(1, 1),
+            };
+            return Build(verts, uvs, new List<int> { 0, 1, 2, 3, 4, 5 });
         });
 
     // XY quad facing +Z.
