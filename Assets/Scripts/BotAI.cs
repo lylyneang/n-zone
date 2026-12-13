@@ -29,6 +29,7 @@ public class BotAI : MonoBehaviour
     Vector3 lastSeenPlayerPos;
     float stateTimer;
     float healTimer;
+    float seenTimer; // how long the player has been continuously visible
     int skillLevel = 1; // 1 easy, 2 normal, 3 hard — set by GameManager difficulty
 
     // Steering state.
@@ -57,8 +58,8 @@ public class BotAI : MonoBehaviour
         player = playerTransform;
         skillLevel = difficulty == Difficulty.Easy ? 1 : difficulty == Difficulty.Normal ? 2 : 3;
         speed = personality == BotPersonality.Rusher ? 6.5f : 5f;
-        attackRange = personality == BotPersonality.Sniper ? 60f : 25f;
-        sightRange = personality == BotPersonality.Sniper ? 70f : 40f;
+        attackRange = personality == BotPersonality.Sniper ? 50f : 25f;
+        sightRange = personality == BotPersonality.Sniper ? 60f : 40f;
         hasTarget = false;
         state = BotState.Looting;
         stateTimer = 0f;
@@ -71,7 +72,8 @@ public class BotAI : MonoBehaviour
 
         float distToPlayer = Vector3.Distance(transform.position, player.position);
         bool canSee = distToPlayer < sightRange && HasLineOfSight();
-        if (canSee) lastSeenPlayerPos = player.position;
+        if (canSee) { lastSeenPlayerPos = player.position; seenTimer += Time.deltaTime; }
+        else seenTimer = 0f;
 
         // Low HP: retreat and heal, like a real player would.
         if (health.CurrentHealth < 30 && state != BotState.Retreating && state != BotState.Healing)
@@ -241,6 +243,11 @@ public class BotAI : MonoBehaviour
 
     void FireAtPlayer(float dist)
     {
+        // Reaction delay: a bot that just spotted the player does not
+        // fire instantly (v1.0.3: snipers killed the player at 0:02).
+        // Harder difficulty reacts faster, never instantly.
+        float reaction = skillLevel == 1 ? 1.6f : skillLevel == 2 ? 1.1f : 0.7f;
+        if (seenTimer < reaction) return;
         // Accuracy scales with difficulty: bots miss more on Easy.
         float missChance = skillLevel == 1 ? 0.55f : skillLevel == 2 ? 0.35f : 0.15f;
         if (Random.value > missChance)

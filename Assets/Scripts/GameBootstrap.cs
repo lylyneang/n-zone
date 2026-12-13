@@ -48,6 +48,15 @@ public class GameBootstrap : MonoBehaviour
         {
             if (player.GetComponent<CharacterController>() == null)
                 player.AddComponent<CharacterController>();
+            // Explicit capsule: 2 m tall, centre at the transform, so
+            // the player standing at y=1 has feet exactly on y=0.
+            var cc = player.GetComponent<CharacterController>();
+            cc.height = 2f;
+            cc.radius = 0.45f;
+            cc.center = Vector3.zero;
+            cc.stepOffset = 0.3f;
+            cc.skinWidth = 0.08f;
+            cc.minMoveDistance = 0f;
             if (player.GetComponent<Health>() == null)
                 player.AddComponent<Health>();
             playerController = player.GetComponent<PlayerController>();
@@ -73,16 +82,47 @@ public class GameBootstrap : MonoBehaviour
     }
 
     // Rendering settings a PowerVR GE8320 can actually handle: lowest
-    // quality level (no pixel lights, no AA), real-time shadows fully
-    // off, and a 60 fps cap so the GPU is not driven flat-out.
+    // quality level (no AA), real-time shadows fully off, 60 fps cap.
+    //
+    // v1.0.4 black-world hardening: on the Vivo Y21 the match HUD
+    // rendered but the 3D world (map, characters, even sky) was pure
+    // black. The scene file is hand-written YAML with no
+    // RenderSettings block and truncated Camera/Light fields, so
+    // nothing about rendering is left to serialized defaults any
+    // more — camera clear, light, ambient, fog and LOD limits are
+    // all set explicitly here at runtime.
     static void ApplyLowEndSettings()
     {
         QualitySettings.SetQualityLevel(0, true); // Very Low
         QualitySettings.shadows = ShadowQuality.Disable;
         QualitySettings.shadowDistance = 0f;
+        QualitySettings.pixelLightCount = 1;
+        // Make sure no shader LOD limit can ever cull the game's
+        // LOD-100 shader (QualitySettings.maximumLODLevel is for
+        // LODGroups; shader passes use Shader.globalMaximumLOD).
+        Shader.globalMaximumLOD = 1000;
         Application.targetFrameRate = 60;
+
+        // No fog, no skybox shader dependency, bright flat ambient.
+        RenderSettings.fog = false;
+        RenderSettings.skybox = null;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.6f, 0.62f, 0.65f);
+        RenderSettings.ambientIntensity = 1f;
+
         foreach (var light in FindObjectsOfType<Light>())
+        {
+            light.enabled = true;
             light.shadows = LightShadows.None;
+            light.cullingMask = ~0;
+            if (light.type == LightType.Directional)
+            {
+                light.intensity = 1.2f;
+                light.color = new Color(1f, 0.96f, 0.88f);
+                light.renderMode = LightRenderMode.ForcePixel;
+                light.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
+            }
+        }
     }
 
     // Third-person camera: parent it to the player. PlayerController
@@ -93,6 +133,29 @@ public class GameBootstrap : MonoBehaviour
     {
         var cam = Camera.main;
         if (cam == null || player == null) return;
+        // Explicit camera setup (hand-written scene YAML — do not
+        // trust serialized defaults): solid sky-blue clear so the
+        // background can never be black even if every object failed
+        // to draw, forward rendering, no HDR/MSAA on the weak GPU.
+        Debug.Log($"[Camera] before fix: rect={cam.rect} aspect={cam.aspect:0.00} " +
+                  $"physical={cam.usePhysicalProperties} sensor={cam.sensorSize} " +
+                  $"focal={cam.focalLength} gateFit={cam.gateFit} " +
+                  $"proj00={cam.projectionMatrix.m00:0.000} proj11={cam.projectionMatrix.m11:0.000} " +
+                  $"clear={cam.clearFlags} enabled={cam.enabled}");
+        cam.enabled = true;
+        cam.rect = new Rect(0f, 0f, 1f, 1f);
+        cam.usePhysicalProperties = false;
+        cam.ResetProjectionMatrix();
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.53f, 0.81f, 0.92f, 1f);
+        cam.nearClipPlane = 0.3f;
+        cam.farClipPlane = 600f;
+        cam.fieldOfView = 60f;
+        cam.cullingMask = ~0;
+        cam.renderingPath = RenderingPath.Forward;
+        cam.allowHDR = false;
+        cam.allowMSAA = false;
+        cam.useOcclusionCulling = false;
         cam.transform.SetParent(player.transform, false);
         cam.transform.localPosition = new Vector3(0f, 2.6f, -6.5f);
         cam.transform.localRotation = Quaternion.identity;
@@ -247,14 +310,44 @@ public class GameBootstrap : MonoBehaviour
     // difficulty. Bots spawn 1 m above the ground in the scene; with
     // steering movement (no NavMeshAgent) they are snapped to the
     // ground here.
+    //
+    // Spawn safety (v1.0.3 on device: player dead at 0:02 with the
+    // HUD still showing 100/100): two sniper bots spawn ~36-42 m
+    // from the player with clear line of sight, sniper damage is 90
+    // and there was no spawn grace — two hits at t=0 and t=1.2 s
+    // killed the player before they could move. Now: the player is
+    // snapped grounded, every bot is pushed at least 65 m away, and
+    // the player is invulnerable for the first 8 seconds.
     public void StartMatchSetup(Difficulty difficulty)
     {
+        if (player != null)
+        {
+            var p = player.transform.position;
+            p.y = 1f; // capsule feet on the y=0 ground plane
+            player.transform.position = p;
+            var health = player.GetComponent<Health>();
+            if (health != null) health.ProtectFor(8f);
+        }
         BotPersonality[] cycle = { BotPersonality.Rusher, BotPersonality.Sniper, BotPersonality.Looter, BotPersonality.Flanker };
         WeaponType[] weapons = { WeaponType.SMG, WeaponType.Sniper, WeaponType.AR, WeaponType.Shotgun };
         for (int i = 0; i < bots.Count; i++)
         {
             var pos = bots[i].transform.position;
             pos.y = 0f;
+            if (player != null)
+            {
+                Vector3 flat = pos - player.transform.position;
+                flat.y = 0f;
+                if (flat.magnitude < 65f)
+                {
+                    Vector3 dir = flat.sqrMagnitude > 0.01f
+                        ? flat.normalized : Vector3.forward;
+                    pos = player.transform.position + dir * 75f;
+                    pos.y = 0f;
+                    pos.x = Mathf.Clamp(pos.x, -180f, 180f);
+                    pos.z = Mathf.Clamp(pos.z, -180f, 180f);
+                }
+            }
             bots[i].transform.position = pos;
             var ai = bots[i].GetComponent<BotAI>();
             if (ai == null) continue;

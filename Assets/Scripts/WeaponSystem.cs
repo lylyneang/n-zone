@@ -51,7 +51,7 @@ public class WeaponSystem : MonoBehaviour
         foreach (var w in AllWeapons) if (w.type == type) { Current = w; break; }
         AmmoInMag = Current.magazineSize;
         IsReloading = false;
-        if (HUD.Instance != null) HUD.Instance.RefreshAmmo(AmmoInMag, ReserveAmmo);
+        RefreshHudAmmo();
     }
 
     public bool TryFire(Vector3 origin, Vector3 direction)
@@ -60,26 +60,53 @@ public class WeaponSystem : MonoBehaviour
         if (AmmoInMag <= 0) { StartReload(); return false; }
         lastShotTime = Time.time;
         AmmoInMag--;
-        // Anti-cheat hook: every shot is timed and counted (fire-rate check).
-        AntiCheat.Instance?.NotifyShotFired(Current);
+        // Anti-cheat hook: only the PLAYER's shots are timed/counted.
+        // Bot shots used to be reported as the player's, so bot fire
+        // accumulated fire-rate violations and AntiCheat kicked the
+        // player (Defeat at full HP) seconds into every match.
+        if (CompareTag("Player")) AntiCheat.Instance?.NotifyShotFired(Current);
         for (int i = 0; i < Current.pellets; i++)
         {
             Vector3 dir = direction + new Vector3(
                 Random.Range(-Current.spread, Current.spread),
                 Random.Range(-Current.spread, Current.spread), 0f);
-            if (Physics.Raycast(origin, dir, out RaycastHit hit, Current.range))
+            // RaycastAll + nearest non-self hit: the player's shots
+            // start at the camera behind the player model and must
+            // not hit the player's own body; same for bots.
+            var hits = Physics.RaycastAll(origin, dir, Current.range);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
             {
+                if (hit.collider.transform.root == transform.root) continue;
+                var pc = hit.collider.GetComponentInParent<PlayerController>();
                 var health = hit.collider.GetComponentInParent<Health>();
-                if (health != null)
+                if (pc != null)
+                {
+                    // Route through TakeHit so armour absorbs and the
+                    // HUD refreshes (direct Health damage bypassed both).
+                    pc.TakeHit(Current.damage, gameObject.name);
+                    if (CompareTag("Player")) AntiCheat.Instance?.NotifyShotHit();
+                }
+                else if (health != null)
                 {
                     health.TakeDamage(Current.damage, gameObject.name);
                     // Anti-cheat hook: a hit landed (aimbot / accuracy checks).
-                    AntiCheat.Instance?.NotifyShotHit();
+                    if (CompareTag("Player")) AntiCheat.Instance?.NotifyShotHit();
                 }
+                break; // first solid thing stops the bullet
             }
         }
-        if (HUD.Instance != null) HUD.Instance.RefreshAmmo(AmmoInMag, ReserveAmmo);
+        RefreshHudAmmo();
         return true;
+    }
+
+    // Only the player's weapon drives the HUD ammo counter — bot
+    // weapons used to overwrite it (death screen showed ammo 2/120
+    // from a bot's magazine).
+    void RefreshHudAmmo()
+    {
+        if (CompareTag("Player") && HUD.Instance != null)
+            HUD.Instance.RefreshAmmo(AmmoInMag, ReserveAmmo);
     }
 
     public void StartReload()
@@ -97,7 +124,7 @@ public class WeaponSystem : MonoBehaviour
             int take = Mathf.Min(need, ReserveAmmo);
             AmmoInMag += take; ReserveAmmo -= take;
             IsReloading = false;
-            if (HUD.Instance != null) HUD.Instance.RefreshAmmo(AmmoInMag, ReserveAmmo);
+            RefreshHudAmmo();
         }
     }
 
@@ -111,15 +138,28 @@ public class Health : MonoBehaviour
     public int CurrentHealth { get; private set; }
     public bool IsDead => CurrentHealth <= 0;
     public System.Action<string> onDeath;
+    // Fired after any damage/heal so the HUD can never go stale
+    // (v1.0.3 death screen still showed HP 100/100).
+    public System.Action onChanged;
+    float protectedUntil;
 
     void Awake() { CurrentHealth = maxHealth; }
 
+    // Spawn protection: ignore all damage for a few seconds.
+    public void ProtectFor(float seconds)
+    {
+        protectedUntil = Time.time + seconds;
+    }
+
+    public bool IsProtected => Time.time < protectedUntil;
+
     public void TakeDamage(int amount, string attacker)
     {
-        if (IsDead) return;
+        if (IsDead || IsProtected) return;
         // Anti-cheat hook: every damage event is reported (HP-tamper checks).
         AntiCheat.Instance?.RegisterDamage(amount, attacker);
         CurrentHealth = Mathf.Max(0, CurrentHealth - amount);
+        onChanged?.Invoke();
         if (CurrentHealth <= 0) onDeath?.Invoke(attacker);
     }
 
@@ -128,5 +168,6 @@ public class Health : MonoBehaviour
         // Anti-cheat hook: a legal heal, so HP is allowed to rise now.
         AntiCheat.Instance?.RegisterHeal(amount);
         CurrentHealth = Mathf.Min(maxHealth, CurrentHealth + amount);
+        onChanged?.Invoke();
     }
 }

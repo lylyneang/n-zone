@@ -28,6 +28,9 @@ using UnityEngine.UI;
 public class MenuUI : MonoBehaviour
 {
     public bool MenuVisible => menuCanvas != null && menuCanvas.activeSelf;
+    public bool HudVisible => hudCanvas != null && hudCanvas.activeSelf;
+    public bool LoadingCanvasVisible =>
+        loadingCanvas != null && loadingCanvas.activeSelf;
     public bool IsLoading => loading;
     public float LoadingProgress => progressValue;
     public int LoadingErrorCount => loadingErrorCount;
@@ -35,6 +38,10 @@ public class MenuUI : MonoBehaviour
         playLabel?.Image != null && playLabel.Image.gameObject.activeSelf;
     public bool PlayLabelTextVisible =>
         playLabel?.Text != null && playLabel.Text.gameObject.activeSelf;
+    public Difficulty SelectedDifficulty => selectedDifficulty;
+    public string SelectedCharacterName =>
+        characterSelect != null && characterSelect.Selected != null
+            ? characterSelect.Selected.characterName : "";
 
     GameBootstrap bootstrap;
     CharacterSelect characterSelect;
@@ -43,6 +50,8 @@ public class MenuUI : MonoBehaviour
     GameObject loadingCanvas;
     Text progressText;
     Text errorText;
+    Text debugText;
+    float debugTimer;
     GameObject errorTitle;
     Button continueButton;
     Button menuButton;
@@ -122,6 +131,7 @@ public class MenuUI : MonoBehaviour
 
     void Update()
     {
+        UpdateDebugOverlay();
         if (!loading || progressText == null) return;
         // Animated dots prove the main thread is alive; the stall
         // timer shows how long the current step has been running, so
@@ -130,6 +140,31 @@ public class MenuUI : MonoBehaviour
         float stall = Time.realtimeSinceStartup - lastProgressTime;
         progressText.text = $"{Mathf.RoundToInt(progressValue * 100f)}% — {progressStep}{dots}" +
             (stall > 3f ? $"  ({stall:0}s)" : "");
+    }
+
+    // Tiny diagnostics line on the HUD (camera/player position, HP,
+    // renderer count, ground shader, fps). If anything renders
+    // wrong on a phone again, one screenshot shows the state.
+    void UpdateDebugOverlay()
+    {
+        if (debugText == null || hudCanvas == null || !hudCanvas.activeSelf) return;
+        debugTimer -= Time.unscaledDeltaTime;
+        if (debugTimer > 0f) return;
+        debugTimer = 0.5f;
+        var cam = Camera.main;
+        var player = GameObject.Find("Player");
+        var health = player != null ? player.GetComponent<Health>() : null;
+        var ground = GameObject.Find("Ground");
+        var gr = ground != null ? ground.GetComponent<Renderer>() : null;
+        string shader = gr != null && gr.sharedMaterial != null && gr.sharedMaterial.shader != null
+            ? gr.sharedMaterial.shader.name : "none";
+        int renderers = FindObjectsOfType<Renderer>().Length;
+        float fps = Time.unscaledDeltaTime > 0f ? 1f / Time.unscaledDeltaTime : 0f;
+        debugText.text =
+            $"cam {(cam != null ? cam.transform.position.ToString("0.0") : "?")} " +
+            $"py {(player != null ? player.transform.position.y : 0f):0.00} " +
+            $"hp {(health != null ? health.CurrentHealth : -1)} " +
+            $"rend {renderers} shader {shader} fps {fps:0}";
     }
 
     void SetProgress(float value, string step)
@@ -417,7 +452,7 @@ public class MenuUI : MonoBehaviour
             ToggleLanguage, 38f);
     }
 
-    void CycleCharacter(int dir)
+    public void CycleCharacter(int dir)
     {
         if (characterSelect == null || characterSelect.characters.Count == 0) return;
         selectedCharIndex = (selectedCharIndex + dir + characterSelect.characters.Count)
@@ -427,7 +462,7 @@ public class MenuUI : MonoBehaviour
         RefreshCharName();
     }
 
-    void SelectDifficulty(Difficulty d)
+    public void SelectDifficulty(Difficulty d)
     {
         selectedDifficulty = d;
         UpdateDifficultyButtons();
@@ -607,6 +642,10 @@ public class MenuUI : MonoBehaviour
         MakeButton(hudCanvas, "PauseButton", "II", 28, ButtonDark,
             new Vector2(1f, 1f), new Vector2(-40f, -140f), new Vector2(60f, 60f),
             () => GameManager.Instance?.TogglePause(true));
+
+        debugText = MakeText(hudCanvas, "DebugOverlay", "", 17,
+            new Color(1f, 1f, 1f, 0.8f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 18f), new Vector2(1100f, 30f));
 
         // Pause panel (hidden).
         var pausePanel = MakePanel(hudCanvas, "PausePanel", PanelDark,

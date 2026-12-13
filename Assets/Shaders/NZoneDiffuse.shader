@@ -2,9 +2,18 @@
 // The built-in Standard shader is huge; compiling it on first render
 // can stall or hang weak PowerVR drivers (Vivo Y21 / GE8320) — the
 // game sat on the loading screen forever when the first map objects
-// rendered behind it. This shader is a few lines, compiles instantly,
-// and is all a flat-colour low-poly game needs: one directional
-// light + ambient, no shadows, no textures.
+// rendered behind it.
+//
+// v1.0.4: the world then rendered BLACK on the same phone (HUD fine,
+// no map/characters/sky) even though this shader had an ambient
+// floor. The Linux test player runs -nographics, so the exact
+// device-only cause (light uniforms / SH ambient / ForwardBase
+// variant selection on that driver) cannot be reproduced here.
+// So this shader now depends on NOTHING device- or scene-specific:
+// no LightMode pass tag, no _LightColor0, no _WorldSpaceLightPos0,
+// no ShadeSH9, no fog, no textures. Fixed sun direction, brightness
+// floor 0.55 — it cannot render black on any GLES3 driver as long
+// as the material colour is not black.
 Shader "NZone/Diffuse"
 {
     Properties
@@ -13,17 +22,18 @@ Shader "NZone/Diffuse"
     }
     SubShader
     {
-        Tags { "RenderType" = "Opaque" }
+        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" }
         LOD 100
 
         Pass
         {
-            Tags { "LightMode" = "ForwardBase" }
+            Cull Back
+            ZWrite On
+            ZTest LEqual
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
-            #include "Lighting.cginc"
 
             fixed4 _Color;
 
@@ -50,17 +60,15 @@ Shader "NZone/Diffuse"
             fixed4 frag(v2f i) : SV_Target
             {
                 float3 n = normalize(i.worldNormal);
-                // Directional light: _WorldSpaceLightPos0.xyz is the
-                // direction TO the light.
-                float ndl = max(dot(n, _WorldSpaceLightPos0.xyz), 0.0);
-                float3 ambient = ShadeSH9(float4(n, 1.0));
-                // Never fully black, even if ambient probe is empty.
-                ambient = max(ambient, float3(0.35, 0.35, 0.35));
-                float3 col = _Color.rgb * (ambient + _LightColor0.rgb * ndl);
-                return fixed4(col, _Color.a);
+                // Fixed sun direction (matches the scene light's
+                // Euler(50,-35,0) roughly) — no light uniforms.
+                float3 sunDir = normalize(float3(0.45, 0.8, 0.35));
+                float ndl = max(dot(n, sunDir), 0.0);
+                float brightness = 0.55 + 0.45 * ndl;
+                return fixed4(_Color.rgb * brightness, _Color.a);
             }
             ENDCG
         }
     }
-    Fallback "Mobile/Diffuse"
+    Fallback "Unlit/Color"
 }

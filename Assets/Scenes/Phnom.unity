@@ -40,7 +40,7 @@ Camera:
   m_GameObject: {fileID: 100}
   m_Enabled: 1
   serializedVersion: 3
-  m_ClearFlags: 1
+  m_ClearFlags: 2
   m_BackgroundColor: {r: 0.53, g: 0.81, b: 0.92, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
@@ -80,7 +80,7 @@ Transform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 103}
-  m_LocalRotation: {x: 0.5, y: -0.5, z: 0, w: 1}
+  m_LocalRotation: {x: 0.4030582, y: -0.272532, z: 0.12708376, w: 0.8643611}
   m_LocalPosition: {x: 0, y: 50, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_Children: []
@@ -372,7 +372,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 121}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1, z: -40}
+  m_LocalPosition: {x: 0, y: 1, z: -70}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_Children: []
   m_Father: {fileID: 0}

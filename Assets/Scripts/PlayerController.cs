@@ -30,6 +30,12 @@ public class PlayerController : MonoBehaviour
         health = GetComponent<Health>();
         cam = Camera.main;
         health.onDeath += _ => GameManager.Instance?.RegisterDeath(true);
+        // HUD HP can never go stale, whatever damaged the player.
+        health.onChanged += () =>
+        {
+            if (HUD.Instance != null)
+                HUD.Instance.RefreshHealth(health.CurrentHealth, health.maxHealth, armour);
+        };
     }
 
     void Update()
@@ -50,9 +56,21 @@ public class PlayerController : MonoBehaviour
         input = Vector3.ClampMagnitude(input, 1f);
         float speed = Input.GetKey(KeyCode.LeftShift) ? sprintSpeed : walkSpeed;
         Vector3 move = transform.TransformDirection(input) * speed;
+        // Grounded: pin vertical velocity so it cannot accumulate
+        // while standing (it used to grow without bound).
+        if (controller.isGrounded && velocity.y < 0f) velocity.y = -2f;
         velocity.y -= 20f * Time.deltaTime;
         if (controller.isGrounded && Input.GetButtonDown("Jump")) velocity.y = jumpForce;
         controller.Move((move + new Vector3(0f, velocity.y, 0f)) * Time.deltaTime);
+        // Anti-fall safety: if anything ever drops the player through
+        // the world, put them back on the ground instead of dying.
+        if (transform.position.y < -5f)
+        {
+            var p = transform.position;
+            p.y = 1f;
+            transform.position = p;
+            velocity.y = 0f;
+        }
 
         // Fire / reload / wall.
         if ((Input.GetButton("Fire1") || MobileControls.FireHeld) && weapon != null)

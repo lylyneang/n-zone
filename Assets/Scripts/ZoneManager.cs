@@ -17,6 +17,7 @@ public class ZoneManager : MonoBehaviour
     public float TimeToNextPhase { get; private set; }
 
     float timer;
+    float damageAccumulator;
     bool shrinking;
     Transform player;
 
@@ -44,12 +45,23 @@ public class ZoneManager : MonoBehaviour
 
         if (HUD.Instance != null) HUD.Instance.RefreshZone(TimeToNextPhase, CurrentRadius);
 
-        // Damage anyone outside the zone.
+        // Damage anyone outside the zone. Accumulate fractional
+        // damage: CeilToInt(5 * dt) was 1 HP per FRAME (~60 dps).
         if (player != null && Vector3.Distance(player.position, Centre) > CurrentRadius)
         {
             var h = player.GetComponent<Health>();
-            if (h != null && !h.IsDead) h.TakeDamage(Mathf.CeilToInt(damagePerSecond * Time.deltaTime), "Zone");
+            if (h != null && !h.IsDead)
+            {
+                damageAccumulator += damagePerSecond * Time.deltaTime;
+                int whole = Mathf.FloorToInt(damageAccumulator);
+                if (whole > 0)
+                {
+                    damageAccumulator -= whole;
+                    h.TakeDamage(whole, "Zone");
+                }
+            }
         }
+        else damageAccumulator = 0f;
     }
 
     public bool IsInside(Vector3 pos) => Vector3.Distance(pos, Centre) <= CurrentRadius;
