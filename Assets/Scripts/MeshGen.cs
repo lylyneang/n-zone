@@ -19,13 +19,59 @@ public static class MeshGen
 {
     static readonly Dictionary<string, Mesh> cache = new Dictionary<string, Mesh>();
 
-    static Mesh Cached(string key, System.Func<Mesh> make)
+    static Mesh Cached(string key, System.Func<Mesh> make) =>
+        Cached(key, make, false);
+
+    // weld=true averages normals of coincident verts (UV seam +
+    // poles of parametric grids/lathes) so no shading seam shows.
+    // Flat-shaded meshes (Box/Prism/magazine) must NOT weld.
+    static Mesh Cached(string key, System.Func<Mesh> make, bool weld)
     {
         if (cache.TryGetValue(key, out var m)) return m;
         m = make();
         m.RecalculateNormals();
+        if (weld || m.name == "NZoneProcWeld") WeldNormals(m);
         m.RecalculateBounds();
         cache[key] = m;
+        return m;
+    }
+
+    static void WeldNormals(Mesh m)
+    {
+        var verts = m.vertices;
+        var normals = m.normals;
+        var sums = new Dictionary<string, Vector3>();
+        var counts = new Dictionary<string, int>();
+        for (int i = 0; i < verts.Length; i++)
+        {
+            string k = K(verts[i].x) + "," + K(verts[i].y) + "," + K(verts[i].z);
+            sums[k] = sums.TryGetValue(k, out var s) ? s + normals[i] : normals[i];
+            counts[k] = counts.TryGetValue(k, out var c) ? c + 1 : 1;
+        }
+        for (int i = 0; i < verts.Length; i++)
+        {
+            string k = K(verts[i].x) + "," + K(verts[i].y) + "," + K(verts[i].z);
+            if (counts[k] > 1) normals[i] = sums[k].normalized;
+        }
+        m.normals = normals;
+    }
+
+    // Variant of a shared mesh with uniform vertex colour:
+    // R = AO, G = SSS thickness. Cached per (mesh, ao, thick) so
+    // character parts can carry contact shadow without new draws.
+    static readonly Dictionary<string, Mesh> aoCache =
+        new Dictionary<string, Mesh>();
+    public static Mesh WithAO(Mesh mesh, float ao, float thick = 1f)
+    {
+        if (mesh == null || (ao >= 0.999f && thick >= 0.999f)) return mesh;
+        string key = mesh.GetInstanceID() + "|" + K(ao) + "|" + K(thick);
+        if (aoCache.TryGetValue(key, out var m)) return m;
+        m = Object.Instantiate(mesh);
+        var cols = new Color[m.vertexCount];
+        var c = new Color(ao, thick, 1f, 1f);
+        for (int i = 0; i < cols.Length; i++) cols[i] = c;
+        m.colors = cols;
+        aoCache[key] = m;
         return m;
     }
 
@@ -44,49 +90,91 @@ public static class MeshGen
                                    Mathf.Cos(th) * ring);
             }));
 
-    // Shaped human head, radius r, same UVs as Sphere (face texture
-    // centred at u=0.5, +Z front) but not a perfect ball: flatter
-    // forehead, slight brow shelf, cheekbones, a jaw that tapers to
-    // the chin (jaw 0 = narrow/pointed, 1 = strong/square), a small
-    // chin protrusion and a fuller back of the skull. cheek 0..1
-    // widens the cheekbones. Quantised so the roster shares meshes.
-    public static Mesh Head(float r, float jaw, float cheek) =>
-        Cached($"head{K(r)}_{K(jaw)}_{K(cheek)}", () =>
-            Grid(24, 18, (u, v) =>
+    // Shaped human head v2 (realistic-humans pass): real adult
+    // proportions — halfW ≈0.0775, height 0.235, depth ≈0.19
+    // (w/h ≈0.66, not a ball) — with flattened face plane, temple
+    // narrowing, cheekbones, jaw angle tapering to the chin
+    // (jaw 0 = narrow, 1 = strong/square), brow shelf, recessed
+    // eye sockets, chin point and fuller occiput. Scale is baked
+    // into the mesh (no non-uniform transform scaling). UVs use a
+    // remap (u' = 0.5+0.5·sign(θ)(|θ|/π)^0.65) so the front 90°
+    // gets ~40% of the face texture width instead of 25% — face
+    // sharpness ×1.6 for free; gen_textures.py paints landmarks
+    // through the same remap. cheek 0..1 widens cheekbones.
+    public static Mesh Head(float halfW, float jaw, float cheek) =>
+        Cached($"head2{K(halfW)}_{K(jaw)}_{K(cheek)}", () =>
+        {
+            const int lon = 28, lat = 20;
+            float ry = 0.1175f * (halfW / 0.0775f);
+            float rz = 0.095f * (halfW / 0.0775f);
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int j = 0; j <= lat; j++)
             {
+                float v = j / (float)lat;
                 float phi = v * Mathf.PI;
-                float th = (u - 0.5f) * Mathf.PI * 2f;
-                float dx = Mathf.Sin(th) * Mathf.Sin(phi);
-                float dy = Mathf.Cos(phi);              // 1 top .. -1 chin
-                float dz = Mathf.Cos(th) * Mathf.Sin(phi);
-                float front = Mathf.Max(0f, dz);
-                float side = Mathf.Abs(dx);
-
-                // Jaw taper below the cheek line, chin stays forward.
-                float xs = 1f, zs = 1f;
-                if (dy < -0.18f)
+                float dy = Mathf.Cos(phi);              // 1 crown .. -1 chin
+                float ring = Mathf.Sin(phi);
+                for (int i = 0; i <= lon; i++)
                 {
-                    float t = Smooth01((-dy - 0.18f) / 0.82f);
-                    xs = Mathf.Lerp(1f, 0.58f + 0.30f * jaw, t);
-                    zs = Mathf.Lerp(1f, 0.80f + 0.10f * jaw, t);
+                    float u = i / (float)lon;
+                    float th = (u - 0.5f) * Mathf.PI * 2f;
+                    float dx = Mathf.Sin(th) * ring;
+                    float dz = Mathf.Cos(th) * ring;
+                    float front = Mathf.Max(0f, dz);
+                    float side = Mathf.Abs(dx);
+
+                    float xs = 1f, zs = 1f;
+                    // Jaw angle + taper below the cheek line; the
+                    // corner under the ear stays, chin stays forward.
+                    if (dy < -0.10f)
+                    {
+                        float t = Smooth01((-dy - 0.10f) / 0.90f);
+                        xs = Mathf.Lerp(1f, 0.52f + 0.34f * jaw, t);
+                        zs = Mathf.Lerp(1f, 0.74f + 0.14f * jaw, t);
+                    }
+                    // Cheekbones widest just below eye level.
+                    xs *= 1f + (0.015f + 0.045f * cheek) *
+                          Mathf.Exp(-Mathf.Pow((dy + 0.04f) / 0.18f, 2f)) * side;
+                    // Temple narrowing above the cheekbones.
+                    xs *= 1f - 0.045f *
+                          Mathf.Exp(-Mathf.Pow((dy - 0.34f) / 0.20f, 2f)) * side;
+                    // Flattened face plane (forehead + midface).
+                    if (front > 0.01f)
+                    {
+                        float flat = 0.10f * Smooth01((dy + 0.55f) / 1.1f);
+                        zs -= flat * front * front;
+                    }
+                    // Brow shelf, recessed eye sockets.
+                    zs += 0.030f * Mathf.Exp(-Mathf.Pow((dy - 0.16f) / 0.09f, 2f)) * front;
+                    zs -= 0.026f * Mathf.Exp(-Mathf.Pow((dy - 0.00f) / 0.10f, 2f)) * front;
+                    // Nose root dip between the eyes.
+                    zs -= 0.016f * Mathf.Exp(-Mathf.Pow((dy + 0.10f) / 0.08f, 2f)) * front;
+                    // Chin point.
+                    zs += 0.11f * Mathf.Exp(-Mathf.Pow((dy + 0.90f) / 0.15f, 2f)) * front;
+                    // Fuller occiput at the back.
+                    zs += 0.07f * Mathf.Max(0f, -dz) *
+                          Mathf.Exp(-Mathf.Pow((dy - 0.10f) / 0.50f, 2f));
+                    // Slightly flattened sides above the ears.
+                    xs *= 1f - 0.025f * Smooth01((dy - 0.1f) / 0.9f) * side;
+                    verts.Add(new Vector3(dx * xs * halfW, dy * ry,
+                                          dz * zs * rz));
+                    // UV remap: more texels for the face.
+                    float t01 = th / Mathf.PI;          // -1..1
+                    float uu = 0.5f + 0.5f * Mathf.Sign(t01) *
+                               Mathf.Pow(Mathf.Abs(t01), 0.65f);
+                    uvs.Add(new Vector2(uu, 1f - v));
                 }
-                // Cheekbones: widest just below eye level, at the sides.
-                xs *= 1f + (0.02f + 0.05f * cheek) *
-                      Mathf.Exp(-Mathf.Pow((dy + 0.02f) / 0.20f, 2f)) * side;
-                // Forehead flattens, brow shelf pushes out a touch.
-                if (dy > 0.30f) zs -= 0.055f * Smooth01((dy - 0.30f) / 0.7f) * front;
-                zs += 0.028f * Mathf.Exp(-Mathf.Pow((dy - 0.22f) / 0.10f, 2f)) * front;
-                // Eye sockets recess very slightly under the brow.
-                zs -= 0.018f * Mathf.Exp(-Mathf.Pow((dy - 0.06f) / 0.09f, 2f)) * front;
-                // Chin point.
-                zs += 0.10f * Mathf.Exp(-Mathf.Pow((dy + 0.88f) / 0.16f, 2f)) * front;
-                // Fuller occiput at the back, narrower crown front-back.
-                zs += 0.05f * Mathf.Max(0f, -dz) *
-                      Mathf.Exp(-Mathf.Pow((dy - 0.15f) / 0.45f, 2f));
-                // Slightly flattened sides above the ears.
-                xs *= 1f - 0.03f * Smooth01((dy - 0.1f) / 0.9f) * side;
-                return new Vector3(dx * xs * r, dy * r, dz * zs * r);
-            }));
+            }
+            for (int j = 0; j < lat; j++)
+                for (int i = 0; i < lon; i++)
+                {
+                    int a = j * (lon + 1) + i, b = a + 1, c = a + lon + 1, d = c + 1;
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+            return Build(verts, uvs, tris);
+        }, true);
 
     // Hair cap: a shell over the skull whose lower edge is a real
     // hairline — high on the forehead (frontPhi, radians from the
@@ -153,7 +241,7 @@ public static class MeshGen
                 tris.Add(a); tris.Add(c); tris.Add(b);
                 tris.Add(b); tris.Add(c); tris.Add(d);
             }
-        return Build(verts, uvs, tris);
+        return Build(verts, uvs, tris, true);
     }
 
     static float Smooth01(float t)
@@ -188,7 +276,7 @@ public static class MeshGen
                     tris.Add(a); tris.Add(b); tris.Add(c);
                     tris.Add(b); tris.Add(d); tris.Add(c);
                 }
-            return Build(verts, uvs, tris);
+            return Build(verts, uvs, tris, true);
         });
 
     // Rounded limb segment along Y, centred, total height h.
@@ -288,7 +376,7 @@ public static class MeshGen
                     tris.Add(a); tris.Add(b); tris.Add(c);
                     tris.Add(b); tris.Add(d); tris.Add(c);
                 }
-            return Build(verts, uvs, tris);
+            return Build(verts, uvs, tris, true);
         });
     }
 
@@ -480,6 +568,40 @@ public static class MeshGen
             return Build(verts, uvs, tris);
         });
 
+    // Gloved fingers as ONE merged mesh: four tapered rounded
+    // fingers of natural relative lengths side by side, origin at
+    // the knuckle row, extending down -Y, slightly curled forward.
+    // Finger separation silhouette matters (left hand under the
+    // handguard); gloves hide skin detail.
+    public static Mesh Fingers(bool grip) =>
+        Cached(grip ? "fingersGrip" : "fingersOpen", () =>
+        {
+            float[] lens = { 0.062f, 0.072f, 0.068f, 0.052f };
+            var verts = new List<Vector3>(); var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int f = 0; f < 4; f++)
+            {
+                float len = lens[f] * (grip ? 0.82f : 1f);
+                var seg = SoftBox(0.0165f, len, 0.017f, 0.45f);
+                float x = -0.027f + f * 0.018f;
+                float curl = grip ? 0.55f : 0.18f;
+                int baseIdx = verts.Count;
+                foreach (var v in seg.vertices)
+                {
+                    // Curl: rotate lower half forward around knuckle.
+                    float t = Mathf.Clamp01(-v.y / (len * 0.5f));
+                    float ang = curl * t * t;
+                    float y = v.y - len * 0.5f;
+                    float cy = Mathf.Cos(ang) * y - Mathf.Sin(ang) * v.z;
+                    float cz = Mathf.Sin(ang) * y + Mathf.Cos(ang) * v.z;
+                    verts.Add(new Vector3(v.x + x, cy, cz));
+                }
+                uvs.AddRange(seg.uv);
+                foreach (var t in seg.triangles) tris.Add(t + baseIdx);
+            }
+            return Build(verts, uvs, tris, true);
+        });
+
     // XY quad facing +Z.
     public static Mesh Quad(float w, float h) =>
         Cached($"quad{w:0.00}_{h:0.00}", () =>
@@ -494,12 +616,18 @@ public static class MeshGen
             return Build(verts, uvs, new List<int> { 0, 1, 2, 0, 2, 3 });
         });
 
-    static Mesh Build(List<Vector3> verts, List<Vector2> uvs, List<int> tris)
+    static Mesh Build(List<Vector3> verts, List<Vector2> uvs, List<int> tris,
+                      bool weld = false)
     {
-        var m = new Mesh { name = "NZoneProc" };
+        var m = new Mesh { name = weld ? "NZoneProcWeld" : "NZoneProc" };
         if (verts.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         m.SetVertices(verts);
         m.SetUVs(0, uvs);
+        // Vertex colours always present (white = AO 1, thickness 1)
+        // so the diffuse shader can read COLOR on every mesh.
+        var cols = new Color[verts.Count];
+        for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+        m.SetColors(cols);
         m.SetTriangles(tris, 0);
         return m;
     }

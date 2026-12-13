@@ -357,6 +357,20 @@ public class PlayTestRunner : MonoBehaviour
                       NZoneMaterials.Tex("camo") != null &&
                       NZoneMaterials.Tex("jacketDetail") != null,
                     "hero outfit textures present (krama/camo/jacket)");
+                // Realistic-humans pass: separate eyeballs + lids,
+                // eye texture, spring secondary-motion parts.
+                var pAnim = player != null
+                    ? player.GetComponentInChildren<CharacterAnimator>() : null;
+                Check(player != null &&
+                      FindDeep(player.transform, "EyeballL") != null &&
+                      FindDeep(player.transform, "EyeballR") != null &&
+                      FindDeep(player.transform, "UpperLidL") != null &&
+                      NZoneMaterials.Tex("eye") != null,
+                    "realistic eyes (eyeballs + lids + eye texture)");
+                Check(pAnim != null && pAnim.eyeL != null &&
+                      pAnim.lidL != null && pAnim.springParts != null &&
+                      pAnim.springParts.Length >= 3,
+                    "animator eyes/lids/spring parts wired");
                 Check(enabledRenderers <= 220,
                     $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
                 // Secret research tech: bot memory + AI Director.

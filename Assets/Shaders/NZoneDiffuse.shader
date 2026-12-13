@@ -1,29 +1,45 @@
-// N Zone diffuse shader (v1.2.0 realism pass).
+// N Zone diffuse shader (v1.2.0 realistic-humans pass).
 // Still dependency-free by design: no LightMode tag, no light
 // uniforms, no SH ambient, fixed sun direction, hemisphere ambient
 // floor — cannot render black on any GLES3 driver (PowerVR GE8320
 // included), and needs no shader-variant compilation at first use.
 //
-// v1.2.0 photographic upgrades, all cheap closed-form math:
-//   - hemisphere ambient (cool sky from above, warm ground bounce)
-//   - wrap diffuse for a soft terminator instead of a hard Lambert edge
-//   - Blinn-Phong sun glint (_Specular/_Gloss, set per texture name
-//     by NZoneMaterials; defaults suit template materials in Resources)
-//   - fresnel sky reflection / rim, stronger on glossy surfaces
-//   - gentle grade: exposure, warm highlights / cool shadows,
-//     saturation, soft S-curve, slight screen-space vignette
-//   - height-aware distance fog with sun-direction inscatter glow
-// One pow() (specular) and one sqrt (view distance) per pixel; the
-// rest is multiplies. half precision for colour (fp16 on PowerVR),
-// float only for world position / directions.
+// Realistic-humans upgrades (secret research team, 2026-12-13):
+//   - per-material surface parameters (_Surface/_SpecColor/_WrapRGB,
+//     set by NZoneMaterials.SurfaceFor): material separation —
+//     matte cloth vs oily skin vs wet eyes vs metal — is the
+//     biggest real-vs-toy cue
+//   - coloured wrap diffuse (red scatters furthest in skin) +
+//     backlight translucency (fake SSS through ears/nose/fingers),
+//     gated by a uniform branch so scenery pays nothing
+//   - dual-lobe skin specular (broad sheen + tight oil glint);
+//     dielectric specular is white and albedo-independent (the old
+//     luminance modulation was backwards)
+//   - cloth sheen (grazing-angle fibre brightening) instead of
+//     plastic specular on jackets
+//   - Kajiya-Kay anisotropic hair highlight (tangent derived from
+//     the normal; strands flow downward)
+//   - vertex-colour AO (R) + SSS thickness (G): contact shadow
+//     under chin/straps/pouches without shadow maps; white = no-op
+//     so scenery is unchanged
+//   - lower ambient floor + gentler grade (exposure/saturation)
+//     so faces keep a modelling shadow side; hash dither vs banding
+// Hemisphere ambient, height-aware fog with sun inscatter and the
+// vignette from the earlier realism pass are kept.
 Shader "NZone/Diffuse"
 {
     Properties
     {
         _Color("Color", Color) = (1,1,1,1)
         _MainTex("Texture", 2D) = "white" {}
-        _Specular("Specular", Range(0,1)) = 0.12
-        _Gloss("Gloss", Range(4,96)) = 20
+        _Specular("Specular", Range(0,1)) = 0.10
+        _Gloss("Gloss", Range(4,96)) = 18
+        // x=wrap, y=SSS strength, z=cloth sheen, w=fresnel scale
+        _Surface("Surface", Vector) = (0.35, 0, 0, 1)
+        _SpecColor("Spec Color", Color) = (1,1,1,1)
+        _WrapRGB("Wrap RGB", Vector) = (0.35, 0.35, 0.35, 0)
+        _DiffuseScale("Diffuse Scale", Range(0,1)) = 1
+        _HairAniso("Hair Aniso", Range(0,1)) = 0
     }
     SubShader
     {
@@ -42,14 +58,24 @@ Shader "NZone/Diffuse"
             float4 _MainTex_ST;
             half _Specular;
             half _Gloss;
+            half4 _Surface;
+            half4 _SpecColor;
+            half4 _WrapRGB;
+            half _DiffuseScale;
+            half _HairAniso;
 
-            struct appdata { float4 vertex:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; };
+            struct appdata
+            {
+                float4 vertex:POSITION; float3 normal:NORMAL;
+                float2 uv:TEXCOORD0; half4 color:COLOR;
+            };
             struct v2f
             {
                 float4 pos:SV_POSITION;
                 float2 uv:TEXCOORD0;
                 float3 wn:TEXCOORD1;
                 float3 wp:TEXCOORD2;
+                half4 vc:TEXCOORD3;
             };
 
             v2f vert(appdata v)
@@ -59,13 +85,16 @@ Shader "NZone/Diffuse"
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 o.wn = UnityObjectToWorldNormal(v.normal);
                 o.wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.vc = v.color;
                 return o;
             }
 
             half4 frag(v2f i) : SV_Target
             {
                 half4 tex = tex2D(_MainTex, i.uv);
-                half3 albedo = tex.rgb * _Color.rgb;
+                half3 albedo = tex.rgb * _Color.rgb * _DiffuseScale;
+                half ao = i.vc.r;            // vertex AO (1 = none)
+                half thick = i.vc.g;         // SSS thickness (1 = thin)
 
                 float3 n = normalize(i.wn);
                 float3 viewVec = _WorldSpaceCameraPos - i.wp;
@@ -73,48 +102,106 @@ Shader "NZone/Diffuse"
                 float3 v = viewVec / max(dist, 0.001);
                 // Fixed sun, matching the directional light GameBootstrap sets.
                 float3 sun = float3(0.458, 0.814, 0.356);
-
-                // Hemisphere ambient: sky blue above, warm bounce below.
-                // This is the brightness floor — the darkest possible
-                // surface still gets ~0.36 warm ambient, never black.
-                half hemiT = n.y * 0.5 + 0.5;
-                half3 ambient = lerp(half3(0.36, 0.31, 0.24),
-                                     half3(0.40, 0.50, 0.64), hemiT);
-
-                // Wrap diffuse: light wraps 0.4 past the terminator,
-                // smoothstep-shaped so faces/ground shade softly.
                 half ndl = dot(n, sun);
-                half wrap = saturate((ndl + 0.4) / 1.4);
-                half diff = wrap * wrap * (3.0 - 2.0 * wrap);
-                half3 sunCol = half3(1.08, 0.99, 0.84);
-                half3 col = albedo * (ambient + sunCol * (diff * 0.68));
-
-                // Sun glint (Blinn-Phong). Texture luminance modulates
-                // it so water/metal sparkle where the texture is bright.
-                float3 h = normalize(sun + v);
-                half ndh = saturate(dot(n, h));
-                half lum = dot(albedo, half3(0.299, 0.587, 0.114));
-                half spec = pow(ndh, _Gloss) * _Specular
-                          * (0.65 + 0.7 * lum) * (0.25 + 0.75 * diff);
-                col += sunCol * spec;
-
-                // Fresnel sky reflection / rim: grazing angles pick up
-                // sky colour, much stronger on glossy surfaces (water,
-                // metal, glass) than on matte cloth or skin.
                 half ndv = saturate(dot(n, v));
                 half fres = 1.0 - ndv;
                 fres = fres * fres * fres;
-                col += half3(0.45, 0.62, 0.82) * fres * (0.06 + 0.30 * _Specular);
 
-                // Gentle photographic grade.
-                col *= 1.14; // exposure
+                // Hemisphere ambient: sky blue above, warm bounce
+                // below. Lower than before so faces keep modelling;
+                // still a floor — never black. AO darkens ambient
+                // more than direct sun (contact shadow).
+                half hemiT = n.y * 0.5 + 0.5;
+                half3 ambient = lerp(half3(0.30, 0.27, 0.22),
+                                     half3(0.36, 0.44, 0.57), hemiT);
+
+                // Coloured wrap diffuse: per-channel wrap makes the
+                // terminator glow warm on skin (red scatters
+                // furthest); grey wrap elsewhere = soft Lambert.
+                half3 wrapRGB = _WrapRGB.rgb;
+                half3 diffRGB = saturate((ndl + wrapRGB) / (1.0 + wrapRGB));
+                diffRGB = diffRGB * diffRGB * (3.0 - 2.0 * diffRGB);
+                half3 sunCol = half3(1.08, 0.99, 0.84);
+                half3 col = albedo * (ambient * ao
+                            + sunCol * diffRGB * (0.72 * (0.55 + 0.45 * ao)));
+
+                float3 h = normalize(sun + v);
+                half ndh = saturate(dot(n, h));
+                half diffGate = 0.25 + 0.75 * saturate(ndl * 0.5 + 0.5);
+
+                if (_HairAniso > 0.01)
+                {
+                    // Kajiya-Kay: strands flow downward, tangent
+                    // derived from the normal (no attribute needed).
+                    // Two lobes: primary near-white, secondary
+                    // tinted by hair colour; strand jitter from the
+                    // hair texture luminance breaks the band up.
+                    float3 up = abs(n.y) > 0.92 ? float3(0, 0, 1)
+                                                : float3(0, 1, 0);
+                    float3 t = normalize(cross(n, cross(up, n)));
+                    half lum = dot(tex.rgb, half3(0.299, 0.587, 0.114));
+                    float3 t1 = normalize(t - 0.18 * n
+                                          + (lum - 0.5) * 0.35 * n);
+                    float3 t2 = normalize(t + 0.10 * n);
+                    half s1 = sqrt(saturate(1.0 - dot(t1, h) * dot(t1, h)));
+                    half s2 = sqrt(saturate(1.0 - dot(t2, h) * dot(t2, h)));
+                    col += sunCol * (pow(s1, 42.0) * 0.34
+                          + albedo * pow(s2, 12.0) * 0.55) * diffGate;
+                }
+                else if (_Surface.y > 0.01)
+                {
+                    // Skin/lips/eyes: dual-lobe specular — broad
+                    // sheen + tight oil glint, white (dielectric).
+                    half spec = (0.10 * pow(ndh, 8.0)
+                               + _Specular * pow(ndh, _Gloss)) * diffGate;
+                    col += sunCol * _SpecColor.rgb * spec;
+                    // Backlight translucency: light through thin
+                    // parts (ears, nose edge, fingers) glows red.
+                    float3 hd = normalize(sun + n * 0.4);
+                    half trans = saturate(dot(v, -hd));
+                    trans *= trans; trans *= trans;      // pow4
+                    half thin = (0.30 + 0.70 * fres) * thick;
+                    col += half3(0.55, 0.14, 0.07)
+                         * trans * thin * _Surface.y;
+                }
+                else
+                {
+                    // Sun glint (Blinn-Phong), spec colour per
+                    // material (white dielectric, tinted metal).
+                    half spec = pow(ndh, _Gloss) * _Specular * diffGate;
+                    col += sunCol * _SpecColor.rgb * spec;
+                }
+
+                // Cloth sheen: fabric brightens at grazing angles
+                // with desaturated albedo — fibres, not plastic.
+                if (_Surface.z > 0.01)
+                {
+                    half sheen = fres * fres
+                               * saturate(ndl * 0.5 + 0.5) * _Surface.z;
+                    col += lerp(albedo, half3(1, 1, 1), 0.45)
+                         * sheen * 0.30;
+                }
+
+                // Fresnel sky reflection / rim, scaled per material
+                // (strong on eyes/metal/water, weak on skin/cloth);
+                // warmed on skin so rims don't go blue-grey.
+                half3 fresCol = lerp(half3(0.45, 0.62, 0.82),
+                                     half3(0.72, 0.55, 0.42),
+                                     saturate(_Surface.y * 1.6));
+                col += fresCol * fres * (0.05 + 0.30 * _Specular)
+                     * _Surface.w;
+
+                // Gentle photographic grade (softened: the old
+                // exposure/saturation pushed skin and jackets to
+                // toy colours).
+                col *= 1.06; // exposure
                 half gLum = dot(col, half3(0.299, 0.587, 0.114));
-                // Split tone: cool shadows, warm highlights.
-                col *= lerp(half3(0.97, 1.0, 1.05), half3(1.05, 1.0, 0.93),
+                // Split tone: slightly cool shadows, warm highlights.
+                col *= lerp(half3(0.985, 1.0, 1.03), half3(1.04, 1.0, 0.94),
                             saturate(gLum));
-                col = lerp(half3(gLum, gLum, gLum), col, 1.12); // saturation
+                col = lerp(half3(gLum, gLum, gLum), col, 1.05); // saturation
                 half3 sc = saturate(col);
-                col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.30); // S-curve
+                col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.24); // S-curve
 
                 // Height-aware fog with sun inscatter: denser near the
                 // ground, warm glow when looking toward the sun, capped
@@ -136,6 +223,11 @@ Shader "NZone/Diffuse"
                 float2 sp = i.pos.xy / _ScreenParams.xy - 0.5;
                 sp.x *= _ScreenParams.x / _ScreenParams.y;
                 col *= 1.0 - 0.16 * saturate((dot(sp, sp) - 0.18) / 0.75);
+
+                // Hash dither (~1/255) kills banding on smooth skin.
+                half dith = frac(sin(dot(i.pos.xy,
+                    float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+                col += dith * (1.0 / 255.0);
 
                 return half4(col, tex.a * _Color.a);
             }

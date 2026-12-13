@@ -46,3 +46,4 @@ Thumbs.db
 
 # This VM's local machine paths (not for other machines)
 # (SetupAndroidPaths.cs reads ~/Android paths only on this VM)
+__pycache__/

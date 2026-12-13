@@ -39,6 +39,7 @@ public class WeaponSystem : MonoBehaviour
     float lastShotTime;
     float reloadEndTime;
     Camera cam;
+    CharacterAnimator bodyAnim;   // recoil impulse (lazy: model built later)
 
     void Awake()
     {
@@ -68,6 +69,9 @@ public class WeaponSystem : MonoBehaviour
         if (isPlayer) AntiCheat.Instance?.NotifyShotFired(Current);
         // Sound + haptics: own gun is 2D, bot guns are spatial.
         NZoneAudio.PlayGunshot(Current.type, origin, isPlayer);
+        // Visible recoil through the body animator (player + bots).
+        if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
+        if (bodyAnim != null) bodyAnim.OnFire();
         if (isPlayer) NZoneHaptics.Shoot(Current.type == WeaponType.Sniper);
         // Modest mobile aim assist (player only, centre direction
         // before pellet spread): bend toward a bot the player is

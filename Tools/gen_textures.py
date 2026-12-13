@@ -729,16 +729,16 @@ def denim():
 def skin_tex():
     s = 512
     t = 0.5 * fbm(s, 5, 5, 201) + 0.3 * fbm(s, 30, 4, 202) + 0.2 * fbm(s, 110, 3, 203)
-    arr = ramp(t, [(0, '#d9b08c'), (.45, '#e8c4a0'), (.78, '#f2d6b4'), (1, '#f9e6ca')]).astype(float)
+    arr = ramp(t, [(0, '#bfb2a6'), (.45, '#d3c6b8'), (.78, '#e2d6c8'), (1, '#eee2d4')]).astype(float)  # neutral: engine tints true tone
     blush = smoothstep(0.6, 0.9, fbm(s, 7, 4, 204))
-    arr = blend_color(arr, blush, hx('#e0a488'), 0.35)                  # blood-flow mottling
+    arr = blend_color(arr, blush, hx('#d8a58e'), 0.30)                  # blood-flow mottling
     vein = smoothstep(0.72, 0.95, fbm(s, 14, 4, 205))
-    arr = blend_color(arr, vein, hx('#c4a294'), 0.28)
+    arr = blend_color(arr, vein, hx('#b8a8a4'), 0.24)
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    img = speckle(img, 5200, [hx('#cfa37e'), hx('#fbe9d2'), hx('#dcae8c')],
+    img = speckle(img, 5200, [hx('#c9b8a8'), hx('#fbf4ea'), hx('#d8c4b2')],
                   0.5, 1.5, seed=206, alpha=80)                         # pores
-    img = speckle(img, 220, [hx('#b98a64')], 0.8, 1.8, seed=207, alpha=90)  # freckle-ish
-    img = cracks(img, 26, seed=208, color=(196, 152, 122), alpha=60,
+    img = speckle(img, 220, [hx('#a89078')], 0.8, 1.8, seed=207, alpha=80)  # freckle-ish
+    img = cracks(img, 26, seed=208, color=(178, 160, 146), alpha=55,
                  steps=(5, 11), step_len=(8, 20))                       # fine creases
     save(grain(img, 3.5, 209), 'skin.png')
 
@@ -750,8 +750,9 @@ def hair_tex():
     t = np.clip(0.26 + 0.42 * strand + 0.24 * strand2
                 + 0.3 * (fbm(s, 30, 3, 213, cells_y=3) - 0.5), 0, 1)
     arr = ramp(t, [(0, '#232326'), (.45, '#4c4c50'), (.78, '#7e7e84'), (1, '#acacb2')]).astype(float)
-    sheen = np.exp(-((ys / s - 0.38) ** 2) / (2 * 0.13 ** 2))           # soft sheen band
-    arr = shade_mul(arr, 0.92 + 0.22 * sheen)
+    # root (top of texture = crown) darker, tips lighter; the
+    # anisotropic shader highlight replaces the old baked sheen band
+    arr = shade_mul(arr, 0.68 + 0.42 * (ys / s))
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
     img = streaks(img, 5200, [hx('#262628'), hx('#c6c6ca'), hx('#747478')],
                   length=(40, 150), width=1, seed=214, alpha=95, angle=90, spread=5)
@@ -1183,7 +1184,7 @@ def sky():
     save(img, 'sky.png')
 
 # ---------- clothing / gear detail (neutral, tintable) ----------
-def _cloth_base(s, seed, tone=206, weave=3):
+def _cloth_base(s, seed, tone=172, weave=3):
     ys, xs = np.mgrid[0:s, 0:s].astype(float)
     n = 0.55 * fbm(s, 7, 4, seed) + 0.45 * fbm(s, 42, 3, seed + 1)
     w = ((xs // weave + ys // weave) % 2) * 0.5
@@ -1191,11 +1192,9 @@ def _cloth_base(s, seed, tone=206, weave=3):
     lo = tone * 0.62; hi = min(255, tone * 1.16)
     arr = ramp(t, [(0, '#%02x%02x%02x' % ((int(lo),) * 3)),
                    (1, '#%02x%02x%02x' % ((int(hi),) * 3))]).astype(float)
-    # cylindrical form shading: darker toward wrap edges, light centre-front
-    form = 0.80 + 0.26 * np.exp(-((xs / s - 0.5) ** 2) / (2 * 0.30 ** 2))
-    arr = shade_mul(arr, form)
-    # soft vertical fold bands
-    fold = 0.94 + 0.09 * np.sin(2 * np.pi * xs * 5 / s + 4 * fbm(s, 4, 3, seed + 2, cells_y=2))
+    # no baked cylindrical form shading (double-shades vs the sun);
+    # occlusion + fold bands only, stronger for distance read
+    fold = 0.90 + 0.16 * np.sin(2 * np.pi * xs * 5 / s + 4 * fbm(s, 4, 3, seed + 2, cells_y=2))
     arr = shade_mul(arr, fold)
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 
@@ -1492,8 +1491,14 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
               nose_w, lip, lip_full, blush, stubble, seed, iris='#3a2415',
               cheek=0.5, jaw_shadow=0.35, asym=1.2, freckles=0, mole=None,
               age=0.0, mouth_tilt=0.012):
+    # Realistic-humans pass: landmarks are ANATOMICAL. The head UV
+    # remap (MeshGen.Head) gives the front 90 degrees ~40% of the
+    # texture width, so eye centres sit at +-68px (interpupil
+    # 0.062m), eye line at y=257 (halfway crown-chin), nose base
+    # ~326, mouth ~356. Painted directional shading is halved;
+    # angle-true AO stays. Eyes/ears are geometry now — sockets,
+    # lash line and fold are painted, eyeballs are separate.
     SS = 3; s = 512 * SS
-    eye_w *= 1.18; eye_h *= 1.28; brow_t *= 1.18
     rng = np.random.default_rng(seed)
     skin_c = hx(skin)
     shadow = tuple(int(v * 0.82) for v in skin_c)
@@ -1501,8 +1506,8 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
     lite = tuple(min(255, int(v * 1.09 + 10)) for v in skin_c)
     # base with mottled skin: blood-flow blotches, forehead/nose sheen zones
     ys, xs = np.mgrid[0:512, 0:512].astype(float)
-    shade = 1.0 - 0.22 * ((xs - 256) / 300) ** 2 - 0.14 * np.clip((ys - 330) / 182, 0, 1) \
-            + 0.05 * np.exp(-((ys - 150) ** 2) / (2 * 90 ** 2))
+    shade = 1.0 - 0.13 * ((xs - 256) / 320) ** 2 - 0.10 * np.clip((ys - 360) / 152, 0, 1) \
+            + 0.03 * np.exp(-((ys - 150) ** 2) / (2 * 90 ** 2))
     base = np.array(skin_c)[None, None, :] * shade[..., None]
     mottle = fbm(512, 18, 4, seed + 31)
     base = blend_color(base, smoothstep(0.55, 0.9, mottle),
@@ -1520,62 +1525,53 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
         if blur: im = im.filter(ImageFilter.GaussianBlur(blur * SS))
         img = Image.alpha_composite(img, im)
 
-    # ears
-    for ex in (110, 402):
-        im, d = layer()
-        d.ellipse([L(ex - 16), L(230), L(ex + 16), L(286)], fill=shadow + (150,))
-        d.ellipse([L(ex - 11), L(238), L(ex + 11), L(278)], fill=skin_c + (210,))
-        d.arc([L(ex - 7), L(244), L(ex + 7), L(270)], 300, 130, fill=deep + (64,), width=int(2.2 * SS))
-        d.ellipse([L(ex - 3), L(254), L(ex + 4), L(266)], fill=shadow + (110,))
-        comp(im, 2.4)
-
     # face-plane modelling: forehead, cheekbones, temples, jaw, chin
     im, d = layer()
-    d.ellipse([L(176), L(92), L(336), L(212)], fill=lite + (84,))
-    for cx, sc in [(256 - 78, 1.0), (256 + 78, 0.92)]:                   # slight asymmetry
-        d.ellipse([L(cx - 44), L(236), L(cx + 44), L(306)], fill=lite + (int(52 * sc),))
-        d.ellipse([L(cx - 40), L(292), L(cx + 40), L(350)], fill=shadow + (int(48 * cheek * sc),))
-        d.ellipse([L(cx - 30), L(300), L(cx + 30), L(356)], fill=shadow + (int(30 * cheek),))
-    d.ellipse([L(194), L(356), L(318), L(432)], fill=shadow + (int(112 * jaw_shadow),))
-    d.ellipse([L(228), L(338), L(284), L(386)], fill=lite + (44,))
-    for tx in (166, 346):
-        d.ellipse([L(tx - 30), L(148), L(tx + 30), L(252)], fill=shadow + (42,))
-    d.ellipse([L(214), L(120), L(298), L(176)], fill=lite + (40,))      # forehead sheen
+    d.ellipse([L(150), L(70), L(362), L(222)], fill=lite + (52,))
+    for cx, sc in [(256 - 108, 1.0), (256 + 108, 0.92)]:                 # cheekbones
+        d.ellipse([L(cx - 52), L(268), L(cx + 52), L(340)], fill=lite + (int(40 * sc),))
+        d.ellipse([L(cx - 48), L(326), L(cx + 48), L(386)], fill=shadow + (int(44 * cheek * sc),))
+        d.ellipse([L(cx - 36), L(334), L(cx + 36), L(392)], fill=shadow + (int(28 * cheek),))
+    d.ellipse([L(180), L(398), L(332), L(472)], fill=shadow + (int(112 * jaw_shadow),))
+    d.ellipse([L(220), L(380), L(292), L(430)], fill=lite + (36,))
+    for tx in (138, 374):
+        d.ellipse([L(tx - 34), L(150), L(tx + 34), L(272)], fill=shadow + (40,))
+    d.ellipse([L(200), L(108), L(312), L(182)], fill=lite + (30,))      # forehead sheen
     comp(im, 16)
 
     if blush:
         im, d = layer()
-        for cx in (256 - 72, 256 + 72):
-            d.ellipse([L(cx - 36), L(258), L(cx + 36), L(302)], fill=(224, 124, 104, 54))
-            d.ellipse([L(cx - 20), L(268), L(cx + 20), L(294)], fill=(232, 140, 116, 36))
+        for cx in (256 - 100, 256 + 100):
+            d.ellipse([L(cx - 42), L(292), L(cx + 42), L(338)], fill=(216, 118, 100, 44))
+            d.ellipse([L(cx - 24), L(302), L(cx + 24), L(330)], fill=(224, 132, 110, 30))
         comp(im, 12)
 
     # nasolabial folds + chin crease (depth scales with age)
     im, d = layer()
     fold_a = int(46 + 70 * age)
     for sgn in (-1, 1):
-        pts = [(256 + sgn * (nose_w + 12 + k * 3.2), 282 + k * 6.4) for k in range(7)]
+        pts = [(256 + sgn * (nose_w + 10 + k * 3.4), 326 + k * 6.6) for k in range(7)]
         d.line([(L(x), L(y)) for x, y in pts], fill=shadow + (fold_a,), width=int(3 * SS), joint='curve')
         pts2 = [(x + sgn * 4, y + 2) for x, y in pts]
         d.line([(L(x), L(y)) for x, y in pts2], fill=lite + (int(fold_a * 0.55),),
                width=int(2.4 * SS), joint='curve')
-    d.arc([L(232), L(340), L(280), L(372)], 20, 160, fill=shadow + (int(40 + 40 * age),),
+    d.arc([L(228), L(384), L(284), L(418)], 20, 160, fill=shadow + (int(40 + 40 * age),),
           width=int(2.6 * SS))
     if age > 0.25:  # forehead lines + crow's feet
-        for k, fy in enumerate((138, 154, 170)):
+        for k, fy in enumerate((150, 166, 182)):
             d.arc([L(196 + k * 8), L(fy - 16), L(316 - k * 8), L(fy + 22)], 195, 345,
                   fill=shadow + (int(52 * age),), width=int(2.2 * SS))
         for sgn in (-1, 1):
             ex = 256 + sgn * (eye_dx + eye_w * 0.55)
             for k in range(3):
-                d.line([L(ex), L(210 + k * 6), L(ex + sgn * 17), L(204 + k * 8)],
+                d.line([L(ex), L(252 + k * 6), L(ex + sgn * 17), L(246 + k * 8)],
                        fill=shadow + (int(66 * age),), width=int(1.9 * SS))
     comp(im, 3.2)
 
     # eye sockets, under-eye / tear trough
     im, d = layer()
     for sgn in (-1, 1):
-        ex = 256 + sgn * eye_dx; ey = 215 + (asym if sgn < 0 else -asym * 0.6)
+        ex = 256 + sgn * eye_dx; ey = 257 + (asym if sgn < 0 else -asym * 0.6)
         d.ellipse([L(ex - eye_w * 0.74), L(ey - eye_h * 1.3), L(ex + eye_w * 0.74), L(ey + eye_h * 1.1)],
                   fill=shadow + (62,))
         d.arc([L(ex - eye_w * 0.44), L(ey + eye_h * 0.28), L(ex + eye_w * 0.44), L(ey + eye_h * 1.25)],
@@ -1586,105 +1582,76 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
 
     # nose modelling
     im, d = layer()
-    d.polygon([(L(256 - 7), L(220)), (L(256 + 7), L(220)), (L(256 + 9), L(262)), (L(256 - 9), L(262))],
+    d.polygon([(L(256 - 8), L(262)), (L(256 + 8), L(262)), (L(256 + 10), L(304)), (L(256 - 10), L(304))],
               fill=lite + (84,))
     for sgn in (-1, 1):
-        d.polygon([(L(256 + sgn * 8), L(224)), (L(256 + sgn * (nose_w * 0.62)), L(268)),
-                   (L(256 + sgn * (nose_w * 0.98)), L(284)), (L(256 + sgn * 10), L(276))],
+        d.polygon([(L(256 + sgn * 9), L(266)), (L(256 + sgn * (nose_w * 0.62)), L(310)),
+                   (L(256 + sgn * (nose_w * 0.98)), L(326)), (L(256 + sgn * 11), L(318))],
                   fill=shadow + (76,))
-    d.ellipse([L(256 - 13), L(256), L(256 + 13), L(282)], fill=lite + (62,))
-    d.ellipse([L(256 - 7), L(262), L(256 + 7), L(276)], fill=lite + (54,))   # tip sheen
+    d.ellipse([L(256 - 15), L(298), L(256 + 15), L(326)], fill=lite + (54,))
+    d.ellipse([L(256 - 8), L(304), L(256 + 8), L(320)], fill=lite + (46,))   # tip sheen
     comp(im, 5)
     im, d = layer()
     for sgn in (-1, 1):
-        d.ellipse([L(256 + sgn * nose_w - 11), L(266), L(256 + sgn * nose_w + 11), L(290)],
+        d.ellipse([L(256 + sgn * nose_w - 13), L(308), L(256 + sgn * nose_w + 13), L(334)],
                   fill=shadow + (70,))
-        d.arc([L(256 + sgn * nose_w - 12), L(264), L(256 + sgn * nose_w + 12), L(292)],
+        d.arc([L(256 + sgn * nose_w - 14), L(306), L(256 + sgn * nose_w + 14), L(336)],
               300 if sgn < 0 else 150, 90 if sgn < 0 else 240,
               fill=deep + (96,), width=int(2.4 * SS))                        # alar crease
     comp(im, 3.2)
     im, d = layer()
     for sgn in (-1, 1):
-        nx = 256 + sgn * nose_w * 0.52
-        d.ellipse([L(nx - 5.4), L(276), L(nx + 5.4), L(284)], fill=deep + (205,))
-        d.ellipse([L(nx - 5.4), L(273), L(nx + 5.4), L(278)], fill=lite + (70,))  # nostril rim light
-    d.ellipse([L(256 - nose_w * 0.82), L(284), L(256 + nose_w * 0.82), L(295)], fill=shadow + (72,))
+        nx = 256 + sgn * nose_w * 0.68
+        d.ellipse([L(nx - 6.4), L(318), L(nx + 6.4), L(328)], fill=deep + (215,))
+        d.ellipse([L(nx - 6.4), L(315), L(nx + 6.4), L(321)], fill=lite + (64,))  # nostril rim light
+    d.ellipse([L(256 - nose_w * 0.9), L(328), L(256 + nose_w * 0.9), L(340)], fill=shadow + (72,))
     comp(im, 2.0)
 
-    # eyes (slightly asymmetric)
+    # eye sockets: painted AO, lash line, lid fold and waterline
+    # only — the eyeball itself is geometry (moving catchlight,
+    # blink). A dark socket ring behind the eyeball sells depth.
     for sgn in (-1, 1):
         ex = 256 + sgn * eye_dx
-        ey = 215 + (asym if sgn < 0 else -asym * 0.6)
+        ey = 257 + (asym if sgn < 0 else -asym * 0.6)
         ew = eye_w * (1.0 if sgn < 0 else 0.965)
         eh = eye_h * (1.0 if sgn < 0 else 0.95)
-        mask = Image.new('L', (s, s), 0); md = ImageDraw.Draw(mask)
+        im, d = layer()
+        # socket shadow ellipse behind the eyeball
+        d.ellipse([L(ex - ew * 0.62), L(ey - eh * 0.95),
+                   L(ex + ew * 0.62), L(ey + eh * 0.95)],
+                  fill=deep + (120,))
+        d.ellipse([L(ex - ew * 0.52), L(ey - eh * 0.80),
+                   L(ex + ew * 0.52), L(ey + eh * 0.80)],
+                  fill=shadow + (90,))
+        comp(im, 2.2)
+        im, d = layer()
         pts_top, pts_bot = [], []
         for k in range(25):
             f = k / 24; x = ex - ew / 2 + f * ew
             bulge = math.sin(f * math.pi) ** 0.75
             pts_top.append((L(x), L(ey - eh * 0.62 * bulge)))
             pts_bot.append((L(x), L(ey + eh * 0.42 * bulge)))
-        md.polygon(pts_top + pts_bot[::-1], fill=255)
-        eye_im = Image.new('RGBA', (s, s), (0, 0, 0, 0)); ed = ImageDraw.Draw(eye_im)
-        # sclera: warm off-white, shaded at corners, faint veins
-        ed.rectangle([0, 0, s, s], fill=(243, 238, 231, 255))
-        for cxx in (ex - ew * 0.5, ex + ew * 0.5):
-            ed.ellipse([L(cxx - 13), L(ey - eh * 0.7), L(cxx + 13), L(ey + eh * 0.7)],
-                       fill=(226, 204, 192, 190))
-        for _ in range(7):
-            vx = ex + rng.uniform(-ew * 0.48, ew * 0.48); vy = ey + rng.uniform(-eh * 0.3, eh * 0.3)
-            ed.line([L(vx), L(vy), L(vx + rng.uniform(-9, 9)), L(vy + rng.uniform(-3, 3))],
-                    fill=(206, 150, 142, 90), width=max(1, int(0.9 * SS)))
-        ir = eh * 0.62; iris_c = hx(iris)
-        ed.ellipse([L(ex - ir), L(ey - ir), L(ex + ir), L(ey + ir)], fill=iris_c + (255,))
-        ed.ellipse([L(ex - ir), L(ey - ir), L(ex + ir), L(ey + ir)],
-                   outline=tuple(int(v * 0.42) for v in iris_c) + (255,), width=int(3 * SS))  # limbal ring
-        for ang in range(0, 360, 13):
-            a = math.radians(ang + rng.uniform(-4, 4))
-            ed.line([L(ex + ir * 0.34 * math.cos(a)), L(ey + ir * 0.34 * math.sin(a)),
-                     L(ex + ir * 0.9 * math.cos(a)), L(ey + ir * 0.9 * math.sin(a))],
-                    fill=tuple(min(255, int(v * 1.6 + 20)) for v in iris_c) + (105,),
-                    width=int(1.5 * SS))
-        pr = ir * 0.46
-        ed.ellipse([L(ex - pr), L(ey - pr), L(ex + pr), L(ey + pr)], fill=(10, 8, 7, 255))
-        # upper-lid shadow cast across top of iris/sclera
-        ed.pieslice([L(ex - ew * 0.55), L(ey - eh * 1.5), L(ex + ew * 0.55), L(ey + eh * 0.55)],
-                    180, 360, fill=(70, 48, 38, 105))
-        ix = ex - sgn * ew * 0.46
-        ed.ellipse([L(ix - 5), L(ey - 3.5), L(ix + 5), L(ey + 3.5)], fill=(212, 146, 136, 170))
-        # moisture: catchlights + lower waterline glint
-        ed.ellipse([L(ex + ir * 0.16), L(ey - ir * 0.54), L(ex + ir * 0.5), L(ey - ir * 0.2)],
-                   fill=(255, 255, 255, 240))
-        ed.ellipse([L(ex - ir * 0.56), L(ey + ir * 0.28), L(ex - ir * 0.3), L(ey + ir * 0.54)],
-                   fill=(255, 255, 255, 95))
-        eye_im.putalpha(mask)
-        img = Image.alpha_composite(img, eye_im)
-        im, d = layer()
         # eyelid fold shadow above crease
         fold = [(L(ex - ew * 0.46 + (k / 20) * ew * 0.92),
-                 L(ey - eh * 1.02 - math.sin(k / 20 * math.pi) * eh * 0.4)) for k in range(21)]
-        d.line(fold, fill=shadow + (86,), width=int(5 * SS))
+                 L(ey - eh * 1.05 - math.sin(k / 20 * math.pi) * eh * 0.4)) for k in range(21)]
+        d.line(fold, fill=shadow + (80,), width=int(5 * SS))
         crease = [(L(ex - ew * 0.42 + (k / 20) * ew * 0.84),
-                   L(ey - eh * 0.94 - math.sin(k / 20 * math.pi) * eh * 0.34)) for k in range(21)]
-        d.line(crease, fill=deep + (140,), width=int(2.1 * SS))
+                   L(ey - eh * 0.97 - math.sin(k / 20 * math.pi) * eh * 0.34)) for k in range(21)]
+        d.line(crease, fill=deep + (130,), width=int(2.1 * SS))
         # lash line + individual lashes
-        lash_w = 5.4 if female else 4.0
-        d.line(pts_top, fill=(32, 21, 15, 255), width=int(lash_w * SS), joint='curve')
+        lash_w = 5.0 if female else 3.8
+        d.line(pts_top, fill=(30, 20, 14, 255), width=int(lash_w * SS), joint='curve')
         n_lash = 26 if female else 18
         for k in range(n_lash):
             f = 0.06 + 0.88 * k / max(n_lash - 1, 1)
             x = ex - ew / 2 + f * ew
             y = ey - eh * 0.62 * math.sin(f * math.pi) ** 0.75
-            ll = (7.5 if female else 4.6) * (0.55 + 0.65 * math.sin(f * math.pi)) \
+            ll = (7.0 if female else 4.4) * (0.55 + 0.65 * math.sin(f * math.pi)) \
                 * rng.uniform(0.8, 1.2)
             out = (f - 0.5) * 2 * sgn
             d.line([L(x), L(y), L(x + out * ll * 0.42), L(y - ll)],
-                   fill=(28, 19, 13, 225), width=int(1.6 * SS))
-        d.line(pts_bot, fill=tuple(int(v * 0.7) for v in skin_c) + (175,), width=int(2 * SS))
-        # lower waterline highlight
-        wl = [(L(ex - ew * 0.36 + (k / 16) * ew * 0.72),
-               L(ey + eh * 0.40 * math.sin((0.14 + 0.72 * k / 16) * math.pi))) for k in range(17)]
-        d.line(wl, fill=(250, 240, 232, 130), width=int(1.6 * SS))
+                   fill=(26, 18, 12, 225), width=int(1.6 * SS))
+        d.line(pts_bot, fill=tuple(int(v * 0.68) for v in skin_c) + (175,), width=int(2 * SS))
         comp(im, 0.65)
 
     # brows: hundreds of individual hair strokes along an asymmetric curve
@@ -1692,7 +1659,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
     brow_base = (44, 30, 20) if female else (34, 24, 16)
     for sgn in (-1, 1):
         ex = 256 + sgn * eye_dx
-        ey = 215 + (asym if sgn < 0 else -asym * 0.6)
+        ey = 257 + (asym if sgn < 0 else -asym * 0.6)
         arch = brow_arch * (1.0 if sgn < 0 else 0.88)
         for _ in range(520):
             f = rng.random() ** 0.92                       # inner -> outer
@@ -1703,20 +1670,21 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
             hl = rng.uniform(5, 10.5)
             ang = math.radians(sgn * rng.uniform(18, 52) - 90 + f * sgn * 38)
             c = tuple(min(255, int(v * rng.uniform(0.75, 1.45))) for v in brow_base)
+            taper = math.sin(min(1.0, f * 1.15) * math.pi * 0.62 + 0.12)
             d.line([L(x), L(y), L(x + hl * math.cos(ang)), L(y + hl * math.sin(ang))],
-                   fill=c + (int(rng.uniform(150, 255)),), width=int(1.7 * SS))
+                   fill=c + (int(rng.uniform(150, 255) * taper),), width=int(1.7 * SS))
     comp(im, 0.8)
 
     # lips with tilt, vertical wrinkles, sheen
     lip_c = hx(lip); lip_dark = tuple(int(v * 0.6) for v in lip_c)
     lip_lite = tuple(min(255, int(v * 1.2 + 16)) for v in lip_c)
-    mw = 37 + lip_full * 8; my = 320
+    mw = 50 + lip_full * 8; my = 356
     def tilt_y(x, y): return y + (x - 256) * mouth_tilt
     im, d = layer()
     d.ellipse([L(256 - mw * 0.7), L(my + 13 + lip_full * 5), L(256 + mw * 0.7), L(my + 27 + lip_full * 5)],
               fill=shadow + (62,))
-    d.line([L(252), L(296), L(252), L(my - 12)], fill=shadow + (56,), width=int(2.4 * SS))
-    d.line([L(260), L(296), L(260), L(my - 12)], fill=shadow + (56,), width=int(2.4 * SS))
+    d.line([L(250), L(338), L(250), L(my - 12)], fill=shadow + (50,), width=int(2.4 * SS))
+    d.line([L(262), L(338), L(262), L(my - 12)], fill=shadow + (50,), width=int(2.4 * SS))
     comp(im, 4)
     im, d = layer()
     upper_h = 8 + lip_full * 4.5; lower_h = 10 + lip_full * 6
@@ -1756,16 +1724,16 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
     if stubble:
         im, d = layer()
         for _ in range(7200):
-            x = rng.normal(256, 64); y = rng.uniform(290, 402)
+            x = rng.normal(256, 80); y = rng.uniform(334, 450)
             if abs(x - 256) < mw + 5 and abs(y - my) < 18: continue
-            jaw = np.clip((y - 298) / 82, 0.14, 1)
+            jaw = np.clip((y - 342) / 88, 0.14, 1)
             if rng.random() > jaw: continue
             a = int(rng.uniform(60, 160))
             d.line([L(x), L(y), L(x + rng.uniform(-1.2, 1.2)), L(y + rng.uniform(1.6, 3))],
                    fill=(36, 29, 23, a), width=int(1.1 * SS))
         comp(im, 0.7)
         im, d = layer()  # beard shadow wash
-        d.ellipse([L(188), L(300), L(324), L(416)], fill=(52, 42, 34, 52))
+        d.ellipse([L(172), L(344), L(340), L(464)], fill=(52, 42, 34, 48))
         comp(im, 14)
 
     # pores (denser on nose/cheeks/forehead), freckles, mole
@@ -1773,9 +1741,9 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
     for _ in range(3600):
         zone = rng.random()
         if zone < 0.34:
-            x, y = rng.normal(256, 26), rng.normal(262, 30)
+            x, y = rng.normal(256, 30), rng.normal(306, 32)
         elif zone < 0.72:
-            x = 256 + rng.choice([-1, 1]) * rng.normal(72, 30); y = rng.normal(272, 34)
+            x = 256 + rng.choice([-1, 1]) * rng.normal(100, 34); y = rng.normal(314, 36)
         else:
             x, y = rng.normal(256, 62), rng.normal(150, 42)
         c = shadow if rng.random() < 0.62 else lite
@@ -1784,7 +1752,7 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
     if freckles:
         im, d = layer()
         for _ in range(freckles):
-            x = rng.normal(256, 58); y = rng.normal(268, 20)
+            x = rng.normal(256, 74); y = rng.normal(312, 22)
             r = rng.uniform(0.7, 1.5)
             d.ellipse([L(x - r), L(y - r), L(x + r), L(y + r)],
                       fill=(130, 88, 58, int(rng.uniform(34, 78))))
@@ -1799,31 +1767,67 @@ def draw_face(name, skin, female, eye_dx, eye_w, eye_h, brow_t, brow_arch,
         comp(im, 0.9)
 
     im, d = layer()  # hairline shadow arc + under-jaw shadow
-    d.arc([L(150), L(28), L(362), L(238)], 185, 355,
+    d.arc([L(124), L(6), L(388), L(208)], 185, 355,
           fill=deep + (96,), width=int(13 * SS))
-    d.ellipse([L(178), L(392), L(334), L(478)], fill=deep + (88,))
-    d.ellipse([L(150), L(430), L(362), L(512)], fill=deep + (64,))
+    d.ellipse([L(168), L(432), L(344), L(510)], fill=deep + (84,))
+    d.ellipse([L(140), L(466), L(372), L(530)], fill=deep + (60,))
     comp(im, 9)
     img = img.resize((512, 512), Image.LANCZOS).convert('RGB')
-    img = img.filter(ImageFilter.GaussianBlur(0.24))
+    img = img.filter(ImageFilter.GaussianBlur(0.15))
     img = grain(img, 2.6, seed + 40)
     save(img, name)
 
 def faces():
-    # female: arched brows, fuller lips, blush; each face distinct
-    draw_face('face_f1.png', '#c98d64', True,  52, 46, 17, 5.2, 9,  17, '#b45a52', 1.0,
-              True, False, 431, freckles=70, mole=(318, 296), asym=1.4)
-    draw_face('face_f2.png', '#e0aa7e', True,  49, 50, 19, 4.6, 11, 15, '#c46a5e', 1.25,
+    # Anatomical landmarks: eye_dx ~68px (interpupil 0.062m through
+    # the UV remap), eye width ~42px (0.030m), nose_w = alar
+    # half-width in px. Female: arched brows, fuller lips, blush.
+    draw_face('face_f1.png', '#c98d64', True,  68, 42, 15, 4.6, 9,  46, '#a85a50', 1.0,
+              True, False, 431, freckles=70, mole=(340, 338), asym=1.4)
+    draw_face('face_f2.png', '#e0aa7e', True,  66, 44, 16, 4.1, 11, 43, '#b26a5c', 1.25,
               True, False, 432, iris='#2e1c10', freckles=140, asym=0.9, mouth_tilt=-0.016)
-    draw_face('face_f3.png', '#a96f47', True,  55, 44, 16, 5.8, 8,  19, '#9c4a44', 0.85,
-              True, False, 433, cheek=0.72, mole=(196, 282), asym=1.8, age=0.22)
+    draw_face('face_f3.png', '#a96f47', True,  70, 41, 14, 5.0, 8,  49, '#8f4c44', 0.85,
+              True, False, 433, cheek=0.72, mole=(172, 324), asym=1.8, age=0.22)
     # male: straighter heavy brows, narrower lips; m2 older + stubble
-    draw_face('face_m1.png', '#b57e56', False, 53, 45, 15, 8.6, 4,  18, '#96584c', 0.45,
+    draw_face('face_m1.png', '#b57e56', False, 68, 42, 13.5, 7.4, 4, 47, '#8a584c', 0.45,
               False, False, 434, jaw_shadow=0.55, asym=1.1, age=0.3)
-    draw_face('face_m2.png', '#96603c', False, 56, 47, 15, 9.4, 3,  20, '#7e463c', 0.4,
-              False, True, 435, jaw_shadow=0.68, asym=2.0, age=0.85, mole=(330, 330))
-    draw_face('face_m3.png', '#d29a6e', False, 50, 43, 16, 7.8, 5,  16, '#a36254', 0.55,
+    draw_face('face_m2.png', '#96603c', False, 70, 43, 13.5, 8.0, 3, 50, '#76463e', 0.4,
+              False, True, 435, jaw_shadow=0.68, asym=2.0, age=0.85, mole=(352, 372))
+    draw_face('face_m3.png', '#d29a6e', False, 66, 40, 14, 6.8, 5, 45, '#966254', 0.55,
               False, False, 436, iris='#402a18', freckles=50, asym=0.8, mouth_tilt=0.02)
+
+def eye_tex():
+    """Eyeball texture (256): warm sclera, iris centred on +Z
+    (u=0.5), limbal ring, radial fibres, pupil. NO painted
+    catchlight — the shader specular provides the moving glint."""
+    s = 256; SS = 3; S = s * SS
+    img = Image.new('RGB', (S, S), (232, 224, 214))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = np.random.default_rng(441)
+    # sclera shading: pinker/darker toward the sides (corners)
+    for cx in (0, S):
+        d.ellipse([cx - 90 * SS, S // 2 - 70 * SS, cx + 90 * SS, S // 2 + 70 * SS],
+                  fill=(222, 206, 196, 80))
+    for _ in range(46):  # faint veins
+        vx = rng.uniform(0, S); vy = S / 2 + rng.uniform(-46, 46) * SS
+        d.line([vx, vy, vx + rng.uniform(-26, 26) * SS, vy + rng.uniform(-7, 7) * SS],
+               fill=(198, 142, 134, 70), width=max(1, int(0.8 * SS)))
+    # Sphere UV: u spans 360deg, v spans 180deg, so a round iris
+    # is an ellipse in texture space (half as wide as tall).
+    cx = cy = S // 2; irx = int(16 * SS); iry = int(31 * SS)
+    iris_c = (58, 36, 21)
+    d.ellipse([cx - irx, cy - iry, cx + irx, cy + iry], fill=iris_c + (255,))
+    d.ellipse([cx - irx, cy - iry, cx + irx, cy + iry],
+              outline=(24, 15, 9, 255), width=int(3 * SS))       # limbal ring
+    for ang in range(0, 360, 7):                                   # fibres
+        a = math.radians(ang + rng.uniform(-3, 3))
+        c = tuple(min(255, int(v * rng.uniform(1.2, 2.0) + 14)) for v in iris_c)
+        d.line([cx + irx * 0.36 * math.cos(a), cy + iry * 0.36 * math.sin(a),
+                cx + irx * 0.92 * math.cos(a), cy + iry * 0.92 * math.sin(a)],
+               fill=c + (120,), width=int(1.6 * SS))
+    prx = int(irx * 0.44); pry = int(iry * 0.44)
+    d.ellipse([cx - prx, cy - pry, cx + prx, cy + pry], fill=(8, 6, 5, 255))
+    img = img.resize((s, s), Image.LANCZOS)
+    save(img, 'eye.png')
 
 # ---------- hero outfit textures (original, tintable) ----------
 def krama():
@@ -1923,7 +1927,7 @@ def main():
     krama(); camo(); jacket_detail()
     frond(); grass_tuft(); bush(); foliage_card(); cloud(); cloud_shadow()
     ground_patch(); path_edge(); blob_shadow(); sun_glow(); sky()
-    faces()
+    faces(); eye_tex()
     print('DONE ->', OUT)
 
 if __name__ == '__main__':

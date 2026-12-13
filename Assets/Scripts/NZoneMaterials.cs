@@ -81,7 +81,8 @@ public static class NZoneMaterials
             tex.anisoLevel = 4;
             tex.mipMapBias = -0.4f;
         }
-        else if (n.StartsWith("face") || n == "skin" || n == "hair")
+        else if (n.StartsWith("face") || n == "skin" || n == "hair" ||
+                 n == "eye")
         {
             tex.filterMode = FilterMode.Trilinear;
             tex.anisoLevel = 4;
@@ -94,30 +95,94 @@ public static class NZoneMaterials
         }
     }
 
-    // Sun-glint strength/sharpness per texture (v1.2.0 shader
-    // _Specular/_Gloss). Water/glass/metal glint hard, hair and
-    // waxy leaves sheen softly, skin barely, matte cloth/ground
-    // almost not at all. Deterministic from (texName, kind), and
-    // also folded into the material cache key below.
-    static void SurfaceFor(string texName, NZMatKind kind,
-                           out float specular, out float gloss)
+    // Per-material surface parameters (realistic-humans pass,
+    // secret research team 2026-12-13): material separation is the
+    // biggest real-vs-toy cue, so skin/lips/eyes/hair/cloth/
+    // leather/polymer/metal each get their own wrap, SSS, sheen,
+    // fresnel scale, specular colour and diffuse scale in the one
+    // dependency-free shader (uniforms only — no variants).
+    // Deterministic from (texName, kind); folded into the cache key.
+    struct Surface
+    {
+        public float specular, gloss, diffuseScale, hairAniso;
+        public Vector4 surf;      // wrap, SSS, sheen, fresnel scale
+        public Vector4 wrapRGB;   // per-channel wrap (skin)
+        public Color specColor;
+    }
+
+    static Surface SurfaceFor(string texName, NZMatKind kind)
     {
         string n = (texName ?? "").ToLowerInvariant();
+        var s = new Surface
+        {
+            specular = 0.10f, gloss = 18f, diffuseScale = 1f, hairAniso = 0f,
+            surf = new Vector4(0.35f, 0f, 0f, 1f),
+            wrapRGB = new Vector4(0.35f, 0.35f, 0.35f, 0f),
+            specColor = Color.white,
+        };
+        void Set(float wrap, float sss, float sheen, float fres,
+                 float spec, float gloss)
+        {
+            s.surf = new Vector4(wrap, sss, sheen, fres);
+            s.wrapRGB = new Vector4(wrap, wrap, wrap, 0f);
+            s.specular = spec; s.gloss = gloss;
+        }
         if (kind == NZMatKind.Transparent || kind == NZMatKind.Sky)
-        { specular = 0f; gloss = 8f; }
-        else if (n == "water") { specular = 0.90f; gloss = 64f; }
-        else if (n == "glass") { specular = 0.85f; gloss = 48f; }
-        else if (n == "metal") { specular = 0.75f; gloss = 40f; }
-        else if (n == "hair") { specular = 0.35f; gloss = 28f; }
-        else if (n == "leaf" || n == "frond" || n == "bush" || n == "grasstuft")
-        { specular = 0.28f; gloss = 24f; }
-        else if (n == "rooftile") { specular = 0.30f; gloss = 30f; }
+            Set(0.35f, 0f, 0f, 1f, 0f, 8f);
         else if (n.StartsWith("face") || n == "skin")
-        { specular = 0.18f; gloss = 20f; }
-        else if (n == "wood" || n == "wooddark") { specular = 0.15f; gloss = 18f; }
-        else if (n == "stone" || n == "rock") { specular = 0.12f; gloss = 16f; }
-        else if (kind == NZMatKind.Cutout) { specular = 0.22f; gloss = 22f; }
-        else { specular = 0.10f; gloss = 18f; }
+        {
+            // Skin: coloured wrap (red scatters furthest), SSS
+            // translucency, white dual-lobe specular, weak fresnel.
+            Set(0.55f, 0.35f, 0f, 0.45f, 0.22f, 28f);
+            s.wrapRGB = new Vector4(0.65f, 0.45f, 0.30f, 0f);
+        }
+        else if (n == "ear")
+        {
+            Set(0.60f, 0.80f, 0f, 0.45f, 0.20f, 26f);
+            s.wrapRGB = new Vector4(0.70f, 0.48f, 0.32f, 0f);
+        }
+        else if (n == "lips")
+        {
+            Set(0.60f, 0.50f, 0f, 0.50f, 0.45f, 48f);
+            s.wrapRGB = new Vector4(0.68f, 0.46f, 0.32f, 0f);
+        }
+        else if (n == "eye")
+            Set(0.30f, 0.15f, 0f, 1f, 0.90f, 96f);   // wet eyeball
+        else if (n == "hair")
+        {
+            Set(0.25f, 0.10f, 0f, 0.6f, 0.30f, 42f);
+            s.hairAniso = 1f;                          // Kajiya-Kay
+        }
+        else if (n == "jacketdetail" || n == "shirtdetail" ||
+                 n == "fabric" || n == "krama" || n == "camo" ||
+                 n == "pantsdetail" || n == "stripes")
+            Set(0.15f, 0f, 0.50f, 0.3f, 0.03f, 8f);   // cotton cloth
+        else if (n == "denim" || n == "vest")
+            Set(0.12f, 0f, 0.35f, 0.3f, 0.04f, 10f);  // webbing/denim
+        else if (n == "boot")
+            Set(0.20f, 0f, 0.10f, 0.6f, 0.30f, 30f);  // leather
+        else if (n == "gunpolymer")
+            Set(0.10f, 0f, 0.15f, 0.4f, 0.08f, 14f);  // polymer
+        else if (n == "gunmetal" || n == "metal")
+        {
+            Set(0f, 0f, 0f, 1f, 0.75f, 40f);          // metal
+            s.specColor = new Color(0.80f, 0.82f, 0.85f);
+            s.diffuseScale = 0.55f;
+        }
+        else if (n == "water") Set(0.2f, 0f, 0f, 1f, 0.90f, 64f);
+        else if (n == "glass") Set(0.2f, 0f, 0f, 1f, 0.85f, 48f);
+        else if (n == "leaf" || n == "frond" || n == "bush" ||
+                 n == "grasstuft" || n == "foliagecard")
+            Set(0.30f, 0.08f, 0.10f, 0.6f, 0.28f, 24f);
+        else if (n == "rooftile") Set(0.3f, 0f, 0f, 0.8f, 0.30f, 30f);
+        else if (n == "wood" || n == "wooddark" || n == "palmbark" ||
+                 n == "treebark")
+            Set(0.3f, 0f, 0.05f, 0.6f, 0.15f, 18f);
+        else if (n == "stone" || n == "rock")
+            Set(0.3f, 0f, 0f, 0.6f, 0.12f, 16f);
+        else if (kind == NZMatKind.Cutout)
+            Set(0.3f, 0.05f, 0.05f, 0.6f, 0.22f, 22f);
+        return s;
     }
 
     // One shared material per (kind, texture, colour, tiling) — the
@@ -136,12 +201,12 @@ public static class NZoneMaterials
                       Mathf.Round(c.b * 20f) / 20f, Mathf.Round(c.a * 20f) / 20f);
         tiling = new Vector2(Mathf.Max(0.5f, Mathf.Round(tiling.x * 2f) / 2f),
                              Mathf.Max(0.5f, Mathf.Round(tiling.y * 2f) / 2f));
-        SurfaceFor(texName, kind, out float specular, out float gloss);
+        Surface s = SurfaceFor(texName, kind);
         string key = kind + "|" + texName + "|" + c.r.ToString("0.00") + "," +
                      c.g.ToString("0.00") + "," + c.b.ToString("0.00") + "," +
                      c.a.ToString("0.00") + "|" + tiling.x.ToString("0.0") + "x" +
-                     tiling.y.ToString("0.0") + "|s" + specular.ToString("0.00") +
-                     "g" + gloss.ToString("0");
+                     tiling.y.ToString("0.0") + "|s" + s.specular.ToString("0.00") +
+                     "g" + s.gloss.ToString("0");
         if (cache.TryGetValue(key, out var cached)) return cached;
         var t = Template(kind);
         if (t == null) return null;
@@ -152,12 +217,17 @@ public static class NZoneMaterials
             mat.mainTexture = tex;
             mat.mainTextureScale = tiling;
         }
-        // Guarded: transparent/sky shaders (and any fallback shader)
-        // have no _Specular/_Gloss; template materials in Resources
-        // predate the properties and simply take the shader defaults
-        // until this sets them per texture.
-        if (mat.HasProperty("_Specular")) mat.SetFloat("_Specular", specular);
-        if (mat.HasProperty("_Gloss")) mat.SetFloat("_Gloss", gloss);
+        // Guarded: transparent/sky/cutout shaders (and any fallback
+        // shader) may lack these properties; template materials in
+        // Resources predate them and take shader defaults until set.
+        if (mat.HasProperty("_Specular")) mat.SetFloat("_Specular", s.specular);
+        if (mat.HasProperty("_Gloss")) mat.SetFloat("_Gloss", s.gloss);
+        if (mat.HasProperty("_Surface")) mat.SetVector("_Surface", s.surf);
+        if (mat.HasProperty("_WrapRGB")) mat.SetVector("_WrapRGB", s.wrapRGB);
+        if (mat.HasProperty("_SpecColor")) mat.SetColor("_SpecColor", s.specColor);
+        if (mat.HasProperty("_DiffuseScale"))
+            mat.SetFloat("_DiffuseScale", s.diffuseScale);
+        if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
         cache[key] = mat;
         return mat;
     }
