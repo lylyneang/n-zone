@@ -19,7 +19,7 @@
 //     live player position are the perception check itself (range +
 //     LOS raycast) and aiming/facing while the player IS visible.
 //   * AIDirector multipliers nudge accuracy/reaction/aggression;
-//     reaction time has a 0.45 s floor and miss chance a 0.05 floor,
+//     reaction time has a 0.70 s floor and miss chance a 0.12 floor,
 //     so bots always remain beatable.
 //
 // Movement is simple steering, NOT NavMesh: the map is built
@@ -55,8 +55,25 @@ public class BotAI : MonoBehaviour
     const float CampContinuousTime = 6f;       // seen camping this long counts too
     const float RushCloseDistance = 7f;        // metres closed toward bot...
     const float RushWindow = 1.6f;             // ...within this many seconds
-    const float ReactionFloor = 0.45f;         // never react faster than this
-    const float MissFloor = 0.05f;             // bots always miss sometimes
+    const float ReactionFloor = 0.70f;         // never react faster than this
+    const float MissFloor = 0.12f;             // bots always miss sometimes
+
+    // ---- bot lethality balance (Lyly 2026-12-14) ----
+    // Bots were killing the player in under a second of contact
+    // (AR 26 dmg x 8.3 shots/s x 65% hits). Now: bot-only damage
+    // scale, higher miss chance, burst pauses, range falloff and
+    // a gentle first 30 s. Player damage is untouched.
+    // Expected Normal AR time-to-kill at 15 m: ~4.5 s of
+    // continuous exposure + 1.5 s reaction; Easy ~11 s; Hard ~2 s.
+    public static float BotDamageScaleFor(int skill) =>
+        skill == 1 ? 0.35f : skill == 2 ? 0.50f : 0.65f;
+    public static float BotMissChanceFor(int skill, float dist) =>
+        Mathf.Clamp((skill == 1 ? 0.65f : skill == 2 ? 0.50f : 0.32f) +
+                    Mathf.Clamp01(dist / 60f) * 0.25f, MissFloor, 0.90f);
+    public static float BotBurstDutyFor(int skill) =>
+        skill == 1 ? 0.35f : skill == 2 ? 0.42f : 0.52f;
+    int burstShotsLeft;
+    float burstPauseUntil;
 
     Health health;
     WeaponSystem weapon;
@@ -347,6 +364,8 @@ public class BotAI : MonoBehaviour
     // different game and spawn safety distances are untouched.
     float EffectiveSpeed => speed * speedVariation * Mathf.Clamp(AggressionMult, 0.85f, 1.15f);
     float currentSpeed; // acceleration-smoothed (research)
+    bool steppedThisFrame;
+    public float CurrentMoveSpeed => currentSpeed;
     Vector3 lastMoveDir;
     float strafeTimer, strafeDir = 1f;
     bool strafePausing;
@@ -364,6 +383,7 @@ public class BotAI : MonoBehaviour
 
     void Update()
     {
+        steppedThisFrame = false;
         if (GameManager.Instance != null && GameManager.Instance.State != MatchState.Playing) return;
         if (health.IsDead || player == null) return;
         if (director == null) director = AIDirector.Instance;
@@ -469,6 +489,11 @@ public class BotAI : MonoBehaviour
     // Smooth stance pose + aim scan fed to the hero driver.
     void LateUpdate()
     {
+        // Speed decays when not stepping so move-and-shoot
+        // accuracy reads the bot's real current pace.
+        if (!steppedThisFrame)
+            currentSpeed = Mathf.MoveTowards(currentSpeed, 0f,
+                                             15f * Time.deltaTime);
         if (driver == null)
             driver = GetComponentInChildren<HeroAnimatorDriver>();
         if (driver == null) return;
@@ -594,6 +619,35 @@ public class BotAI : MonoBehaviour
             }
         }
 
+        // Move-and-shoot (Lyly run-and-shoot): standing bots no
+        // longer plant like statues while firing — short lateral
+        // strafe bursts at combat pace, facing (and firing at)
+        // the player throughout. Prone/crouch-stance bots hold
+        // their position instead. Moving bots miss more (see
+        // FireAtPlayer), so lethality fairness is preserved.
+        if (!repositioned && proneTarget < 0.5f &&
+            crouchTarget < 0.5f && distToPlayer > 6f)
+        {
+            strafeTimer -= Time.deltaTime;
+            if (strafeTimer <= 0f)
+            {
+                strafePausing = !strafePausing;
+                if (!strafePausing && Random.value < 0.55f)
+                    strafeDir = -strafeDir;
+                strafeTimer = strafePausing
+                    ? Random.Range(0.35f, 0.8f)
+                    : Random.Range(0.6f, 1.2f);
+            }
+            if (!strafePausing)
+            {
+                Vector3 side = Vector3.Cross(Vector3.up,
+                    (transform.position - lastSeenPlayerPos)
+                    .normalized);
+                speedScale = 0.55f; // combat strafe ~2.7 m/s
+                Step(side * strafeDir, faceMovement: false);
+            }
+        }
+
         if (personality == BotPersonality.Flanker && stateTimer > 4f && !repositioned)
             Flank();
         else
@@ -652,6 +706,7 @@ public class BotAI : MonoBehaviour
             speedScale = Mathf.Min(speedScale, 0.62f);
         lastMoveDir = dir;
         // Acceleration + separation (research bot believability).
+        steppedThisFrame = true;
         float targetSpeed = EffectiveSpeed * speedScale;
         currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed,
             (targetSpeed > currentSpeed ? 10f : 15f) * Time.deltaTime);
@@ -783,15 +838,28 @@ public class BotAI : MonoBehaviour
         // Harder difficulty reacts faster, the director nudges it,
         // and a known rusher is anticipated slightly — but never
         // below the reaction floor.
-        float reaction = skillLevel == 1 ? 1.6f : skillLevel == 2 ? 1.1f : 0.7f;
+        float reaction = skillLevel == 1 ? 2.0f : skillLevel == 2 ? 1.5f : 1.0f;
         reaction *= ReactionMult;
         if (AdaptedToRusher) reaction *= 0.85f;
+        // Gentle opening: first 30 s bots react slower and miss
+        // more, so the player can loot and learn the match.
+        bool earlyMatch = GameManager.Instance != null &&
+                          GameManager.Instance.MatchTime < 30f;
+        if (earlyMatch) reaction *= 1.4f;
         reaction = Mathf.Max(ReactionFloor, reaction);
         if (seenTimer < reaction) return;
-        // Accuracy scales with difficulty and the director: bots miss
-        // more on Easy / EaseOff, less on Hard / PushHard — but the
-        // miss floor means they always miss sometimes.
-        float missChance = skillLevel == 1 ? 0.55f : skillLevel == 2 ? 0.35f : 0.15f;
+        // Burst fire with pauses: short bursts, then a beat to
+        // re-aim — the player gets windows to move/heal/fight.
+        if (Time.time < burstPauseUntil) return;
+        if (burstShotsLeft <= 0)
+            burstShotsLeft = skillLevel == 1 ? 3 : skillLevel == 2 ? 4 : 6;
+        // Accuracy scales with difficulty, range and the director.
+        float missChance = BotMissChanceFor(skillLevel, dist);
+        if (earlyMatch) missChance += 0.15f;
+        // Move-and-shoot tradeoff: a bot firing on the move is
+        // less accurate, keeping player TTK fairness (~5 s Normal
+        // @15 m) even though bots now strafe while firing.
+        missChance += Mathf.Clamp01(currentSpeed / 5f) * 0.12f;
         // Smaller target: crouched/prone player is harder to hit,
         // especially at range (Lyly stance system).
         var pcStance = player != null
@@ -806,16 +874,32 @@ public class BotAI : MonoBehaviour
         }
         missChance = Mathf.Clamp(missChance / Mathf.Max(0.1f, AccuracyMult),
             MissFloor, 0.90f);
+        // Bot-only damage: difficulty scale x range falloff
+        // (full to 30 m, 60% at 70 m+); heavy weapons capped so
+        // no single bot hit deletes the player.
+        float falloff = Mathf.Lerp(1f, 0.6f,
+            Mathf.Clamp01((dist - 30f) / 40f));
+        float scale = BotDamageScaleFor(skillLevel) * falloff;
+        if (weapon != null && weapon.Current != null &&
+            weapon.Current.damage * scale > 42f)
+            scale = 42f / weapon.Current.damage;
+        if (weapon != null) weapon.DamageScale = scale;
+        bool fired;
         if (Random.value > missChance)
         {
             Vector3 origin = transform.position + Vector3.up * 1.5f;
             Vector3 dir = (player.position + Vector3.up * 0.2f - origin).normalized;
-            weapon.TryFire(origin, dir);
+            fired = weapon.TryFire(origin, dir);
         }
         else
         {
-            weapon.TryFire(transform.position + Vector3.up * 1.5f,
+            fired = weapon.TryFire(transform.position + Vector3.up * 1.5f,
                 transform.forward + Vector3.up * 0.1f);
         }
+        if (fired && --burstShotsLeft <= 0)
+            burstPauseUntil = Time.time +
+                (skillLevel == 1 ? Random.Range(0.8f, 1.2f)
+                 : skillLevel == 2 ? Random.Range(0.55f, 0.9f)
+                 : Random.Range(0.35f, 0.6f));
     }
 }

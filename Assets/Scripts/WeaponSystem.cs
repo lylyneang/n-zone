@@ -65,6 +65,10 @@ public class WeaponSystem : MonoBehaviour
     // Stance/snap accuracy tradeoffs (player sets these; bots 1).
     public float SpreadMultiplier = 1f;
     public float RecoilMultiplier = 1f;
+    // Bot-only lethality scale (Lyly 2026-12-14: bots must not
+    // kill the player too quickly). Player stays 1 so killing
+    // bots stays satisfying; BotAI sets this per shot.
+    public float DamageScale = 1f;
 
     float lastShotTime;
     float reloadEndTime;
@@ -87,7 +91,7 @@ public class WeaponSystem : MonoBehaviour
         lastShotTime = -10f;
         // Held-weapon visual follows the equipped weapon (hero
         // socket model, or procedural fallback gun scaling).
-        if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
+        heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.SetWeapon(Current.type);
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.SetWeapon(Current.type);
@@ -118,7 +122,7 @@ public class WeaponSystem : MonoBehaviour
         // Visible recoil through the body animator (player + bots).
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.OnFire();
-        if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
+        heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.OnFire(Current.type);
         if (isPlayer) NZoneHaptics.Shoot(
             Current.type == WeaponType.Sniper ||
@@ -176,9 +180,9 @@ public class WeaponSystem : MonoBehaviour
                 // Headshot bonus on the head hitbox.
                 bool headshot = health != null &&
                     hit.collider.gameObject.name.Contains("Head");
-                int damage = headshot
-                    ? Mathf.RoundToInt(Current.damage * 1.6f)
-                    : Current.damage;
+                int damage = Mathf.Max(1, Mathf.RoundToInt(
+                    Current.damage * DamageScale *
+                    (headshot ? 1.6f : 1f)));
                 // HP before/after drives hit/kill feedback: spawn
                 // protection (no HP change) gives no tick, and the
                 // kill confirm fires once on the dead transition
@@ -234,7 +238,8 @@ public class WeaponSystem : MonoBehaviour
         float muzzleY = pcStance != null ? pcStance.MuzzleHeight : 1.42f;
         Vector3 muzzle = transform.position + Vector3.up * muzzleY +
                          transform.forward * 0.78f;
-        if (heroAnim == null)
+        if (heroAnim == null || !heroAnim.isActiveAndEnabled ||
+            !heroAnim.transform.IsChildOf(transform))
             heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null && heroAnim.HeldVisualVisible)
         {
@@ -244,7 +249,9 @@ public class WeaponSystem : MonoBehaviour
                 muzzle = heldMuzzle;
         }
         WeaponFx.Fire(muzzle, fxEnd, Current.type, fxHitPerson,
-                      fxNormal, isPlayer);
+                      fxNormal, isPlayer,
+                      isPlayer && heroAnim != null &&
+                      heroAnim.heroName == "Kosal");
         RefreshHudAmmo();
         return true;
     }
@@ -266,7 +273,7 @@ public class WeaponSystem : MonoBehaviour
         if (IsReloading || AmmoInMag == Current.magazineSize || ReserveAmmo <= 0) return;
         IsReloading = true;
         reloadEndTime = Time.time + Current.reloadTime;
-        if (heroAnim == null) heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
+        heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.OnReload(Current.reloadTime);
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.OnReload(Current.reloadTime);
@@ -347,7 +354,11 @@ public class WeaponSystem : MonoBehaviour
         }
     }
 
-    public void AddAmmo(int amount) { ReserveAmmo += amount; }
+    public void AddAmmo(int amount)
+    {
+        ReserveAmmo += amount;
+        RefreshHudAmmo(); // HUD used to stay stale after loot
+    }
 }
 
 // Simple health component shared by player and bots.
@@ -384,6 +395,13 @@ public class Health : MonoBehaviour
         CurrentHealth = Mathf.Max(0, CurrentHealth - amount);
         onChanged?.Invoke();
         if (CurrentHealth <= 0) onDeath?.Invoke(attacker);
+    }
+
+    // Full revive (match restart / playtest): clears death.
+    public void Revive()
+    {
+        CurrentHealth = maxHealth;
+        onChanged?.Invoke();
     }
 
     public void Heal(int amount)

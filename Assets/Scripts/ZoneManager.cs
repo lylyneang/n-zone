@@ -26,6 +26,8 @@ public class ZoneManager : MonoBehaviour
     bool warnedThisPhase;
     bool resetForMatch;
     Transform player;
+    BotAI[] bots;
+    float botsCachedAt = -10f;
 
     void Start()
     {
@@ -97,24 +99,36 @@ public class ZoneManager : MonoBehaviour
 
         if (HUD.Instance != null) HUD.Instance.RefreshZone(TimeToNextPhase, CurrentRadius);
 
-        // Damage anyone outside the zone. Accumulate fractional
-        // damage: CeilToInt(5 * dt) was 1 HP per FRAME (~60 dps).
-        // Flat (XZ) distance so hill height never counts as "outside".
-        if (player != null && !IsInside(player.position))
+        // Damage anyone outside the zone (player AND bots;
+        // bots used to be immune and could camp outside forever
+        // — QA sweep 2026-12-14). Accumulate fractional damage:
+        // CeilToInt(5 * dt) was 1 HP per FRAME (~60 dps). Flat
+        // (XZ) distance so hill height never counts as outside.
+        damageAccumulator += damagePerSecond * Time.deltaTime;
+        int whole = Mathf.FloorToInt(damageAccumulator);
+        if (whole > 0)
         {
-            var h = player.GetComponent<Health>();
-            if (h != null && !h.IsDead)
+            damageAccumulator -= whole;
+            if (player != null && !IsInside(player.position))
             {
-                damageAccumulator += damagePerSecond * Time.deltaTime;
-                int whole = Mathf.FloorToInt(damageAccumulator);
-                if (whole > 0)
-                {
-                    damageAccumulator -= whole;
+                var h = player.GetComponent<Health>();
+                if (h != null && !h.IsDead)
                     h.TakeDamage(whole, "Zone");
-                }
+            }
+            if (bots == null || Time.time - botsCachedAt > 2f)
+            {
+                bots = FindObjectsOfType<BotAI>();
+                botsCachedAt = Time.time;
+            }
+            foreach (var bot in bots)
+            {
+                if (bot == null || IsInside(bot.transform.position))
+                    continue;
+                var bh = bot.GetComponent<Health>();
+                if (bh != null && !bh.IsDead)
+                    bh.TakeDamage(whole, "Zone");
             }
         }
-        else damageAccumulator = 0f;
     }
 
     public bool IsInside(Vector3 pos)

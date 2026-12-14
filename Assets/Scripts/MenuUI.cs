@@ -200,8 +200,22 @@ public class MenuUI : MonoBehaviour
         public int Amount; // pack contents
         public Color Tint;
         public string Hero; // outfit target hero ("" = all/none)
+        // Jacket = main colour, Scarf = accent colour (shirts,
+        // hats, hair, pants, krama all use this pair).
         public Color Jacket, Scarf, Shoes;
         public string BadgeKey; // featured/popular/best_value/""
+        // Wave-2 variety fields.
+        public string Style;    // hat/shirt style name ("" = plain)
+        public bool Pattern;    // camo pattern (shirt/pants)
+        public bool Cargo;      // cargo pockets (pants)
+        public bool Shorts;     // shorts look (pants)
+        public float HairScale = 1f; // hair volume variation
+        public Color Sole, Stripe;   // shoe colour groups
+        public bool Glow;       // emissive shoe sole (gem item)
+        // Style-reference outfit sets: full-set pieces.
+        public Color PantsColor;
+        public string SetHat;   // "cap" or ""
+        public bool SetPonytail;
     }
     readonly List<ShopItem> shopItems = new List<ShopItem>();
     readonly Dictionary<string, Button> shopCards =
@@ -218,6 +232,15 @@ public class MenuUI : MonoBehaviour
     LocalizedLabel shopActionLabel;
     LocalizedLabel shopNoticeLabel;
     string shopTab = "coins";
+    // Wave-2 grid paging: clothes tab holds 49 items, shoes 12;
+    // 12 cards per page (3x4) keeps every card inside the panel
+    // on the Y21 instead of overflowing/scrolling under the
+    // detail preview.
+    const int ShopPageSize = 12;
+    int shopPage;
+    Button shopPagePrevButton;
+    Button shopPageNextButton;
+    Text shopPageText;
     readonly Dictionary<string, Button> shopTabButtons =
         new Dictionary<string, Button>();
     GameObject shopFreePanel;
@@ -244,10 +267,11 @@ public class MenuUI : MonoBehaviour
     GameObject hudFireButton;
     Image hudFireImage;
     RectTransform hudFireRect;
-    Image hudCrouchImage, hudProneImage, hudSnapImage;
+    Image hudCrouchImage, hudProneImage, hudSnapImage, hudAutoRunImage;
     PlayerController hudPlayer;
     int lastHudStance = -1;
     bool lastHudSnapping;
+    bool lastHudAutoRun;
     bool lastHudFireHeld;
     bool hudFireVisualKnown;
     Button[] hudQualityButtons;
@@ -339,6 +363,19 @@ public class MenuUI : MonoBehaviour
         // Menu builds from GameBootstrap.Awake, before CharacterSelect's
         // Start — make sure the roster exists so labels are correct.
         characterSelect?.EnsureInitialized();
+        if (characterSelect != null)
+        {
+            string savedHero = PlayerPrefs.GetString(
+                "nzone_selected_hero", "");
+            selectedCharIndex = characterSelect.characters.FindIndex(
+                d => d.characterName == savedHero);
+            if (selectedCharIndex < 0) selectedCharIndex = 0;
+            characterSelect.Select(selectedCharIndex);
+            // Migrate old saved hero (Sokha/Kosal/...) to Lyfa.
+            PlayerPrefs.SetString("nzone_selected_hero",
+                characterSelect.Selected.characterName);
+            PlayerPrefs.Save();
+        }
         if (FindObjectOfType<EventSystem>() == null)
         {
             var es = new GameObject("EventSystem");
@@ -424,10 +461,17 @@ public class MenuUI : MonoBehaviour
             }
             if (hudPlayer != null &&
                 ((int)hudPlayer.Stance != lastHudStance ||
-                 hudPlayer.IsSnapping != lastHudSnapping))
+                 hudPlayer.IsSnapping != lastHudSnapping ||
+                 MobileControls.AutoRunActive != lastHudAutoRun))
             {
                 lastHudStance = (int)hudPlayer.Stance;
                 lastHudSnapping = hudPlayer.IsSnapping;
+                lastHudAutoRun = MobileControls.AutoRunActive;
+                if (hudAutoRunImage != null)
+                    hudAutoRunImage.color =
+                        MobileControls.AutoRunActive
+                        ? AccentGold
+                        : new Color(0.10f, 0.55f, 0.32f, 0.94f);
                 if (hudCrouchImage != null)
                     hudCrouchImage.color =
                         hudPlayer.Stance == PlayerStance.Crouch
@@ -908,7 +952,10 @@ public class MenuUI : MonoBehaviour
         layout.childForceExpandHeight = false;
         var fitter = container.AddComponent<ContentSizeFitter>();
         fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        // Height fixed explicitly: Text preferred height made
+        // pills 56u tall and stacked counters overlapped.
+        fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+        rt.sizeDelta = new Vector2(0f, labelHeight + 6f);
 
         var labelGO = new GameObject("KhmerLabel");
         labelGO.transform.SetParent(container.transform, false);
@@ -926,6 +973,11 @@ public class MenuUI : MonoBehaviour
         var valueGO = new GameObject("Value");
         valueGO.transform.SetParent(container.transform, false);
         var value = valueGO.AddComponent<Text>();
+        // Cap value height at the label height: Text's default
+        // preferred height (~56u) made every counter pill taller
+        // than its stack spacing, so gun-panel pills overlapped.
+        var valueLe = valueGO.AddComponent<LayoutElement>();
+        valueLe.preferredHeight = labelHeight;
         value.font = Font;
         value.fontSize = fontSize;
         value.color = Color.white;
@@ -1274,15 +1326,18 @@ public class MenuUI : MonoBehaviour
             new Color(0.82f, 0.94f, 0.96f),
             new Vector2(0.5f, 0f), new Vector2(0f, 134f),
             new Vector2(330f, 24f), 20f);
-        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 28,
+        charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_lyfa", 28,
             AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 104f),
             new Vector2(330f, 42f), 37f);
         heroDots.Clear();
-        for (int i = 0; i < 4; i++)
+        int heroCount = characterSelect != null
+            ? characterSelect.characters.Count : 5;
+        for (int i = 0; i < heroCount; i++)
         {
             var dot = MakeCircle(menuCanvas, "HeroDot" + i,
                 new Color(1f, 1f, 1f, 0.35f), new Vector2(0.5f, 0f),
-                new Vector2(-54f + i * 36f, 72f), new Vector2(14f, 14f));
+                new Vector2((i - (heroCount - 1) * 0.5f) * 36f, 72f),
+                new Vector2(14f, 14f));
             dot.GetComponent<Image>().raycastTarget = false;
             heroDots.Add(dot.GetComponent<Image>());
         }
@@ -1705,7 +1760,7 @@ public class MenuUI : MonoBehaviour
             20, new Color(0.82f, 0.94f, 0.96f), new Vector2(0.5f, 0.5f),
             new Vector2(-375f, -152f), new Vector2(290f, 34f), 28f);
         profileFavHeroLabel = MakeLocalizedLabel(panel, "ProfileFavHero",
-            "char_sokha", 27, AccentGold, new Vector2(0.5f, 0.5f),
+            "char_lyfa", 27, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(-375f, -188f), new Vector2(290f, 44f), 37f);
         var coins = MakeBalancePill(panel, "ProfileCoinsPill", false,
             new Vector2(0.5f, 0.5f), new Vector2(-455f, -238f));
@@ -2033,6 +2088,60 @@ public class MenuUI : MonoBehaviour
     {
         if (shopItems.Count > 0) return;
         void Add(ShopItem item) => shopItems.Add(item);
+        // Wave-2 catalogue helpers (MANY and DIFFERENT — Lyly).
+        // Card tint follows the main colour, lifted for black
+        // items so the card never reads as a hole.
+        Color CardTint(Color main) =>
+            Color.Lerp(main, Color.white, main.maxColorComponent < 0.25f
+                ? 0.35f : 0.08f);
+        void Shirt(string id, string key, int price, Color main,
+                   Color accent, string style,
+                   string currency = "coins", bool pattern = false,
+                   string badge = "") =>
+            Add(new ShopItem { Id = id, Key = key, Tab = "clothes",
+                Slot = "jacket", Icon = "clothes", Currency = currency,
+                Price = price, Tint = CardTint(main), Jacket = main,
+                Scarf = accent, Style = style, Pattern = pattern,
+                BadgeKey = badge });
+        void Pants(string id, string key, int price, Color main,
+                   Color accent, bool pattern = false,
+                   bool cargo = false, bool shorts = false,
+                   string badge = "") =>
+            Add(new ShopItem { Id = id, Key = key, Tab = "clothes",
+                Slot = "pants", Icon = "pants", Currency = "coins",
+                Price = price, Tint = CardTint(main), Jacket = main,
+                Scarf = accent, Pattern = pattern, Cargo = cargo,
+                Shorts = shorts, BadgeKey = badge });
+        void Hat(string id, string key, int price, string style,
+                 Color main, Color accent, string badge = "") =>
+            Add(new ShopItem { Id = id, Key = key, Tab = "clothes",
+                Slot = "hat", Icon = "hat", Currency = "coins",
+                Price = price, Tint = CardTint(main), Jacket = main,
+                Scarf = accent, Style = style, BadgeKey = badge });
+        void Hair(string id, string key, int price, Color main,
+                  Color streak, float scale,
+                  string currency = "coins", string badge = "") =>
+            Add(new ShopItem { Id = id, Key = key, Tab = "clothes",
+                Slot = "hair", Icon = "hair", Currency = currency,
+                Price = price, Tint = CardTint(main), Jacket = main,
+                Scarf = streak, HairScale = scale, BadgeKey = badge });
+        void GunSkinItem(GunSkinDef skin, int price,
+                         string currency = "coins",
+                         string badge = "") =>
+            Add(new ShopItem { Id = skin.Id, Key = skin.Key,
+                Tab = "guns", Slot = GunSkins.Slot, Icon = "fire",
+                Currency = currency, Price = price,
+                Tint = skin.CardTint, Style = skin.Id,
+                BadgeKey = badge });
+        void Shoe(string id, string key, int price, Color upper,
+                  Color sole, Color stripe,
+                  string currency = "coins", bool glow = false,
+                  string badge = "") =>
+            Add(new ShopItem { Id = id, Key = key, Tab = "shoes",
+                Slot = "shoes", Icon = "shoes", Currency = currency,
+                Price = price, Tint = CardTint(upper), Shoes = upper,
+                Sole = sole, Stripe = stripe, Glow = glow,
+                BadgeKey = badge });
         // Coin packs (real money, UI only for now).
         Add(new ShopItem { Id = "pack_coins_100", Key = "pack_coins_100",
             Tab = "coins", Slot = "pack", Icon = "coins",
@@ -2072,31 +2181,46 @@ public class MenuUI : MonoBehaviour
             BadgeKey = "best_value",
             Tint = new Color(0.42f, 0.36f, 0.92f) });
         // Clothes: hero outfits, jackets, krama colours.
-        Add(new ShopItem { Id = "outfit_sokha_gold",
-            Key = "item_sokha_gold", Tab = "clothes", Slot = "outfit",
-            Icon = "clothes", Currency = "coins", Price = 400,
-            Hero = "Sokha", BadgeKey = "featured",
-            Tint = new Color(0.95f, 0.72f, 0.25f),
-            Jacket = new Color(0.85f, 0.62f, 0.18f),
-            Scarf = new Color(0.72f, 0.20f, 0.14f) });
-        Add(new ShopItem { Id = "outfit_vannak_jungle",
-            Key = "item_vannak_jungle", Tab = "clothes", Slot = "outfit",
-            Icon = "clothes", Currency = "coins", Price = 400,
-            Hero = "Vannak", Tint = new Color(0.30f, 0.58f, 0.30f),
-            Jacket = new Color(0.24f, 0.42f, 0.26f),
-            Scarf = new Color(0.78f, 0.52f, 0.20f) });
-        Add(new ShopItem { Id = "outfit_dara_crimson", Key = "item_dara",
-            Tab = "clothes", Slot = "outfit", Icon = "clothes",
-            Currency = "coins", Price = 400, Hero = "Dara",
-            Tint = new Color(0.78f, 0.24f, 0.30f),
-            Jacket = new Color(0.58f, 0.18f, 0.24f),
-            Scarf = new Color(0.92f, 0.72f, 0.30f) });
-        Add(new ShopItem { Id = "outfit_rith_amber",
-            Key = "item_rith_amber", Tab = "clothes", Slot = "outfit",
-            Icon = "clothes", Currency = "coins", Price = 400,
-            Hero = "Rith", Tint = new Color(0.92f, 0.58f, 0.18f),
-            Jacket = new Color(0.78f, 0.48f, 0.16f),
-            Scarf = new Color(0.16f, 0.30f, 0.52f) });
+        // Lyly style-reference sets (original N Zone designs,
+        // style language only): full outfit + pants + shoes,
+        // olive adds matching cap, denim adds high ponytail.
+        Add(new ShopItem { Id = "outfit_orange_hoodie",
+            Key = "item_orange_hoodie_set", Tab = "clothes",
+            Slot = "outfit", Icon = "clothes", Currency = "coins",
+            Price = 650, Hero = "", BadgeKey = "featured",
+            Style = "orange_hoodie", Cargo = true,
+            Tint = new Color(0.95f, 0.45f, 0.10f),
+            Jacket = new Color(0.92f, 0.42f, 0.08f),
+            Scarf = new Color(0.08f, 0.08f, 0.10f),
+            PantsColor = new Color(0.42f, 0.44f, 0.47f),
+            Shoes = new Color(0.09f, 0.09f, 0.11f),
+            Sole = new Color(0.16f, 0.16f, 0.18f),
+            Stripe = new Color(0.95f, 0.45f, 0.10f) });
+        Add(new ShopItem { Id = "outfit_olive_military",
+            Key = "item_olive_military_set", Tab = "clothes",
+            Slot = "outfit", Icon = "clothes", Currency = "coins",
+            Price = 700, Hero = "", BadgeKey = "featured",
+            Style = "olive_military", Cargo = true, SetHat = "cap",
+            Tint = new Color(0.38f, 0.45f, 0.26f),
+            Jacket = new Color(0.32f, 0.38f, 0.22f),
+            Scarf = new Color(0.08f, 0.09f, 0.10f),
+            PantsColor = new Color(0.10f, 0.11f, 0.12f),
+            Shoes = new Color(0.13f, 0.12f, 0.10f),
+            Sole = new Color(0.08f, 0.08f, 0.08f),
+            Stripe = new Color(0.32f, 0.38f, 0.22f) });
+        Add(new ShopItem { Id = "outfit_denim_jacket",
+            Key = "item_denim_jacket_set", Tab = "clothes",
+            Slot = "outfit", Icon = "clothes", Currency = "coins",
+            Price = 700, Hero = "", BadgeKey = "popular",
+            Style = "denim_jacket", Cargo = true,
+            SetPonytail = true,
+            Tint = new Color(0.22f, 0.42f, 0.68f),
+            Jacket = new Color(0.18f, 0.38f, 0.62f),
+            Scarf = new Color(0.08f, 0.08f, 0.10f),
+            PantsColor = new Color(0.10f, 0.10f, 0.12f),
+            Shoes = new Color(0.09f, 0.09f, 0.11f),
+            Sole = new Color(0.07f, 0.07f, 0.08f),
+            Stripe = new Color(0.30f, 0.34f, 0.40f) });
         Add(new ShopItem { Id = "jacket_blue", Key = "item_jacket_blue",
             Tab = "clothes", Slot = "jacket", Icon = "clothes",
             Currency = "coins", Price = 250,
@@ -2109,6 +2233,135 @@ public class MenuUI : MonoBehaviour
             Tint = new Color(0.28f, 0.62f, 0.38f),
             Jacket = new Color(0.22f, 0.52f, 0.32f),
             Scarf = new Color(0.92f, 0.72f, 0.30f) });
+        // Wave-2 shirts (jacket slot, 12 total with the two
+        // above): distinct primary/accent + hoodie/tee/techwear
+        // geometry flavour.
+        Shirt("shirt_denim", "item_shirt_denim", 280,
+            new Color(0.16f, 0.30f, 0.52f),
+            new Color(0.85f, 0.55f, 0.20f), "jacket");
+        Shirt("shirt_olive", "item_shirt_olive", 280,
+            new Color(0.36f, 0.42f, 0.24f),
+            new Color(0.90f, 0.82f, 0.60f), "jacket");
+        Shirt("shirt_crimson_hoodie", "item_shirt_crimson", 320,
+            new Color(0.58f, 0.14f, 0.20f),
+            new Color(0.92f, 0.72f, 0.30f), "hoodie",
+            badge: "popular");
+        Shirt("shirt_amber_hoodie", "item_shirt_amber", 320,
+            new Color(0.85f, 0.55f, 0.16f),
+            new Color(0.16f, 0.30f, 0.52f), "hoodie");
+        Shirt("shirt_violet", "item_shirt_violet", 300,
+            new Color(0.42f, 0.24f, 0.68f),
+            new Color(0.10f, 0.80f, 0.72f), "jacket");
+        Shirt("shirt_teal", "item_shirt_teal", 300,
+            new Color(0.08f, 0.52f, 0.52f),
+            new Color(0.95f, 0.62f, 0.20f), "jacket");
+        Shirt("shirt_white_tee", "item_shirt_white_tee", 220,
+            new Color(0.93f, 0.93f, 0.90f),
+            new Color(0.82f, 0.24f, 0.20f), "tee");
+        Shirt("shirt_black_tech", "item_shirt_black_tech", 20,
+            new Color(0.07f, 0.08f, 0.10f),
+            new Color(0f, 0.82f, 0.95f), "techwear",
+            currency: "gems", badge: "featured");
+        Shirt("shirt_pink_tee", "item_shirt_pink_tee", 240,
+            new Color(0.92f, 0.52f, 0.66f),
+            new Color(0.98f, 0.95f, 0.92f), "tee");
+        Shirt("shirt_camo", "item_shirt_camo", 400,
+            new Color(0.32f, 0.40f, 0.26f),
+            new Color(0.55f, 0.48f, 0.32f), "jacket",
+            pattern: true);
+        // Wave-2 pants (new pants slot, 9).
+        Pants("pants_indigo", "item_pants_indigo", 280,
+            new Color(0.14f, 0.24f, 0.48f),
+            new Color(0.85f, 0.55f, 0.20f));
+        Pants("pants_black", "item_pants_black", 280,
+            new Color(0.10f, 0.10f, 0.12f),
+            new Color(0.75f, 0.78f, 0.82f));
+        Pants("pants_khaki", "item_pants_khaki", 260,
+            new Color(0.66f, 0.58f, 0.42f),
+            new Color(0.40f, 0.32f, 0.20f));
+        Pants("pants_olive_cargo", "item_pants_cargo", 340,
+            new Color(0.34f, 0.40f, 0.24f),
+            new Color(0.90f, 0.82f, 0.60f), cargo: true,
+            badge: "popular");
+        Pants("pants_grey", "item_pants_grey", 260,
+            new Color(0.48f, 0.50f, 0.54f),
+            new Color(0.16f, 0.18f, 0.22f));
+        Pants("pants_white", "item_pants_white", 300,
+            new Color(0.92f, 0.92f, 0.90f),
+            new Color(0.82f, 0.24f, 0.20f));
+        Pants("pants_red_stripe", "item_pants_red_stripe", 320,
+            new Color(0.12f, 0.12f, 0.16f),
+            new Color(0.88f, 0.18f, 0.16f));
+        Pants("pants_camo", "item_pants_camo", 400,
+            new Color(0.32f, 0.40f, 0.26f),
+            new Color(0.55f, 0.48f, 0.32f), pattern: true);
+        Pants("pants_shorts", "item_pants_shorts", 220,
+            new Color(0.18f, 0.38f, 0.66f),
+            new Color(0.95f, 0.72f, 0.25f), shorts: true);
+        // Wave-2 hats (new hat slot, 13).
+        Hat("hat_cap_red", "item_hat_cap_red", 200, "cap",
+            new Color(0.82f, 0.20f, 0.16f),
+            new Color(0.98f, 0.95f, 0.90f));
+        Hat("hat_cap_blue", "item_hat_cap_blue", 200, "cap",
+            new Color(0.16f, 0.38f, 0.72f),
+            new Color(0.95f, 0.72f, 0.25f));
+        Hat("hat_cap_black", "item_hat_cap_black", 200, "cap",
+            new Color(0.09f, 0.09f, 0.11f),
+            new Color(0.88f, 0.20f, 0.16f));
+        Hat("hat_cap_white", "item_hat_cap_white", 200, "cap",
+            new Color(0.94f, 0.94f, 0.92f),
+            new Color(0.16f, 0.38f, 0.72f));
+        Hat("hat_cap_back_black", "item_hat_cap_back", 240,
+            "cap_back", new Color(0.12f, 0.13f, 0.16f),
+            new Color(0.82f, 0.24f, 0.20f), badge: "popular");
+        Hat("hat_bucket_khaki", "item_hat_bucket_khaki", 260,
+            "bucket", new Color(0.62f, 0.55f, 0.40f),
+            new Color(0.40f, 0.32f, 0.20f));
+        Hat("hat_bucket_black", "item_hat_bucket_black", 260,
+            "bucket", new Color(0.10f, 0.10f, 0.12f),
+            new Color(0.95f, 0.72f, 0.25f));
+        Hat("hat_band_crimson", "item_hat_band_crimson", 180,
+            "headband", new Color(0.62f, 0.14f, 0.20f),
+            new Color(0.98f, 0.90f, 0.78f));
+        Hat("hat_band_teal", "item_hat_band_teal", 180,
+            "headband", new Color(0.08f, 0.58f, 0.56f),
+            new Color(0.98f, 0.90f, 0.78f));
+        Hat("hat_krama_red", "item_hat_krama_red", 300,
+            "krama_wrap", new Color(0.78f, 0.20f, 0.16f),
+            new Color(0.98f, 0.92f, 0.82f), badge: "featured");
+        Hat("hat_krama_gold", "item_hat_krama_gold", 300,
+            "krama_wrap", new Color(0.88f, 0.64f, 0.18f),
+            new Color(0.62f, 0.16f, 0.14f));
+        Hat("hat_krama_teal", "item_hat_krama_teal", 300,
+            "krama_wrap", new Color(0.10f, 0.56f, 0.54f),
+            new Color(0.98f, 0.92f, 0.82f));
+        Hat("hat_boonie", "item_hat_boonie", 320, "boonie",
+            new Color(0.36f, 0.42f, 0.26f),
+            new Color(0.78f, 0.52f, 0.20f));
+        // Wave-2 hair colours (new hair slot, 7).
+        Hair("hair_black", "item_hair_black", 200,
+            new Color(0.06f, 0.05f, 0.05f),
+            new Color(0.22f, 0.18f, 0.16f), 0.96f);
+        Hair("hair_brown", "item_hair_brown", 200,
+            new Color(0.32f, 0.20f, 0.12f),
+            new Color(0.52f, 0.36f, 0.22f), 1.0f);
+        Hair("hair_auburn", "item_hair_auburn", 260,
+            new Color(0.48f, 0.20f, 0.10f),
+            new Color(0.72f, 0.38f, 0.18f), 1.04f);
+        Hair("hair_blonde", "item_hair_blonde", 300,
+            new Color(0.82f, 0.64f, 0.34f),
+            new Color(0.95f, 0.82f, 0.52f), 1.06f);
+        Hair("hair_violet", "item_hair_violet", 350,
+            new Color(0.42f, 0.20f, 0.72f),
+            new Color(0.72f, 0.42f, 0.98f), 1.08f,
+            badge: "popular");
+        Hair("hair_teal_streak", "item_hair_teal", 350,
+            new Color(0.08f, 0.10f, 0.14f),
+            new Color(0.05f, 0.85f, 0.78f), 1.05f);
+        Hair("hair_silver", "item_hair_silver", 15,
+            new Color(0.78f, 0.80f, 0.84f),
+            new Color(0.95f, 0.96f, 0.98f), 0.94f,
+            currency: "gems", badge: "featured");
         Add(new ShopItem { Id = "krama_red", Key = "item_krama_red",
             Tab = "clothes", Slot = "krama", Icon = "wardrobe",
             Currency = "coins", Price = 150,
@@ -2124,27 +2377,70 @@ public class MenuUI : MonoBehaviour
             Currency = "coins", Price = 150,
             Tint = new Color(0.12f, 0.62f, 0.60f),
             Scarf = new Color(0.10f, 0.58f, 0.56f) });
-        // Shoes.
-        Add(new ShopItem { Id = "shoes_red", Key = "item_shoes_red",
-            Tab = "shoes", Slot = "shoes", Icon = "shoes",
-            Currency = "coins", Price = 250, BadgeKey = "featured",
-            Tint = new Color(0.88f, 0.22f, 0.18f),
-            Shoes = new Color(0.85f, 0.20f, 0.16f) });
-        Add(new ShopItem { Id = "shoes_teal", Key = "item_shoes_teal",
-            Tab = "shoes", Slot = "shoes", Icon = "shoes",
-            Currency = "coins", Price = 250,
-            Tint = new Color(0.10f, 0.65f, 0.65f),
-            Shoes = new Color(0.08f, 0.62f, 0.62f) });
-        Add(new ShopItem { Id = "shoes_violet", Key = "item_shoes_violet",
-            Tab = "shoes", Slot = "shoes", Icon = "shoes",
-            Currency = "coins", Price = 300,
-            Tint = new Color(0.55f, 0.32f, 0.85f),
-            Shoes = new Color(0.52f, 0.30f, 0.85f) });
-        Add(new ShopItem { Id = "shoes_gold", Key = "item_shoes_gold",
-            Tab = "shoes", Slot = "shoes", Icon = "shoes",
-            Currency = "gems", Price = 25, BadgeKey = "best_value",
-            Tint = new Color(0.95f, 0.72f, 0.25f),
-            Shoes = new Color(0.92f, 0.68f, 0.20f) });
+        // Shoes (12 total: upper/sole/stripe combos).
+        Shoe("shoes_red", "item_shoes_red", 250,
+            new Color(0.85f, 0.20f, 0.16f),
+            new Color(0.95f, 0.95f, 0.93f),
+            new Color(0.98f, 0.80f, 0.30f), badge: "featured");
+        Shoe("shoes_teal", "item_shoes_teal", 250,
+            new Color(0.08f, 0.62f, 0.62f),
+            new Color(0.95f, 0.95f, 0.93f),
+            new Color(0.88f, 0.22f, 0.18f));
+        Shoe("shoes_violet", "item_shoes_violet", 300,
+            new Color(0.52f, 0.30f, 0.85f),
+            new Color(0.14f, 0.12f, 0.20f),
+            new Color(0.10f, 0.85f, 0.80f));
+        Shoe("shoes_gold", "item_shoes_gold", 25,
+            new Color(0.92f, 0.68f, 0.20f),
+            new Color(0.98f, 0.95f, 0.88f),
+            new Color(0.62f, 0.16f, 0.14f),
+            currency: "gems", badge: "best_value");
+        Shoe("shoes_white", "item_shoes_white", 240,
+            new Color(0.94f, 0.94f, 0.92f),
+            new Color(0.82f, 0.24f, 0.20f),
+            new Color(0.16f, 0.38f, 0.72f));
+        Shoe("shoes_black", "item_shoes_black", 280,
+            new Color(0.09f, 0.09f, 0.11f),
+            new Color(0.20f, 0.20f, 0.24f),
+            new Color(0.88f, 0.20f, 0.16f));
+        Shoe("shoes_blue", "item_shoes_blue", 260,
+            new Color(0.14f, 0.42f, 0.82f),
+            new Color(0.95f, 0.97f, 0.98f),
+            new Color(0.10f, 0.85f, 0.80f));
+        Shoe("shoes_orange", "item_shoes_orange", 260,
+            new Color(0.92f, 0.48f, 0.12f),
+            new Color(0.14f, 0.12f, 0.14f),
+            new Color(0.98f, 0.85f, 0.25f));
+        Shoe("shoes_pink", "item_shoes_pink", 260,
+            new Color(0.92f, 0.52f, 0.66f),
+            new Color(0.98f, 0.95f, 0.94f),
+            new Color(0.52f, 0.30f, 0.85f));
+        Shoe("shoes_green", "item_shoes_green", 280,
+            new Color(0.30f, 0.78f, 0.28f),
+            new Color(0.12f, 0.14f, 0.12f),
+            new Color(0.95f, 0.95f, 0.90f));
+        Shoe("shoes_silver", "item_shoes_silver", 18,
+            new Color(0.78f, 0.80f, 0.84f),
+            new Color(0.16f, 0.38f, 0.72f),
+            new Color(0.95f, 0.72f, 0.25f), currency: "gems");
+        Shoe("shoes_glow_cyan", "item_shoes_glow", 30,
+            new Color(0.07f, 0.09f, 0.12f),
+            new Color(0f, 0.82f, 0.98f),
+            new Color(0f, 0.88f, 1f), currency: "gems",
+            glow: true, badge: "featured");
+        // Wave-3 gun skins (new Guns tab, slot "gun", 8): the
+        // equipped skin recolours held + loot guns (GunSkins).
+        GunSkinItem(GunSkins.ById("gun_default"), 0);
+        GunSkinItem(GunSkins.ById("gun_desert"), 350);
+        GunSkinItem(GunSkins.ById("gun_jungle"), 400);
+        GunSkinItem(GunSkins.ById("gun_crimson"), 450);
+        GunSkinItem(GunSkins.ById("gun_gold"), 40,
+            currency: "gems", badge: "best_value");
+        GunSkinItem(GunSkins.ById("gun_violet"), 500,
+            badge: "popular");
+        GunSkinItem(GunSkins.ById("gun_teal"), 450);
+        GunSkinItem(GunSkins.ById("gun_neon"), 60,
+            currency: "gems", badge: "featured");
     }
 
     void BuildShopPanel()
@@ -2161,26 +2457,31 @@ public class MenuUI : MonoBehaviour
         MakeLocalizedLabel(panel, "ShopFeatured", "featured", 22,
             AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(300f, 192f), new Vector2(420f, 42f), 31f);
-        // Tabs: coins / diamonds / clothes / shoes / free.
-        string[] tabs = { "coins", "gems", "clothes", "shoes", "free" };
+        // Tabs: coins / diamonds / clothes / shoes / guns / free
+        // (wave-3 added Guns; six narrower tabs still fit the
+        // 1120-wide panel with margins).
+        string[] tabs = { "coins", "gems", "clothes", "shoes",
+            "guns", "free" };
         string[] tabKeys = { "shop_coins_tab", "shop_gems_tab",
-            "shop_clothes_tab", "shop_shoes_tab", "shop_free_tab" };
-        string[] tabIcons = { "coins", "gems", "clothes", "shoes", "ad" };
+            "shop_clothes_tab", "shop_shoes_tab", "shop_guns_tab",
+            "shop_free_tab" };
+        string[] tabIcons = { "coins", "gems", "clothes", "shoes",
+            "fire", "ad" };
         for (int i = 0; i < tabs.Length; i++)
         {
             string tab = tabs[i];
-            float x = -440f + i * 204f;
+            float x = -440f + i * 176f;
             var btn = MakeLocalizedButton(panel, "ShopTab_" + tab,
-                tabKeys[i], 22, ButtonDark, new Vector2(0.5f, 0.5f),
-                new Vector2(x, 142f), new Vector2(196f, 56f),
-                () => ShopSelectTab(tab), 34f);
+                tabKeys[i], 20, ButtonDark, new Vector2(0.5f, 0.5f),
+                new Vector2(x, 142f), new Vector2(170f, 56f),
+                () => ShopSelectTab(tab), 31f);
             var tabLabel = labels[labels.Count - 1];
             var tabLabelRt = tabLabel.Text.transform.parent
                 .GetComponent<RectTransform>();
             if (tabLabelRt != null)
-                tabLabelRt.anchoredPosition += new Vector2(20f, 0f);
+                tabLabelRt.anchoredPosition += new Vector2(16f, 0f);
             MakeRealIcon(btn.gameObject, tabIcons[i],
-                new Vector2(-72f, 0f), 48f);
+                new Vector2(-62f, 0f), 44f);
             shopTabButtons[tab] = btn;
         }
         // Item cards (all tabs; filtered by ShopSelectTab).
@@ -2198,7 +2499,10 @@ public class MenuUI : MonoBehaviour
                 new Vector2(0f, 30f), 84f);
             var iconImg = icon.GetComponent<Image>();
             if (iconImg != null && item.Slot != "pack")
-                iconImg.color = Color.Lerp(Color.white, item.Tint, 0.35f);
+                iconImg.color = Color.Lerp(Color.white, item.Tint,
+                    item.Slot == "gun" ? 0.60f
+                    : item.Slot == "hat" || item.Slot == "hair" ||
+                    item.Slot == "pants" ? 0.45f : 0.35f);
             MakeLocalizedLabel(card.gameObject, "ShopItemName", item.Key,
                 19, Color.white, new Vector2(0.5f, 0.5f),
                 new Vector2(0f, -26f), new Vector2(198f, 38f), 27f);
@@ -2275,6 +2579,25 @@ public class MenuUI : MonoBehaviour
             out shopAdGemsLimitText);
         shopFreePanel.SetActive(false);
 
+        // Grid paging (wave-2: 49 clothes / 12 shoes). Prev/next
+        // + "page / pages" under the card grid; hidden on tabs
+        // that fit on one page, so there are no dead buttons.
+        shopPagePrevButton = MakeButton(panel, "ShopPagePrevButton",
+            "<", 30, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(-452f, -282f), new Vector2(72f, 40f),
+            () => ShopSetPage(shopPage - 1));
+        StyleRounded(shopPagePrevButton, SlateTop, SlateBottom,
+                     SoftTrim);
+        shopPageText = MakeText(panel, "ShopPageText", "1 / 1", 22,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-177f, -282f), new Vector2(160f, 40f));
+        shopPageNextButton = MakeButton(panel, "ShopPageNextButton",
+            ">", 30, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(98f, -282f), new Vector2(72f, 40f),
+            () => ShopSetPage(shopPage + 1));
+        StyleRounded(shopPageNextButton, SlateTop, SlateBottom,
+                     SoftTrim);
+
         ShopSelectTab("coins");
     }
 
@@ -2340,26 +2663,16 @@ public class MenuUI : MonoBehaviour
         }
         bool free = tab == "free";
         if (shopFreePanel != null) shopFreePanel.SetActive(free);
-        // Lay out this tab's cards in the grid; hide the rest.
-        int index = 0;
-        ShopItem first = null;
-        foreach (var item in shopItems)
-        {
-            bool show = !free && item.Tab == tab;
-            if (shopCards.TryGetValue(item.Id, out var card) &&
-                card != null)
-            {
-                card.gameObject.SetActive(show);
-                if (show)
-                {
-                    int col = index % 3, row = index / 3;
-                    card.GetComponent<RectTransform>().anchoredPosition =
-                        new Vector2(-397f + col * 220f, 45f - row * 140f);
-                    index++;
-                    if (first == null) first = item;
-                }
-            }
-        }
+        shopPage = 0;
+        ShopItem first = LayoutShopGrid();
+        // Paging controls only when the tab needs them.
+        bool paged = !free && ShopPageCount > 1;
+        if (shopPagePrevButton != null)
+            shopPagePrevButton.gameObject.SetActive(paged);
+        if (shopPageNextButton != null)
+            shopPageNextButton.gameObject.SetActive(paged);
+        if (shopPageText != null)
+            shopPageText.gameObject.SetActive(paged);
         // Detail panel hidden on the free tab.
         foreach (string n in new[] { "ShopDetail", "ShopDetailName",
                      "ShopDetailPrice", "ShopActionButton",
@@ -2382,9 +2695,109 @@ public class MenuUI : MonoBehaviour
         RefreshShop();
     }
 
+    // Catalogue counts for tests/UI (wave-3: coins 4, gems 4,
+    // clothes 49, shoes 12, guns 8 = 77 items; slots outfit 5,
+    // jacket 12, pants 9, hat 13, hair 7, krama 3, shoes 12,
+    // gun 8, pack 8).
+    public int ShopItemCount(string tab)
+    {
+        DefineShopItems();
+        int n = 0;
+        foreach (var item in shopItems)
+            if (item.Tab == tab) n++;
+        return n;
+    }
+
+    public int ShopSlotCount(string slot)
+    {
+        DefineShopItems();
+        int n = 0;
+        foreach (var item in shopItems)
+            if (item.Slot == slot) n++;
+        return n;
+    }
+
+    public int ShopPage => shopPage;
+    public int ShopPageCount => Mathf.Max(1,
+        (ShopItemCount(shopTab) + ShopPageSize - 1) / ShopPageSize);
+
+    public void ShopSetPage(int page)
+    {
+        shopPage = Mathf.Clamp(page, 0, ShopPageCount - 1);
+        LayoutShopGrid();
+        RefreshShop();
+    }
+
+    // Lay out the current tab's current page (12 cards, 3x4
+    // compact for clothes/shoes; big cards for the 4-pack tabs);
+    // hide every other card. Returns the tab's first item.
+    ShopItem LayoutShopGrid()
+    {
+        bool free = shopTab == "free";
+        shopPage = Mathf.Clamp(shopPage, 0, ShopPageCount - 1);
+        int index = 0;
+        ShopItem first = null;
+        foreach (var item in shopItems)
+        {
+            bool inTab = !free && item.Tab == shopTab;
+            bool show = inTab &&
+                index / ShopPageSize == shopPage;
+            if (shopCards.TryGetValue(item.Id, out var card) &&
+                card != null)
+            {
+                card.gameObject.SetActive(show);
+                if (show)
+                {
+                    int slot = index % ShopPageSize;
+                    int col = slot % 3, row = slot / 3;
+                    bool compact = shopTab == "clothes" ||
+                                   shopTab == "shoes" ||
+                                   shopTab == "guns";
+                    card.transform.localScale = compact
+                        ? new Vector3(0.92f, 0.66f, 1f) : Vector3.one;
+                    card.GetComponent<RectTransform>().anchoredPosition =
+                        new Vector2(-397f + col * 220f,
+                            compact ? 64f - row * 92f
+                                    : 45f - row * 140f);
+                }
+            }
+            if (inTab)
+            {
+                if (first == null) first = item;
+                index++;
+            }
+        }
+        if (shopPageText != null)
+            shopPageText.text =
+                $"{shopPage + 1} / {ShopPageCount}";
+        if (shopPagePrevButton != null)
+            shopPagePrevButton.interactable = shopPage > 0;
+        if (shopPageNextButton != null)
+            shopPageNextButton.interactable =
+                shopPage < ShopPageCount - 1;
+        return first;
+    }
+
     public void ShopSelectItem(string id)
     {
         shopSelectedId = id;
+        // Jump to the page holding the selected card so the
+        // selection is always visible in the grid.
+        int index = 0;
+        foreach (var item in shopItems)
+        {
+            if (item.Tab != shopTab) continue;
+            if (item.Id == id)
+            {
+                if (index / ShopPageSize != shopPage)
+                {
+                    shopPage = index / ShopPageSize;
+                    LayoutShopGrid();
+                }
+                break;
+            }
+            index++;
+        }
         RefreshShop();
     }
 
@@ -2430,9 +2843,15 @@ public class MenuUI : MonoBehaviour
         }
         if (PlayerProfile.Owns(item.Id))
         {
-            PlayerProfile.SetEquipped(item.Slot, item.Id);
+            // Pressing the already-equipped item unequips it,
+            // restoring the hero's default look for that slot
+            // (default headgear/hair/pants return).
+            bool already = PlayerProfile.Equipped(item.Slot) ==
+                           item.Id;
+            PlayerProfile.SetEquipped(item.Slot,
+                already ? "" : item.Id);
             ApplyEquippedCosmetics(true);
-            ShowShopNotice("equipped");
+            ShowShopNotice(already ? "unequipped" : "equipped");
             RefreshShop();
             return;
         }
@@ -2506,7 +2925,10 @@ public class MenuUI : MonoBehaviour
                 new Vector2(355f, 48f), 190f);
             var img = shopDetailIcon.GetComponent<Image>();
             if (img != null && sel.Slot != "pack")
-                img.color = Color.Lerp(Color.white, sel.Tint, 0.35f);
+                img.color = Color.Lerp(Color.white, sel.Tint,
+                    sel.Slot == "gun" ? 0.60f
+                    : sel.Slot == "hat" || sel.Slot == "hair" ||
+                    sel.Slot == "pants" ? 0.45f : 0.35f);
             shopDetailIcon.SetActive(shopTab != "free");
         }
         shopDetailName?.SetKey(sel.Key);
@@ -2529,11 +2951,18 @@ public class MenuUI : MonoBehaviour
         }
     }
 
-    // Apply locally equipped clothes/krama/shoes to the selectable
-    // heroes so the lobby hero (and player model) visibly changes.
+    // Apply locally equipped cosmetics (outfit/jacket/krama/
+    // hat/hair/pants/shoes) to the selectable heroes so the
+    // lobby hero (and player model) visibly changes. Ownership
+    // and equip slots persist in PlayerProfile (PlayerPrefs).
+    // Kosal rule: generic outfit/jacket/krama/shoes never wash
+    // out his neon signature, but an explicitly equipped hat,
+    // hair colour or pants DO apply to him (glowing torso and
+    // signature shoes stay) — the player chose those pieces.
     readonly Dictionary<string, (Color jacket, Color scarf, Color shoe,
-        Color boot)> heroOriginalColours =
-        new Dictionary<string, (Color, Color, Color, Color)>();
+        Color boot, Color hair, Color pants)> heroOriginalColours =
+        new Dictionary<string, (Color, Color, Color, Color, Color,
+            Color)>();
 
     public void ApplyEquippedCosmetics(bool rebuild)
     {
@@ -2551,21 +2980,75 @@ public class MenuUI : MonoBehaviour
         var jacket = FindEquipped("jacket");
         var krama = FindEquipped("krama");
         var shoes = FindEquipped("shoes");
+        var hat = FindEquipped("hat");
+        var hair = FindEquipped("hair");
+        var pants = FindEquipped("pants");
         foreach (var d in characterSelect.characters)
         {
             if (!heroOriginalColours.TryGetValue(d.characterName,
                     out var orig))
             {
                 orig = (d.jacketColor, d.scarfColor, d.shoeColor,
-                        d.bootColor);
+                        d.bootColor, d.hairColor, d.pantsColor);
                 heroOriginalColours[d.characterName] = orig;
             }
             d.jacketColor = orig.jacket;
             d.scarfColor = orig.scarf;
             d.shoeColor = orig.shoe;
             d.bootColor = orig.boot;
+            d.hairColor = orig.hair;
+            d.pantsColor = orig.pants;
             d.useCosmeticColors = false;
             d.useCosmeticShoes = false;
+            d.useCosmeticHair = false;
+            d.useCosmeticHat = false;
+            d.cosmeticHat = CosmeticHat.None;
+            d.useCosmeticPants = false;
+            d.cosmeticShirtStyle = CosmeticShirtStyle.Default;
+            d.cosmeticPrimaryCamo = false;
+            d.cosmeticPantsCamo = false;
+            d.cosmeticShorts = false;
+            d.cosmeticCargo = false;
+            d.cosmeticShoeGlow = false;
+            d.cosmeticOutfitStyle = "";
+            d.cosmeticHighPonytail = false;
+            // Explicit hat/hair/pants apply to every hero,
+            // including Kosal (see rule above).
+            if (hat != null)
+            {
+                d.useCosmeticHat = true;
+                d.cosmeticHat = hat.Style == "cap"
+                    ? CosmeticHat.CapForward
+                    : hat.Style == "cap_back"
+                        ? CosmeticHat.CapBackward
+                    : hat.Style == "bucket" ? CosmeticHat.Bucket
+                    : hat.Style == "headband"
+                        ? CosmeticHat.Headband
+                    : hat.Style == "krama_wrap"
+                        ? CosmeticHat.KramaWrap
+                    : CosmeticHat.Boonie;
+                d.cosmeticHatColor = hat.Jacket;
+                d.cosmeticHatAccent = hat.Scarf;
+            }
+            if (hair != null)
+            {
+                d.useCosmeticHair = true;
+                d.cosmeticHairColor = hair.Jacket;
+                d.cosmeticHairStreak = hair.Scarf;
+                d.cosmeticHairScale = hair.HairScale;
+                d.hairColor = hair.Jacket;
+            }
+            if (pants != null)
+            {
+                d.useCosmeticPants = true;
+                d.cosmeticPantsColor = pants.Jacket;
+                d.cosmeticPantsAccent = pants.Scarf;
+                d.cosmeticPantsCamo = pants.Pattern;
+                d.cosmeticShorts = pants.Shorts;
+                d.cosmeticCargo = pants.Cargo;
+                d.pantsColor = pants.Jacket;
+            }
+            if (d.neonTechwear) continue; // signature outfit stays
             Color primary = orig.jacket;
             Color accent = orig.scarf;
             bool coloured = false;
@@ -2574,12 +3057,92 @@ public class MenuUI : MonoBehaviour
                 primary = jacket.Jacket;
                 accent = jacket.Scarf;
                 coloured = true;
+                d.cosmeticShirtStyle = jacket.Style == "hoodie"
+                    ? CosmeticShirtStyle.Hoodie
+                    : jacket.Style == "tee"
+                        ? CosmeticShirtStyle.Tee
+                    : jacket.Style == "techwear"
+                        ? CosmeticShirtStyle.Techwear
+                    : CosmeticShirtStyle.Default;
+                d.cosmeticPrimaryCamo = jacket.Pattern;
             }
-            if (outfit != null && outfit.Hero == d.characterName)
+            if (outfit != null &&
+                (outfit.Hero == d.characterName ||
+                 string.IsNullOrEmpty(outfit.Hero)))
             {
                 primary = outfit.Jacket;
                 accent = outfit.Scarf;
                 coloured = true;
+                d.cosmeticShirtStyle =
+                    outfit.Style == "orange_hoodie"
+                        ? CosmeticShirtStyle.Hoodie
+                        : CosmeticShirtStyle.Default;
+                d.cosmeticPrimaryCamo = false;
+                d.cosmeticOutfitStyle = outfit.Style ?? "";
+                d.cosmeticHighPonytail = outfit.SetPonytail;
+                // Full set: pants/shoes/cap unless the player
+                // explicitly equipped separate pieces.
+                if (pants == null && outfit.Cargo)
+                {
+                    d.useCosmeticPants = true;
+                    d.cosmeticPantsColor = outfit.PantsColor;
+                    d.cosmeticPantsAccent = outfit.Scarf;
+                    d.cosmeticCargo = true;
+                    d.pantsColor = outfit.PantsColor;
+                }
+                if (hat == null && outfit.SetHat == "cap")
+                {
+                    d.useCosmeticHat = true;
+                    d.cosmeticHat = CosmeticHat.CapForward;
+                    d.cosmeticHatColor = outfit.Jacket;
+                    d.cosmeticHatAccent = outfit.Scarf;
+                }
+            }
+            if (outfit == null &&
+                !string.IsNullOrEmpty(d.defaultOutfitStyle))
+            {
+                // Lyfa/Roby/Tongfa signature set by default.
+                if (jacket == null)
+                {
+                    primary = orig.jacket;
+                    accent = new Color(0.08f, 0.08f, 0.10f);
+                    coloured = true;
+                    d.cosmeticOutfitStyle = d.defaultOutfitStyle;
+                    d.cosmeticShirtStyle =
+                        d.defaultOutfitStyle == "orange_hoodie"
+                            ? CosmeticShirtStyle.Hoodie
+                            : CosmeticShirtStyle.Default;
+                    d.cosmeticHighPonytail =
+                        d.defaultOutfitStyle == "denim_jacket";
+                }
+                if (pants == null)
+                {
+                    d.useCosmeticPants = true;
+                    d.cosmeticPantsColor = d.defaultPantsColor;
+                    d.cosmeticPantsAccent =
+                        new Color(0.08f, 0.08f, 0.10f);
+                    d.cosmeticCargo = true;
+                    d.pantsColor = d.defaultPantsColor;
+                }
+                if (hat == null &&
+                    d.defaultOutfitStyle == "olive_military")
+                {
+                    d.useCosmeticHat = true;
+                    d.cosmeticHat = CosmeticHat.CapForward;
+                    d.cosmeticHatColor = orig.jacket;
+                    d.cosmeticHatAccent =
+                        new Color(0.08f, 0.08f, 0.10f);
+                }
+                if (shoes == null)
+                {
+                    d.useCosmeticShoes = true;
+                    d.cosmeticShoeColor = d.defaultShoeColor;
+                    d.cosmeticShoeSole =
+                        new Color(0.12f, 0.12f, 0.14f);
+                    d.cosmeticShoeStripe = orig.jacket;
+                    d.shoeColor = d.defaultShoeColor;
+                    d.bootColor = d.defaultShoeColor;
+                }
             }
             if (krama != null)
             {
@@ -2594,10 +3157,23 @@ public class MenuUI : MonoBehaviour
                 d.jacketColor = primary;
                 d.scarfColor = accent;
             }
+            if (shoes == null && outfit != null &&
+                string.IsNullOrEmpty(outfit.Hero) && outfit.Cargo)
+            {
+                d.useCosmeticShoes = true;
+                d.cosmeticShoeColor = outfit.Shoes;
+                d.cosmeticShoeSole = outfit.Sole;
+                d.cosmeticShoeStripe = outfit.Stripe;
+                d.shoeColor = outfit.Shoes;
+                d.bootColor = outfit.Shoes;
+            }
             if (shoes != null)
             {
                 d.useCosmeticShoes = true;
                 d.cosmeticShoeColor = shoes.Shoes;
+                d.cosmeticShoeSole = shoes.Sole;
+                d.cosmeticShoeStripe = shoes.Stripe;
+                d.cosmeticShoeGlow = shoes.Glow;
                 d.shoeColor = shoes.Shoes;
                 d.bootColor = shoes.Shoes;
             }
@@ -2767,11 +3343,11 @@ public class MenuUI : MonoBehaviour
         new HudControlDef { Id = "minimap", ObjectName = "Minimap",
             LabelKey = "minimap", Icon = "preset",
             Colour = new Color(0.16f, 0.42f, 0.30f, 0.95f),
-            DefaultCentre = new Vector2(111f, 609f), DefaultSize = 190f },
+            DefaultCentre = new Vector2(111f, 521f), DefaultSize = 190f },
         new HudControlDef { Id = "settings",
             ObjectName = "HudSettingsButton", LabelKey = "settings",
             Icon = "settings", Colour = ButtonDark,
-            DefaultCentre = new Vector2(912f, 668f), DefaultSize = 64f },
+            DefaultCentre = new Vector2(1232f, 382f), DefaultSize = 64f },
         new HudControlDef { Id = "joystick",
             ObjectName = "JoystickBase", LabelKey = "joystick",
             Icon = "preset", Colour = new Color(0.10f, 0.30f, 0.36f, 0.95f),
@@ -2784,6 +3360,11 @@ public class MenuUI : MonoBehaviour
             LabelKey = "crouch", Icon = "crouch",
             Colour = new Color(0.08f, 0.48f, 0.50f, 0.95f),
             DefaultCentre = new Vector2(315f, 95f), DefaultSize = 112f },
+        new HudControlDef { Id = "autorun",
+            ObjectName = "AutoRunButton", LabelKey = "auto_run",
+            Icon = "autorun",
+            Colour = new Color(0.10f, 0.55f, 0.32f, 0.95f),
+            DefaultCentre = new Vector2(430f, 150f), DefaultSize = 88f },
         new HudControlDef { Id = "snap", ObjectName = "SnapButton",
             LabelKey = "snap", Icon = "snap",
             Colour = new Color(0.92f, 0.58f, 0.10f, 0.95f),
@@ -3364,7 +3945,7 @@ public class MenuUI : MonoBehaviour
         // Hero large centre-stage in front of the glowing arch.
         lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 2.30f);
         lobbyHero.transform.localRotation = Quaternion.Euler(0f, 194f, 0f);
-        lobbyHero.transform.localScale = Vector3.one * 1.14f;
+        lobbyHero.transform.localScale = Vector3.one * 1.18f; // beauty2: hero bigger centre-stage
         // Golden-hour grade + stronger portrait fill on the lobby
         // hero only (cloned materials; gameplay heroes untouched).
         var warmMats = new Dictionary<Material, Material>();
@@ -3383,7 +3964,7 @@ public class MenuUI : MonoBehaviour
                         // Stronger portrait fill = rim-light feel
                         // against the arch glow (no real lights).
                         clone.SetFloat("_Fill",
-                            Mathf.Min(clone.GetFloat("_Fill") + 0.34f, 0.54f));
+                            Mathf.Min(clone.GetFloat("_Fill") + 0.42f, 0.62f));
                     warmMats[mats[i]] = clone;
                 }
                 mats[i] = clone;
@@ -3840,6 +4421,9 @@ public class MenuUI : MonoBehaviour
         selectedCharIndex = (selectedCharIndex + dir + characterSelect.characters.Count)
             % characterSelect.characters.Count;
         characterSelect.Select(selectedCharIndex);
+        PlayerPrefs.SetString("nzone_selected_hero",
+            characterSelect.Selected.characterName);
+        PlayerPrefs.Save();
         bootstrap?.RebuildPlayerModel();
         if (MenuVisible && lobbyStage != null) BuildLobbyHero();
         RefreshCharName();
@@ -4005,7 +4589,11 @@ public class MenuUI : MonoBehaviour
                     hud.RefreshAmmo(weapon.AmmoInMag, weapon.ReserveAmmo);
                     hud.RefreshWeapon(weapon.Current.type);
                 }
-                hud.RefreshWalls(2);
+                var pcWalls = player != null
+                    ? player.GetComponent<PlayerController>() : null;
+                if (pcWalls != null) pcWalls.ResetCoverWalls();
+                hud.RefreshWalls(pcWalls != null
+                    ? pcWalls.coverWalls : 2);
                 hud.RefreshLanguage();
             }
         }
@@ -4045,53 +4633,86 @@ public class MenuUI : MonoBehaviour
         vignette.raycastTarget = false;
         if (hud != null) hud.hurtVignette = vignette;
 
-        // Lyly's v1.8.0 layout (annotated screenshot 2026-12-14:
-        // "change the positions, buttons bigger"): minimap +
-        // alive/kills TOP-LEFT, zone pill TOP-CENTRE, profile +
-        // settings TOP-RIGHT, joystick BOTTOM-LEFT with ONLY
-        // prone+crouch buttons big (Lyly: "only two big"), FIRE
-        // cluster BOTTOM-RIGHT at normal size, HP BOTTOM-CENTRE.
-        // Everything
-        // inside safe margins at 16:9 and 20:9 (canvas units
-        // 1280x720 down to ~1431x644).
+        // Lyly layout (2026-12-14, superseding v1.8.0 positions):
+        // UPPER ROW at top-left = profile card AND alive/kills
+        // counters side by side ("Profile and kill upper, map
+        // under"); minimap UNDER that row on the left. Zone
+        // pill TOP-CENTRE, gun/ammo/walls panel RIGHT UPPER
+        // with Setting gear next below it on the right,
+        // joystick BOTTOM-LEFT
+        // with ONLY prone+crouch big, FIRE cluster
+        // BOTTOM-RIGHT, HP BOTTOM-CENTRE.
+        // Row extents (1280x720 units, centre y668): profile
+        // x16-274, alive ~x286-374, kills ~x382-470, zone pill
+        // ~x560-720 (no overlap, incl. narrow 4:3 test canvas);
+        // minimap x16-206 y426-616 —
+        // clear of joystick/prone and inside safe margins at
+        // 16:9 and 20:9 (~1431x644 visible units; minimap
+        // bottom is 294 below the top edge there).
         hudProfileCard = MakePanel(hudCanvas, "HudProfileCard",
             new Color(0.02f, 0.08f, 0.10f, 0.72f),
-            new Vector2(1f, 1f), new Vector2(-178f, -52f),
-            new Vector2(300f, 84f));
+            new Vector2(0f, 1f), new Vector2(145f, -52f),
+            new Vector2(258f, 84f));
         MakePanel(hudProfileCard, "HudProfileAccent", AccentGold,
             new Vector2(0f, 0.5f), new Vector2(3f, 0f),
             new Vector2(6f, 84f));
         var hudAvatarFrame = MakeCircle(hudProfileCard, "HudAvatarFrame",
-            AccentGold, new Vector2(0f, 0.5f), new Vector2(44f, 0f),
-            new Vector2(72f, 72f));
+            AccentGold, new Vector2(0f, 0.5f), new Vector2(40f, 0f),
+            new Vector2(68f, 68f));
         var hudAvatar = MakeCircle(hudAvatarFrame, "HudAvatar",
             new Color(0.17f, 0.32f, 0.54f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(62f, 62f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(58f, 58f));
         hudProfileAvatar = hudAvatar.GetComponent<Image>();
         hudProfileAvatarText = MakeText(hudAvatar, "HudAvatarLetter", "S",
-            32, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(62f, 62f));
-        MakeText(hudProfileCard, "HudProfileName", "Lyly", 27, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(140f, 0f),
-            new Vector2(104f, 40f), TextAnchor.MiddleLeft);
+            30, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(58f, 58f));
+        MakeText(hudProfileCard, "HudProfileName", "Lyly", 25, Color.white,
+            new Vector2(0f, 0.5f), new Vector2(128f, 15f),
+            new Vector2(88f, 40f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(hudProfileCard, "HudProfileLabel", "profile",
-            19, AccentGold, new Vector2(0f, 0.5f),
-            new Vector2(238f, 0f), new Vector2(88f, 34f), 26f);
+            18, AccentGold, new Vector2(0f, 0.5f),
+            new Vector2(214f, 15f), new Vector2(72f, 34f), 23f);
+        // HP inside the profile card (avatar/name/HP group);
+        // the big HP bar bottom-centre stays as the main readout.
+        var hudProfileHpText = MakeText(hudProfileCard,
+            "HudProfileHpText", "100", 17, Color.white,
+            new Vector2(0f, 0.5f), new Vector2(104f, -21f),
+            new Vector2(42f, 26f));
+        var hudProfileHpBg = MakePanel(hudProfileCard,
+            "HudProfileHpBackground", new Color(0f, 0f, 0f, 0.55f),
+            new Vector2(0f, 0.5f), new Vector2(184f, -21f),
+            new Vector2(120f, 12f));
+        hudProfileHpBg.GetComponent<Image>().raycastTarget = false;
+        var hudProfileHpFill = MakePanel(hudProfileHpBg,
+            "HudProfileHpFill", new Color(0.25f, 0.85f, 0.35f, 1f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(114f, 8f));
+        var hudProfileHpImage = hudProfileHpFill.GetComponent<Image>();
+        hudProfileHpImage.type = Image.Type.Filled;
+        hudProfileHpImage.fillMethod = Image.FillMethod.Horizontal;
+        hudProfileHpImage.fillOrigin =
+            (int)Image.OriginHorizontal.Left;
+        hudProfileHpImage.fillAmount = 1f;
+        hudProfileHpImage.raycastTarget = false;
 
-        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 28, 34f,
+        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 18, 21f,
             new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -42f),
             TextAnchor.MiddleCenter);
-        // Alive/kills beside the top-left minimap (Lyly's arrow).
-        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 26, 32f,
-            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(218f, -54f),
+        // Alive/kills beside the profile card on the same
+        // upper row (same centre Y), ending before the zone
+        // pill; compact size keeps the row clear at 16:9/20:9.
+        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 20, 22f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(286f, -52f),
             TextAnchor.MiddleLeft);
-        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 26, 32f,
-            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(218f, -108f),
+        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 20, 22f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(382f, -52f),
             TextAnchor.MiddleLeft);
 
-        // Settings (gear) top-right: opens pause/settings panel.
+        // Setting gear on the right, next below the gun panel
+        // (weapon y560 / ammo y505 / walls y450, gear centre
+        // y382 — clear of snap x<=1066 and FIRE top y218).
         var settingsGO = MakeCircle(hudCanvas, "HudSettingsButton",
-            ButtonDark, new Vector2(1f, 1f), new Vector2(-368f, -52f),
+            ButtonDark, new Vector2(1f, 0f), new Vector2(-48f, 382f),
             new Vector2(64f, 64f));
         MakeCircle(settingsGO, "HudSettingsRing",
             new Color(0.98f, 0.72f, 0.25f, 0.9f),
@@ -4107,13 +4728,13 @@ public class MenuUI : MonoBehaviour
         hudSettingsButton.onClick.AddListener(
             () => GameManager.Instance?.TogglePause(true));
 
-        // Circular minimap TOP-LEFT (Lyly's arrow; 2D dots,
-        // no extra camera — safe on the Vivo Y21). A Mask clips the
-        // terrain backdrop, zone ring and dots to the disc so the
-        // square/ring mismatch is gone.
+        // Circular minimap LEFT, under the profile/counters row
+        // (2D dots, no extra camera — safe on the Vivo Y21).
+        // A Mask clips the terrain backdrop, zone ring and dots
+        // to the disc so the square/ring mismatch is gone.
         var minimap = MakeCircle(hudCanvas, "Minimap",
             new Color(0.10f, 0.26f, 0.16f, 0.80f),
-            new Vector2(0f, 1f), new Vector2(111f, -111f),
+            new Vector2(0f, 1f), new Vector2(111f, -199f),
             new Vector2(190f, 190f));
         minimap.GetComponent<Image>().raycastTarget = false;
         var minimapMask = minimap.AddComponent<Mask>();
@@ -4374,8 +4995,8 @@ public class MenuUI : MonoBehaviour
             }
         }
 
-        // HP bottom-centre (Lyly v1.8.0): big bar + counter,
-        // clear of profile (top-right) and both thumb clusters.
+        // HP bottom-centre: big bar + counter, clear of the
+        // top-left profile row/minimap and both thumb clusters.
         var hpPanel = MakePanel(hudCanvas, "HpPanel",
             new Color(0.02f, 0.08f, 0.10f, 0.72f),
             new Vector2(0.5f, 0f), new Vector2(0f, 42f),
@@ -4399,17 +5020,17 @@ public class MenuUI : MonoBehaviour
         hpBarImage.fillOrigin = (int)Image.OriginHorizontal.Left;
         hpBarImage.fillAmount = 1f;
         hpBarImage.raycastTarget = false;
-        // Weapon/ammo/wall-count stack above FIRE, right-aligned
-        // with a 28-unit margin so nothing clips the screen edge
-        // (Lyly's screenshot had it cut off).
+        // Gun panel RIGHT UPPER (Lyly: "gun right upper"):
+        // weapon/ammo/wall-count stack right-aligned with a
+        // 28-unit margin, fully on-screen; Setting gear below.
         var weaponCounter = MakeCounter(hudCanvas, "WeaponCounter", "weapon_ar",
             30, 36f, new Vector2(1f, 0f), new Vector2(1f, 0.5f),
-            new Vector2(-28f, 532f), TextAnchor.MiddleRight);
+            new Vector2(-28f, 560f), TextAnchor.MiddleRight);
         var ammo = MakeCounter(hudCanvas, "AmmoCounter", "ammo", 32, 38f,
-            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-28f, 480f),
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-28f, 505f),
             TextAnchor.MiddleRight);
         var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 26, 32f,
-            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-28f, 430f),
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-28f, 450f),
             TextAnchor.MiddleRight);
         var reloadLabel = MakeLocalizedLabel(hudCanvas, "ReloadIndicator",
             "reload", 28, AccentGold, new Vector2(0.5f, 0.5f),
@@ -4419,6 +5040,8 @@ public class MenuUI : MonoBehaviour
         {
             hud.hpLabel = hp.label; hud.hpText = hp.value;
             hud.hpBarFill = hpBarImage;
+            hud.profileHpText = hudProfileHpText;
+            hud.profileHpBarFill = hudProfileHpImage;
             hud.zoneLabel = zone.label; hud.zoneText = zone.value;
             hud.aliveLabel = alive.label; hud.aliveText = alive.value;
             hud.killLabel = kills.label; hud.killText = kills.value;
@@ -4586,6 +5209,26 @@ public class MenuUI : MonoBehaviour
         var proneBtn = proneGO.AddComponent<Button>();
         proneBtn.targetGraphic = hudProneImage;
         proneBtn.onClick.AddListener(() => mobile?.OnProneButton());
+        // Auto-run (Lyly): line-figure runner + chevrons, right
+        // of crouch/prone, clear of HP panel (x440+, y<=76).
+        var autoRunGO = MakeCircle(hudCanvas, "AutoRunButton",
+            new Color(0.10f, 0.55f, 0.32f, 0.94f),
+            new Vector2(0f, 0f), new Vector2(430f, 150f),
+            new Vector2(88f, 88f));
+        MakeCircle(autoRunGO, "AutoRunRing",
+            new Color(1f, 1f, 1f, 0.70f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(88f, 88f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        MakeRealIcon(autoRunGO, "autorun", new Vector2(0f, 10f), 70f);
+        MakeLocalizedLabel(autoRunGO, "AutoRunLabel", "auto_run", 14,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -31f), new Vector2(104f, 24f), 17f);
+        hudAutoRunImage = autoRunGO.GetComponent<Image>();
+        var autoRunBtn = autoRunGO.AddComponent<Button>();
+        autoRunBtn.targetGraphic = hudAutoRunImage;
+        autoRunBtn.onClick.AddListener(
+            () => mobile?.OnAutoRunButton());
         var snapGO = MakeCircle(hudCanvas, "SnapButton",
             new Color(0.92f, 0.58f, 0.10f, 0.94f),
             new Vector2(1f, 0f), new Vector2(-258f, 342f),
@@ -4631,6 +5274,19 @@ public class MenuUI : MonoBehaviour
             Vector2.zero, new Vector2(284f, 42f), 30f);
         lootPrompt.SetActive(false);
         if (hud != null) hud.lootPrompt = lootPrompt;
+        var wallNotice = MakePanel(hudCanvas, "WallNotice",
+            new Color(0.72f, 0.10f, 0.08f, 0.92f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 178f),
+            new Vector2(380f, 52f));
+        StyleRounded(wallNotice.GetComponent<Image>(),
+            new Color(0.88f, 0.18f, 0.12f, 0.95f),
+            new Color(0.55f, 0.06f, 0.05f, 0.95f), GoldTrim);
+        wallNotice.GetComponent<Image>().raycastTarget = false;
+        MakeLocalizedLabel(wallNotice, "WallNoticeLabel",
+            "wall_empty", 24, Color.white, new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(364f, 44f), 34f);
+        wallNotice.SetActive(false);
+        if (hud != null) hud.wallNotice = wallNotice;
         var scope = new GameObject("ScopeOverlay");
         scope.transform.SetParent(hudCanvas.transform, false);
         var scopeRt = scope.AddComponent<RectTransform>();

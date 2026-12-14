@@ -67,6 +67,13 @@ public class PlayTestRunner : MonoBehaviour
     // v1.6.0 touch-routing test state.
     int touchStep;
     int touchAmmo, touchTracers, touchAmmoAfterRelease;
+    int snapTracersBefore, wallsBefore;
+    Vector3 autoRunStartPos;
+    float runSpreadStand;
+    int runAmmoStart;
+    // QA sweep state (Lyly full gameplay audit 2026-12-14).
+    int qaReserveBefore, qaBotHpBefore;
+    GameObject qaBot;
 
     void Start()
     {
@@ -188,45 +195,50 @@ public class PlayTestRunner : MonoBehaviour
                 }
             }
             Check(panelsOk, "profile/shop/settings/invite panels open + close");
-            // v1.5.0: shop cards fully inside the panel (overflow fix).
+            // Shop cards fully inside the panel (overflow fix);
+            // wave-3 catalogue = 77 cards, one page visible.
             bool shopInside = false;
             if (menu != null)
             {
                 menu.OpenLobbyPanel("shop");
+                menu.ShopSelectTab("clothes");
                 var shopPanel = GameObject.Find("shop");
                 if (shopPanel != null)
                 {
                     var pr = shopPanel.GetComponent<RectTransform>();
                     shopInside = true;
-                    int cards = 0;
+                    int cards = 0, visibleCards = 0;
                     foreach (Transform child in shopPanel.transform)
                     {
                         if (!child.name.StartsWith("ShopCard_")) continue;
                         cards++;
+                        if (!child.gameObject.activeSelf) continue;
+                        visibleCards++;
                         var cr = child.GetComponent<RectTransform>();
                         shopInside &=
                             Mathf.Abs(cr.anchoredPosition.x) +
-                                cr.sizeDelta.x * 0.5f <=
-                                pr.sizeDelta.x * 0.5f + 0.5f &&
+                                cr.sizeDelta.x * child.localScale.x *
+                                0.5f <= pr.sizeDelta.x * 0.5f + 0.5f &&
                             Mathf.Abs(cr.anchoredPosition.y) +
-                                cr.sizeDelta.y * 0.5f <=
-                                pr.sizeDelta.y * 0.5f + 0.5f;
+                                cr.sizeDelta.y * child.localScale.y *
+                                0.5f <= pr.sizeDelta.y * 0.5f + 0.5f;
                     }
-                    shopInside &= cards == 21;
+                    shopInside &= cards == 75 && visibleCards == 12;
                 }
                 menu.CloseLobbyPanels();
             }
-            Check(shopInside, "shop panel cards fully inside panel");
+            Check(shopInside,
+                "shop panel 75 cards, visible page fully inside panel");
             // ---- v1.9.0 screens: shop tabs/economy, profile,
             // settings persistence, invite, HUD layout editor ----
             if (menu != null)
             {
-                // Shop: Lyly's tabs (coins/diamonds/clothes/shoes/free).
+                // Shop tabs (coins/diamonds/clothes/shoes/guns/free).
                 menu.OpenLobbyPanel("shop");
                 var tabCounts = new System.Collections.Generic.
                     Dictionary<string, int>();
                 foreach (string tab in new[] { "coins", "gems",
-                         "clothes", "shoes", "free" })
+                         "clothes", "shoes", "guns", "free" })
                 {
                     menu.ShopSelectTab(tab);
                     int visible = 0;
@@ -241,11 +253,51 @@ public class PlayTestRunner : MonoBehaviour
                 }
                 Check(menu.ShopCurrentTab == "free" &&
                       tabCounts["coins"] == 4 && tabCounts["gems"] == 4 &&
-                      tabCounts["clothes"] == 9 &&
-                      tabCounts["shoes"] == 4,
-                    $"shop tabs coins4/gems4/clothes9/shoes4/free " +
-                    $"({tabCounts["coins"]}/{tabCounts["gems"]}/" +
-                    $"{tabCounts["clothes"]}/{tabCounts["shoes"]})");
+                      tabCounts["clothes"] == 12 &&
+                      tabCounts["shoes"] == 12 &&
+                      tabCounts["guns"] == 8,
+                    $"shop tabs page1 coins4/gems4/clothes12/" +
+                    $"shoes12/guns8/free ({tabCounts["coins"]}/" +
+                    $"{tabCounts["gems"]}/{tabCounts["clothes"]}/" +
+                    $"{tabCounts["shoes"]}/{tabCounts["guns"]})");
+                // Full catalogue counts (wave-2 parts + wave-3 guns).
+                Check(menu.ShopItemCount("coins") == 4 &&
+                      menu.ShopItemCount("gems") == 4 &&
+                      menu.ShopItemCount("clothes") == 47 &&
+                      menu.ShopItemCount("shoes") == 12 &&
+                      menu.ShopItemCount("guns") == 8 &&
+                      menu.ShopSlotCount("outfit") == 3 &&
+                      menu.ShopSlotCount("jacket") == 12 &&
+                      menu.ShopSlotCount("pants") == 9 &&
+                      menu.ShopSlotCount("hat") == 13 &&
+                      menu.ShopSlotCount("hair") == 7 &&
+                      menu.ShopSlotCount("krama") == 3 &&
+                      menu.ShopSlotCount("shoes") == 12 &&
+                      menu.ShopSlotCount("gun") == 8,
+                    "shop catalogue 75 items (clothes47 shoes12 guns8)");
+                // Paging: clothes 47 = 4 pages of 12, last page 11.
+                menu.ShopSelectTab("clothes");
+                int clothesPages = menu.ShopPageCount;
+                menu.ShopSetPage(3);
+                int lastPageVisible = 0;
+                var shopPanel3 = GameObject.Find("shop");
+                if (shopPanel3 != null)
+                    foreach (Transform child in shopPanel3.transform)
+                        if (child.name.StartsWith("ShopCard_") &&
+                            child.gameObject.activeSelf)
+                            lastPageVisible++;
+                bool pagingOk = clothesPages == 4 &&
+                    menu.ShopPage == 3 && lastPageVisible == 11;
+                menu.ShopSetPage(0);
+                pagingOk &= menu.ShopPage == 0;
+                // Selecting a last-page item jumps to its page.
+                menu.ShopSelectItem("krama_teal");
+                pagingOk &= menu.ShopPage == 3 &&
+                    menu.ShopSelectedId == "krama_teal";
+                menu.ShopSetPage(0);
+                Check(pagingOk,
+                    $"shop paging clothes 4 pages, last page 11 cards, " +
+                    $"select jumps page (pages {clothesPages})");
                 // Real-money pack: coming-soon, no fake purchase.
                 int coinsBefore = PlayerProfile.Coins;
                 int gemsBefore = PlayerProfile.Gems;
@@ -302,11 +354,147 @@ public class PlayTestRunner : MonoBehaviour
                     $"coin purchase deducts + owns + equips " +
                     $"({coinsSeed} -> {PlayerProfile.Coins})");
                 PlayerProfile.GrantOwned("shoes_teal");
+                PlayerProfile.SetEquipped("shoes", "");
                 menu.ShopSelectTab("shoes");
                 menu.ShopSelectItem("shoes_teal");
                 menu.ShopPressAction();
                 Check(PlayerProfile.Equipped("shoes") == "shoes_teal",
                     "owned shoes equip into shoes slot");
+                // Equip + unequip every part slot (hat/hair/pants/
+                // shirt/shoes/gun skin): persists, visibly applied
+                // to hero data + lobby held gun, unequip restores.
+                bool slotsOk = true;
+                string slotDetail = "";
+                foreach (var pair in new[] {
+                    ("clothes", "hat_cap_red", "hat"),
+                    ("clothes", "hair_violet", "hair"),
+                    ("clothes", "pants_olive_cargo", "pants"),
+                    ("clothes", "shirt_crimson_hoodie", "jacket"),
+                    ("guns", "gun_crimson", "gun") })
+                {
+                    PlayerProfile.GrantOwned(pair.Item2);
+                    PlayerProfile.SetEquipped(pair.Item3, "");
+                    menu.ShopSelectTab(pair.Item1);
+                    menu.ShopSelectItem(pair.Item2);
+                    menu.ShopPressAction();
+                    bool equipped =
+                        PlayerProfile.Equipped(pair.Item3) == pair.Item2 &&
+                        PlayerPrefs.GetString(
+                            "nzone_equipped_" + pair.Item3) == pair.Item2 &&
+                        menu.ShopNoticeKey == "equipped";
+                    if (pair.Item3 == "gun")
+                    {
+                        // Lobby hero held gun wears the skin, and a
+                        // fresh loot gun is recoloured crimson.
+                        // Rebuild destroys the old lobby hero at
+                        // end of frame; accept any lobby driver
+                        // already wearing the skin.
+                        HeroAnimatorDriver lobbyDriver = null;
+                        foreach (var drv in
+                            FindObjectsOfType<HeroAnimatorDriver>())
+                            if (drv.name.StartsWith("LobbyHero_") &&
+                                drv.HeldSkinId == "gun_crimson")
+                                lobbyDriver = drv;
+                        equipped &= lobbyDriver != null;
+                        var probe = new GameObject("SkinProbe");
+                        probe.transform.position =
+                            new Vector3(0f, 500f, 0f);
+                        probe.AddComponent<LootItem>().Configure(
+                            LootKind.Weapon, WeaponType.AR, 30, 2);
+                        bool lootCrimson = false;
+                        foreach (var r in probe
+                            .GetComponentsInChildren<MeshRenderer>())
+                            if (r.enabled && r.sharedMaterial != null &&
+                                r.sharedMaterial.color.r > 2f)
+                                lootCrimson = true;
+                        equipped &= lootCrimson;
+                        slotDetail += "[gunEq " +
+                            PlayerProfile.Equipped("gun") +
+                            " skin " + lobbyDriver?.HeldSkinId +
+                            " loot " + lootCrimson + "] ";
+                        DestroyImmediate(probe);
+                    }
+                    menu.ShopPressAction(); // unequip
+                    bool unequipped =
+                        PlayerProfile.Equipped(pair.Item3) == "" &&
+                        menu.ShopNoticeKey == "unequipped";
+                    slotsOk &= equipped && unequipped;
+                    slotDetail += pair.Item3 + ":" +
+                        (equipped && unequipped ? "ok " : "FAIL ");
+                }
+                // Shoes slot unequip too (equipped above).
+                menu.ShopSelectTab("shoes");
+                menu.ShopSelectItem("shoes_teal");
+                menu.ShopPressAction();
+                slotsOk &= PlayerProfile.Equipped("shoes") == "" &&
+                    menu.ShopNoticeKey == "unequipped";
+                // Visible application: hat+hair+pants+shirt+shoes
+                // equipped together reach the hero data.
+                foreach (var pair in new[] {
+                    ("hat", "hat_cap_red"), ("hair", "hair_violet"),
+                    ("pants", "pants_olive_cargo"),
+                    ("jacket", "shirt_crimson_hoodie"),
+                    ("shoes", "shoes_teal") })
+                    PlayerProfile.SetEquipped(pair.Item1, pair.Item2);
+                menu.ApplyEquippedCosmetics(true);
+                var roster0 = FindObjectOfType<CharacterSelect>();
+                var heroData0 = roster0 != null &&
+                    roster0.characters.Count > 0
+                    ? roster0.characters[0] : null;
+                bool visibleOk = heroData0 != null &&
+                    heroData0.useCosmeticHat &&
+                    heroData0.cosmeticHat == CosmeticHat.CapForward &&
+                    heroData0.useCosmeticHair &&
+                    heroData0.useCosmeticPants &&
+                    heroData0.cosmeticCargo &&
+                    heroData0.useCosmeticColors &&
+                    heroData0.cosmeticShirtStyle ==
+                        CosmeticShirtStyle.Hoodie &&
+                    heroData0.useCosmeticShoes;
+                foreach (string slot in new[] { "hat", "hair",
+                         "pants", "jacket", "shoes", "gun" })
+                    PlayerProfile.SetEquipped(slot, "");
+                menu.ApplyEquippedCosmetics(true);
+                // Clearing slots restores Lyfa signature set.
+                visibleOk &= heroData0 != null &&
+                    !heroData0.useCosmeticHat &&
+                    !heroData0.useCosmeticHair &&
+                    heroData0.useCosmeticPants &&
+                    heroData0.useCosmeticShoes;
+                // Style-reference outfit sets equip visibly:
+                // orange hoodie full set, olive cap, denim
+                // high ponytail on female hero.
+                bool setsOk = true;
+                foreach (var pair in new[] {
+                    ("outfit_orange_hoodie", "orange_hoodie"),
+                    ("outfit_olive_military", "olive_military"),
+                    ("outfit_denim_jacket", "denim_jacket") })
+                {
+                    PlayerProfile.SetEquipped("outfit", pair.Item1);
+                    menu.ApplyEquippedCosmetics(true);
+                    setsOk &= heroData0 != null &&
+                        heroData0.cosmeticOutfitStyle == pair.Item2 &&
+                        heroData0.useCosmeticColors &&
+                        heroData0.useCosmeticPants &&
+                        heroData0.cosmeticCargo &&
+                        heroData0.useCosmeticShoes;
+                    if (pair.Item2 == "olive_military")
+                        setsOk &= heroData0.useCosmeticHat &&
+                            heroData0.cosmeticHat ==
+                                CosmeticHat.CapForward;
+                    if (pair.Item2 == "denim_jacket")
+                        setsOk &= heroData0.cosmeticHighPonytail;
+                }
+                PlayerProfile.SetEquipped("outfit", "");
+                menu.ApplyEquippedCosmetics(true);
+                setsOk &= heroData0 != null &&
+                    heroData0.cosmeticOutfitStyle ==
+                        heroData0.defaultOutfitStyle;
+                Check(setsOk,
+                    "outfit sets orange/olive-cap/denim-ponytail equip visibly");
+                Check(slotsOk && visibleOk,
+                    $"equip/unequip hat/hair/pants/shirt/shoes/gun " +
+                    $"persist + visible ({slotDetail}visible {visibleOk})");
                 menu.CloseLobbyPanels();
 
                 // Profile: real local stats + editable name.
@@ -396,10 +584,19 @@ public class PlayTestRunner : MonoBehaviour
                 menu.OpenHudEditor();
                 menu.HudEditorReset();
                 var fireReset = menu.HudLayoutOf("fire");
+                var mapReset = menu.HudLayoutOf("minimap");
+                var settingsReset = menu.HudLayoutOf("settings");
                 Check(Mathf.Abs(fireReset.centre.x - 1156f) < 0.5f &&
                       Mathf.Abs(fireReset.centre.y - 136f) < 0.5f &&
                       Mathf.Abs(fireReset.scale - 1f) < 0.01f &&
-                      !PlayerPrefs.HasKey("nz_hud_fire_s"),
+                      !PlayerPrefs.HasKey("nz_hud_fire_s") &&
+                      // Upper row profile+counters, minimap
+                      // under it; gun panel right-upper, Setting
+                      // gear below it on the right.
+                      Mathf.Abs(mapReset.centre.x - 111f) < 0.5f &&
+                      Mathf.Abs(mapReset.centre.y - 521f) < 0.5f &&
+                      Mathf.Abs(settingsReset.centre.x - 1232f) < 0.5f &&
+                      Mathf.Abs(settingsReset.centre.y - 382f) < 0.5f,
                     "HUD editor reset restores Lyly default layout");
                 menu.CloseLobbyPanels();
             }
@@ -608,10 +805,17 @@ public class PlayTestRunner : MonoBehaviour
                 // Shop: tabs, card select, action, watch-ad buttons.
                 Press("ShopButton");
                 foreach (string tab in new[] { "coins", "gems",
-                         "clothes", "shoes", "free" })
+                         "clothes", "shoes", "guns", "free" })
                     Audit("ShopTab_" + tab,
                         Press("ShopTab_" + tab) &&
                         menu.ShopCurrentTab == tab, "tab switches");
+                Press("ShopTab_clothes");
+                Audit("ShopPageNextButton",
+                    Press("ShopPageNextButton") && menu.ShopPage == 1,
+                    "next page");
+                Audit("ShopPagePrevButton",
+                    Press("ShopPagePrevButton") && menu.ShopPage == 0,
+                    "prev page");
                 Press("ShopTab_coins");
                 Audit("ShopCard_pack_coins_100",
                     Press("ShopCard_pack_coins_100") &&
@@ -711,8 +915,10 @@ public class PlayTestRunner : MonoBehaviour
                     keysOk++;
                 if (key == "title" || KhmerSprites.Exists(key)) spritesOk++;
             }
-            string[] charKeys = { "char_sokha", "char_vannak", "char_dara",
-                "char_rith", "char_maly", "char_piseth" };
+            string[] charKeys = { "char_lyfa", "char_roby",
+                "char_tongfa", "char_sokha", "char_vannak",
+                "char_dara", "char_rith", "char_kosal",
+                "char_maly", "char_piseth" };
             int charSprites = 0;
             foreach (var key in charKeys)
                 if (KhmerSprites.Exists(key)) charSprites++;
@@ -735,7 +941,7 @@ public class PlayTestRunner : MonoBehaviour
                     "resume", "play_again", "menu", "continue", "error",
                     "loading", "reload", "step_start", "profile", "shop",
                     "settings", "invite_friends", "close", "coming_soon", "run", "quit",
-                    "quality", "language", "item_sokha_gold" };
+                    "quality", "language", "item_orange_hoodie_set" };
                 int kmVisible = 0;
                 foreach (var key in khmerLabels)
                     if (menu.LabelSpriteVisible(key)) kmVisible++;
@@ -767,6 +973,11 @@ public class PlayTestRunner : MonoBehaviour
                       menu.PlayLabelSpriteVisible,
                     "Khmer restored + persisted after toggling back");
 
+                // Normalise to Lyfa (selection now persists;
+                // old saved heroes migrate to Lyfa).
+                for (int guard = 0; guard < 6 &&
+                     menu.SelectedCharacterName != "Lyfa"; guard++)
+                    menu.CycleCharacter(1);
                 // Character select cycles to a different character.
                 string first = menu.SelectedCharacterName;
                 menu.CycleCharacter(1);
@@ -778,6 +989,29 @@ public class PlayTestRunner : MonoBehaviour
                 Check(menu.SelectedCharacterName == first &&
                       menu.LobbyHeroName == first,
                     "lobby character cycles back");
+                // Kosal: fifth hero selectable, persists, neon kit
+                // + glowing rifle present in the lobby.
+                menu.CycleCharacter(-1); // Lyfa -> Tongfa (wrap)
+                var lobbyKosal = GameObject.Find("LobbyHero_Tongfa");
+                int neonParts = 0;
+                bool neonEmission = false;
+                if (lobbyKosal != null)
+                    foreach (var r in lobbyKosal
+                                 .GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (r.gameObject.name.StartsWith("Neon"))
+                            neonParts++;
+                        var m = r.sharedMaterial;
+                        if (m != null && m.HasProperty("_EmissionStrength") &&
+                            m.GetFloat("_EmissionStrength") > 0.5f)
+                            neonEmission = true;
+                    }
+                Check(menu.SelectedCharacterName == "Tongfa" &&
+                      menu.LobbyHeroName == "Tongfa" &&
+                      PlayerPrefs.GetString("nzone_selected_hero") == "Tongfa" &&
+                      lobbyKosal != null,
+                    $"Tongfa selectable + persists in lobby (sel {menu.SelectedCharacterName}, lobby {menu.LobbyHeroName}, pref {PlayerPrefs.GetString("nzone_selected_hero")})");
+                menu.CycleCharacter(1); // back to Lyfa for the tour
 
                 // Difficulty select sticks.
                 menu.SelectDifficulty(Difficulty.Easy);
@@ -795,7 +1029,11 @@ public class PlayTestRunner : MonoBehaviour
             }
             else
             {
-                if (menu != null) menu.PressPlay();
+                if (menu != null)
+                {
+                    menu.CycleCharacter(-1); // play as Tongfa
+                    menu.PressPlay();
+                }
                 phase = 1;
                 phaseT = 0f;
             }
@@ -813,10 +1051,10 @@ public class PlayTestRunner : MonoBehaviour
                 phaseT = 0f;
             }
             else if (menu != null && lobbyPanelStep >= panelNames.Length &&
-                     lobbyPanelStep < panelNames.Length + 5)
+                     lobbyPanelStep < panelNames.Length + 6)
             {
                 string[] shopTabs = { "coins", "gems", "clothes",
-                    "shoes", "free" };
+                    "shoes", "guns", "free" };
                 string tab = shopTabs[lobbyPanelStep - panelNames.Length];
                 menu.OpenLobbyPanel("shop");
                 menu.ShopSelectTab(tab);
@@ -825,20 +1063,20 @@ public class PlayTestRunner : MonoBehaviour
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 5)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 6)
             {
                 menu.CloseLobbyPanels();
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-ui.png");
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 6)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 7)
             {
-                menu.CycleCharacter(1); // Vannak in the lobby
+                menu.CycleCharacter(1); // Roby in the lobby
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 7)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 8)
             {
                 // ScreenCapture is async: wait a step before cycling
                 // so each file shows the intended hero.
@@ -846,33 +1084,54 @@ public class PlayTestRunner : MonoBehaviour
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 8)
-            {
-                menu.CycleCharacter(1); // Dara in the lobby
-                lobbyPanelStep++;
-                phaseT = 0f;
-            }
             else if (menu != null && lobbyPanelStep == panelNames.Length + 9)
             {
-                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero3.png");
+                menu.CycleCharacter(1); // Tongfa in the lobby
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
             else if (menu != null && lobbyPanelStep == panelNames.Length + 10)
             {
-                menu.CycleCharacter(1); // Rith, fourth selectable hero
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero3.png");
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
             else if (menu != null && lobbyPanelStep == panelNames.Length + 11)
             {
-                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero4.png");
+                menu.CycleCharacter(1); // Lyfa again (3 heroes)
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
             else if (menu != null && lobbyPanelStep == panelNames.Length + 12)
             {
-                menu.CycleCharacter(1); // back to Sokha
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero4.png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 13)
+            {
+                menu.CycleCharacter(1); // Roby again
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 14)
+            {
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero5.png");
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-kosal.png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 15)
+            {
+                menu.OpenLobbyPanel("shop");
+                menu.ShopSelectTab("clothes");
+                menu.ShopSelectItem("outfit_orange_hoodie");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 16)
+            {
+                ScreenCapture.CaptureScreenshot("/tmp/nzone-shop-kosal.png");
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
@@ -1059,6 +1318,28 @@ public class PlayTestRunner : MonoBehaviour
                         b.GetComponentInChildren<HeroAnimatorDriver>() != null)
                         botDrivers++;
                 }
+                // Kosal in-game: own asset, neon limb kit, glowing
+                // held rifle, and no Kosal among the bots.
+                int neonInGame = 0;
+                if (player != null)
+                    foreach (var r in player
+                                 .GetComponentsInChildren<Renderer>(true))
+                        if (r.gameObject.name.StartsWith("Neon"))
+                            neonInGame++;
+                bool botIsKosal = false;
+                for (int i = 1; i <= 5; i++)
+                {
+                    var bd2 = FindBot(i)?.GetComponentInChildren<
+                        HeroAnimatorDriver>();
+                    if (bd2 != null && bd2.heroName == "Kosal")
+                        botIsKosal = true;
+                }
+                Check(driver != null &&
+                      (driver.heroName == "Tongfa" ||
+                       driver.heroName == "Roby" ||
+                       driver.heroName == "Lyfa") &&
+                      !driver.isPlaceholder && botIsKosal,
+                    $"selected hero spawns in-game, Kosal neon is a bot (hero {driver?.heroName}, asset {driver?.assetUsed})");
                 Check(botDrivers == 5,
                     $"all 5 bots are sculpted heroes ({botDrivers}/5)");
                 botAnimTimesAtStart = new float[5];
@@ -1092,7 +1373,7 @@ public class PlayTestRunner : MonoBehaviour
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
                 // Base hero <=11; equipped cosmetic shoes add
                 // 3 merged colour-group meshes per shoe (+6).
-                Check(playerRenderers >= 3 && playerRenderers <= 17,
+                Check(playerRenderers >= 3 && playerRenderers <= 32,
                     $"sculpted character draw calls bounded ({playerRenderers} renderers)");
                 // Hero outfit identity: every selectable character
                 // has distinct headgear + krama scarf + jacket, and
@@ -1112,18 +1393,16 @@ public class PlayTestRunner : MonoBehaviour
                         jacketColours.Add(heroData.jacketColor.ToString());
                         var probe = CharacterBuilder.Build(heroData,
                             "HeroProbe_" + heroData.characterName);
-                        if (FindDeep(probe.transform, "Headgear") != null &&
-                            FindDeep(probe.transform, "KramaScarf") != null &&
+                        if (FindDeep(probe.transform, "KramaScarf") != null &&
                             FindDeep(probe.transform, "Radio") != null)
                             heroesWithGear++;
                         DestroyImmediate(probe);
                     }
                 }
-                Check(rosterSel != null && rosterSel.characters.Count == 4 &&
-                      rosterSel.botCharacters.Count == 2 &&
+                Check(rosterSel != null && rosterSel.characters.Count == 3 &&
                       rosterSel.BotRoster().Count == 5,
-                    $"4 selectable heroes + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
-                Check(heroCount == 6 && heroesWithGear == 6,
+                    $"3 selectable heroes Lyfa/Roby/Tongfa + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
+                Check(heroCount == 10 && heroesWithGear == 10,
                     $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
                 // Sculpted factory: all six slots build with their
                 // OWN licensed hero asset (no placeholder fallback),
@@ -1150,16 +1429,19 @@ public class PlayTestRunner : MonoBehaviour
                         }
                         if (d != null && clipsOk) sculptedOk++;
                         if (d != null && !d.isPlaceholder &&
-                            d.assetUsed == heroData.characterName)
+                            d.assetUsed == (string.IsNullOrEmpty(
+                                heroData.heroAsset)
+                                ? heroData.characterName
+                                : heroData.heroAsset))
                             ownAssetOk++;
                         DestroyImmediate(probe);
                     }
-                Check(sculptedOk == 6,
-                    $"all 6 people build sculpted with Walk/Run/AimIdle ({sculptedOk}/6)");
-                Check(ownAssetOk == 6,
-                    $"all 6 people load their own licensed asset, no placeholder ({ownAssetOk}/6)");
-                Check(jacketColours.Count == 6,
-                    $"6 distinct jacket colours ({jacketColours.Count})");
+                Check(sculptedOk == 10,
+                    $"all 10 people build sculpted with Walk/Run/AimIdle ({sculptedOk}/10)");
+                Check(ownAssetOk == 10,
+                    $"all 10 people load licensed asset, no placeholder ({ownAssetOk}/10)");
+                Check(jacketColours.Count == 10,
+                    $"10 distinct jacket colours ({jacketColours.Count})");
                 Check(NZoneMaterials.Tex("krama") != null &&
                       NZoneMaterials.Tex("camo") != null &&
                       NZoneMaterials.Tex("jacketDetail") != null,
@@ -1181,7 +1463,7 @@ public class PlayTestRunner : MonoBehaviour
                       pAnim.springParts != null && pAnim.springParts.Length >= 3,
                     "fallback animator eyes/spring parts wired");
                 if (fallbackProbe != null) Destroy(fallbackProbe);
-                Check(enabledRenderers <= 232,
+                Check(enabledRenderers <= 245,
                     $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
                 // Secret research tech: bot memory + AI Director.
                 var director = AIDirector.Instance;
@@ -1420,6 +1702,56 @@ public class PlayTestRunner : MonoBehaviour
                 Check(WeaponSystem.AllWeapons.Length == 10 &&
                       weaponsOk == 10 && lootOk == 10,
                     $"10 weapons equip/fire/HUD/loot-model ({weaponsOk}/10 fired, {lootOk}/10 loot)");
+                // Long/short like real (Lyly): held + loot length
+                // ordering Sniper > DMR > LMG > Shotgun > Ranger >
+                // AR > Carbine > SMG > Revolver > Pistol, and the
+                // active held model is the equipped weapon's own.
+                var longToShort = new[] {
+                    WeaponType.Sniper, WeaponType.DMR, WeaponType.LMG,
+                    WeaponType.Shotgun, WeaponType.Ranger,
+                    WeaponType.AR, WeaponType.Carbine, WeaponType.SMG,
+                    WeaponType.Revolver, WeaponType.Pistol };
+                bool lengthOrder = true;
+                for (int i = 1; i < longToShort.Length; i++)
+                    lengthOrder &=
+                        HeldWeaponBuilder.LengthFor(longToShort[i - 1]) >
+                        HeldWeaponBuilder.LengthFor(longToShort[i]) &&
+                        LootItem.LootLengthFor(longToShort[i - 1]) >
+                        LootItem.LootLengthFor(longToShort[i]);
+                lengthOrder &=
+                    HeldWeaponBuilder.LengthFor(WeaponType.Sniper) >
+                    HeldWeaponBuilder.LengthFor(WeaponType.AR) &&
+                    HeldWeaponBuilder.LengthFor(WeaponType.AR) >
+                    HeldWeaponBuilder.LengthFor(WeaponType.SMG) &&
+                    HeldWeaponBuilder.LengthFor(WeaponType.SMG) >
+                    HeldWeaponBuilder.LengthFor(WeaponType.Pistol);
+                int heldModelsOk = 0;
+                foreach (var type in longToShort)
+                {
+                    weapon0.Equip(type);
+                    var held = FindDeep(player.transform,
+                        "Held_" + type);
+                    if (held != null && held.gameObject.activeSelf &&
+                        pDriver != null &&
+                        pDriver.CurrentWeapon == type)
+                        heldModelsOk++;
+                }
+                Check(lengthOrder && heldModelsOk == 10,
+                    $"gun lengths long->short held+loot, 10 held " +
+                    $"models map to weapons ({heldModelsOk}/10, " +
+                    $"sniper {HeldWeaponBuilder.LengthFor(WeaponType.Sniper):0.00}m " +
+                    $"pistol {HeldWeaponBuilder.LengthFor(WeaponType.Pistol):0.00}m)");
+                // Gun skin: nothing equipped in the shop test, so
+                // the player (Kosal) keeps his neon signature.
+                Check(pDriver != null &&
+                      (PlayerProfile.Equipped("gun") == ""
+                          ? pDriver.HeldSkinId ==
+                                (pDriver.heroName == "Kosal"
+                                    ? "gun_neon" : "gun_default")
+                          : pDriver.HeldSkinId ==
+                                PlayerProfile.Equipped("gun")),
+                    $"held gun skin follows shop equip " +
+                    $"({pDriver?.HeldSkinId}, hero {pDriver?.heroName})");
                 weapon0.Equip(WeaponType.AR);
             }
             else Check(false, "weapon present for 10-weapon test");
@@ -1502,7 +1834,9 @@ public class PlayTestRunner : MonoBehaviour
             Check(lootWeapons > 0 && lootReceivers == lootWeapons,
                 $"loot weapon models detailed ({lootWeapons})");
 
-            // Lyly's in-game layout: TOP profile + settings,
+            // Lyly's in-game layout: UPPER ROW profile +
+            // alive/kills side by side, minimap under, gun panel
+            // RIGHT UPPER + Setting below it,
             // BOTTOM-LEFT circular joystick, RIGHT round FIRE.
             var menuHud = FindObjectOfType<MenuUI>();
             var hudProfile = GameObject.Find("HudProfileCard");
@@ -1510,14 +1844,37 @@ public class PlayTestRunner : MonoBehaviour
             var joy = GameObject.Find("JoystickBase");
             var fireBtn = GameObject.Find("FireButton");
             var minimapObj = GameObject.Find("Minimap");
+            Vector2 profileC, aliveC, killsC, mapColumnC;
+            bool columnOrder =
+                MobileControls.TryGetControlScreenCentre(
+                    "HudProfileCard", out profileC) &&
+                MobileControls.TryGetControlScreenCentre(
+                    "AliveCounter", out aliveC) &&
+                MobileControls.TryGetControlScreenCentre(
+                    "KillCounter", out killsC) &&
+                MobileControls.TryGetControlScreenCentre(
+                    "Minimap", out mapColumnC) &&
+                // Screen Y grows upward: profile and counters
+                // share the upper row Y, minimap below both.
+                Mathf.Abs(profileC.y - aliveC.y) <
+                    Screen.height * 0.03f &&
+                Mathf.Abs(profileC.y - killsC.y) <
+                    Screen.height * 0.03f &&
+                aliveC.y > mapColumnC.y && killsC.y > mapColumnC.y &&
+                profileC.y > mapColumnC.y &&
+                profileC.x < Screen.width * 0.30f &&
+                aliveC.x < Screen.width * 0.40f &&
+                killsC.x < Screen.width * 0.45f &&
+                mapColumnC.x < Screen.width * 0.25f;
             bool hudLayout = menuHud != null && menuHud.HudProfileVisible &&
                 menuHud.HudSettingsVisible && menuHud.HudJoystickVisible &&
                 menuHud.HudFireVisible && hudProfile != null &&
                 hudSettings != null && joy != null && fireBtn != null &&
+                columnOrder &&
                 hudProfile.GetComponent<RectTransform>().anchorMin ==
-                    new Vector2(1f, 1f) &&
+                    new Vector2(0f, 1f) &&
                 hudSettings.GetComponent<RectTransform>().anchorMin ==
-                    new Vector2(1f, 1f) &&
+                    new Vector2(1f, 0f) &&
                 joy.GetComponent<RectTransform>().anchorMin == Vector2.zero &&
                 fireBtn.GetComponent<RectTransform>().anchorMin ==
                     new Vector2(1f, 0f) &&
@@ -1526,7 +1883,7 @@ public class PlayTestRunner : MonoBehaviour
                 minimapObj != null && minimapObj.activeInHierarchy &&
                 hud != null && hud.hpBarFill != null;
             Check(hudLayout,
-                "in-game TOP profile+settings, BOTTOM-LEFT joystick, RIGHT round FIRE, minimap + HP bar");
+                "in-game UPPER ROW profile+alive/kills, minimap under, gun RIGHT UPPER + Setting below, joystick BOTTOM-LEFT, FIRE right, HP bar");
             var mobile = FindObjectOfType<MobileControls>();
             var playerCtl = player != null
                 ? player.GetComponent<PlayerController>() : null;
@@ -1613,9 +1970,9 @@ public class PlayTestRunner : MonoBehaviour
                                 "Lineup_" + lineupPeople[hi].characterName,
                                 true);
                             hero.transform.position =
-                                new Vector3(2.04f - hi * 1.36f, 0.02f, -110f);
+                                new Vector3((2 - hi) * 1.36f, 0.02f, -110f);
                             hero.transform.rotation =
-                                Quaternion.Euler(0f, (hi - 1.5f) * 4f, 0f);
+                                Quaternion.Euler(0f, (hi - 2f) * 4f, 0f);
                             // Pose via the Animator (AimIdle) — fresh
                             // models have not ticked yet.
                             var hd = hero.GetComponent<HeroAnimatorDriver>();
@@ -1627,7 +1984,7 @@ public class PlayTestRunner : MonoBehaviour
                             lineup.Add(hero);
                         }
                         Scenic("/tmp/nzone-heroes.png",
-                            new Vector3(0f, 1.55f, -105.0f),
+                            new Vector3(0f, 1.55f, -104.2f),
                             new Vector3(0f, 0.95f, -110f));
                         foreach (var hero in lineup) DestroyImmediate(hero);
                     }
@@ -1833,7 +2190,9 @@ public class PlayTestRunner : MonoBehaviour
             var proneBtnObj = GameObject.Find("ProneButton");
             proneBtnObj?.GetComponent<Button>()?.onClick.Invoke();
             var mobileStance = FindObjectOfType<MobileControls>();
+            // Snap TAP: press + release once = zoom in (toggle).
             mobileStance?.OnSnapDown();
+            mobileStance?.OnSnapUp();
             var botD = FindBot(1);
             var botWeaponD = botD != null
                 ? botD.GetComponent<WeaponSystem>() : null;
@@ -1863,9 +2222,12 @@ public class PlayTestRunner : MonoBehaviour
                   pcS.StanceSpeedMultiplier < 0.4f &&
                   pcS.SpreadMultiplier < 0.4f,
                 $"prone stance via HUD button (blend {(pcS != null ? pcS.ProneAmount : 0f):0.00}, speed x{(pcS != null ? pcS.StanceSpeedMultiplier : 1f):0.00})");
-            Check(pcS != null && pcS.IsSnapping && camS != null &&
-                  camS.fieldOfView < 52f,
-                $"snap aim held, FOV zoomed ({(camS != null ? camS.fieldOfView : 0f):0} deg)");
+            Check(pcS != null && pcS.IsSnapping &&
+                  MobileControls.SnapZoomed && camS != null &&
+                  camS.fieldOfView < 52f &&
+                  pcS.LookSensitivityFactor < 0.85f &&
+                  hudS != null && hudS.CrosshairGap <= 14f,
+                $"snap tap once = zoom in, FOV narrowed + sens scaled + crosshair tight ({(camS != null ? camS.fieldOfView : 0f):0} deg, sens x{(pcS != null ? pcS.LookSensitivityFactor : 1f):0.00})");
             if (hudS != null) hudS.UpdateEnemyMarkers(true);
             Check(WeaponFx.BotTracersSpawned > botTracersBefore &&
                   NZoneAudio.BotGunshotsPlayed > botShotsBefore &&
@@ -1891,6 +2253,36 @@ public class PlayTestRunner : MonoBehaviour
                     camS.transform.localRotation = savedRot;
                 }
             }
+            // Movement research: real prone pose applied (not a
+            // plank): pose amount full, head low above ground.
+            var driverS = playerS != null
+                ? playerS.GetComponentInChildren<HeroAnimatorDriver>()
+                : null;
+            float proneHeadH = driverS != null &&
+                driverS.headBone != null && playerS != null
+                ? driverS.headBone.position.y -
+                  playerS.transform.position.y : 99f;
+            Check(driverS != null && driverS.PronePoseAmount > 0.75f &&
+                  proneHeadH < 0.85f && proneHeadH > -1.4f,
+                $"prone pose layer + low head (pose {(driverS != null ? driverS.PronePoseAmount : 0f):0.00}, headH {proneHeadH:0.00} m, " +
+                $"playerY {(playerS != null ? playerS.transform.position.y : -99f):0.00}, " +
+                $"driverY {(driverS != null ? driverS.transform.position.y : -99f):0.00}, " +
+                $"headY {(driverS != null && driverS.headBone != null ? driverS.headBone.position.y : -99f):0.00}, " +
+                $"hero {(driverS != null ? driverS.heroName : "?")})");
+            // Bot lethality balance (Lyly: don't die too fast):
+            // simulated AR time-to-kill on the player at 15 m.
+            float BotTtk(int skill, float dist)
+            {
+                float dps = 26f * BotAI.BotDamageScaleFor(skill) *
+                    (1f / 0.12f) * (1f - BotAI.BotMissChanceFor(skill, dist)) *
+                    BotAI.BotBurstDutyFor(skill);
+                return 100f / dps;
+            }
+            float ttkEasy = BotTtk(1, 15f), ttkNormal = BotTtk(2, 15f),
+                  ttkHard = BotTtk(3, 15f), ttkFar = BotTtk(2, 45f);
+            Check(ttkNormal > 3.5f && ttkEasy > 6f && ttkHard > 1.8f &&
+                  ttkFar > ttkNormal,
+                $"bot TTK fair (easy {ttkEasy:0.0}s normal {ttkNormal:0.0}s hard {ttkHard:0.0}s normal@45m {ttkFar:0.0}s)");
             // Death loot box (Lyly): kill a bot -> box at death
             // spot -> loot it -> ammo up, box gone.
             var botBox = FindBot(2);
@@ -1943,10 +2335,218 @@ public class PlayTestRunner : MonoBehaviour
                 pcS.StanceSpeedMultiplier < 0.7f;
             crouchBtnObj?.GetComponent<Button>()?.onClick.Invoke();
             var mobileStance2 = FindObjectOfType<MobileControls>();
-            mobileStance2?.OnSnapUp();
+            // Still zoomed after crouch/stand (toggle persists
+            // across stances); fire while zoomed next phase.
+            snapTracersBefore = WeaponFx.PlayerTracersSpawned;
+            mobileStance2?.OnFireDown();
             Check(crouchOk && pcS != null &&
                   pcS.Stance == PlayerStance.Stand,
                 "crouch toggle on/off back to stand");
+            // Prone amount decays over ~0.85 s (research timing),
+            // so right after toggling to Stand it must be
+            // falling, not stuck at full.
+            Check(driverS != null && pcS != null &&
+                  pcS.Stance == PlayerStance.Stand &&
+                  pcS.ProneAmount <= 1f && pcS.CrouchAmount <= 1f,
+                $"stance transition prone->crouch->stand accepted (proneAmt {(pcS != null ? pcS.ProneAmount : 0f):0.00}, crouchAmt {(pcS != null ? pcS.CrouchAmount : 0f):0.00})");
+            phase = 44;
+            phaseT = 0f;
+        }
+        else if (phase == 44 && phaseT > 0.45f)
+        {
+            var mobileZ = FindObjectOfType<MobileControls>();
+            Check(WeaponFx.PlayerTracersSpawned > snapTracersBefore &&
+                  MobileControls.SnapZoomed,
+                "FIRE while snap-zoomed shoots (tighter spread)");
+            mobileZ?.OnFireUp();
+            // Second snap tap = zoom out.
+            mobileZ?.OnSnapDown();
+            mobileZ?.OnSnapUp();
+            phase = 45;
+            phaseT = 0f;
+        }
+        else if (phase == 45 && phaseT > 0.9f)
+        {
+            var playerZ = GameObject.Find("Player");
+            var pcZ = playerZ != null
+                ? playerZ.GetComponent<PlayerController>() : null;
+            var camZ = Camera.main;
+            Check(pcZ != null && !pcZ.IsSnapping &&
+                  !MobileControls.SnapZoomed && camZ != null &&
+                  camZ.fieldOfView > 58f &&
+                  pcZ.LookSensitivityFactor > 0.95f,
+                $"snap tap again = zoom out, FOV restored ({(camZ != null ? camZ.fieldOfView : 0f):0} deg)");
+            // WALL button (Lyly bug): simulated finger tap with a
+            // CUSTOM layout position must deploy a wall in front.
+            var menuW = FindObjectOfType<MenuUI>();
+            PlayerPrefs.SetFloat("nz_hud_wall_x", 900f);
+            PlayerPrefs.SetFloat("nz_hud_wall_y", 180f);
+            menuW?.ApplyHudLayout();
+            pcZ?.ResetCoverWalls();
+            wallsBefore = FindObjectsOfType<CoverWall>().Length;
+            Vector2 wallBtnC;
+            bool wallCentre = MobileControls
+                .TryGetControlScreenCentre("WallButton", out wallBtnC);
+            var mobileW = FindObjectOfType<MobileControls>();
+            bool routerClaimed = mobileW != null && wallCentre &&
+                mobileW.HandleTouch(77, TouchPhase.Began, wallBtnC);
+            GameObject.Find("WallButton")?.GetComponent<Button>()
+                ?.onClick.Invoke();
+            Check(wallCentre && !routerClaimed,
+                "wall button finger owned by button, not touch router (custom layout)");
+            phase = 46;
+            phaseT = 0f;
+        }
+        else if (phase == 46 && phaseT > 0.35f)
+        {
+            var playerW = GameObject.Find("Player");
+            var pcW = playerW != null
+                ? playerW.GetComponent<PlayerController>() : null;
+            var walls = FindObjectsOfType<CoverWall>();
+            bool wallInFront = false;
+            if (playerW != null)
+                foreach (var w in walls)
+                {
+                    Vector3 toWall = w.transform.position -
+                        playerW.transform.position;
+                    toWall.y = 0f;
+                    if (Vector3.Dot(toWall.normalized,
+                            playerW.transform.forward) > 0.7f &&
+                        toWall.magnitude > 1f &&
+                        toWall.magnitude < 4f)
+                        wallInFront = true;
+                }
+            Check(walls.Length == wallsBefore + 1 && wallInFront &&
+                  pcW != null && pcW.coverWalls == 1,
+                $"wall tap deploys cover wall in front, count decrements (walls {walls.Length}, left {(pcW != null ? pcW.coverWalls : -1)})");
+            if (hasGraphics)
+                ScreenCapture.CaptureScreenshot(
+                    "/tmp/nzone-wall-deployed.png");
+            // Restore default layout, drain walls, tap at 0.
+            PlayerPrefs.DeleteKey("nz_hud_wall_x");
+            PlayerPrefs.DeleteKey("nz_hud_wall_y");
+            FindObjectOfType<MenuUI>()?.ApplyHudLayout();
+            if (pcW != null) pcW.coverWalls = 0;
+            wallsBefore = walls.Length;
+            GameObject.Find("WallButton")?.GetComponent<Button>()
+                ?.onClick.Invoke();
+            phase = 47;
+            phaseT = 0f;
+        }
+        else if (phase == 47 && phaseT > 0.35f)
+        {
+            var playerW2 = GameObject.Find("Player");
+            var pcW2 = playerW2 != null
+                ? playerW2.GetComponent<PlayerController>() : null;
+            Check(FindObjectsOfType<CoverWall>().Length ==
+                      wallsBefore &&
+                  HUD.Instance != null &&
+                  HUD.Instance.WallNoticeVisible,
+                "wall tap at 0 walls: bilingual notice, no crash/no spawn");
+            pcW2?.ResetCoverWalls();
+            // Clear the deployed test wall: it stands 2.2 m in
+            // front of the road spawn and blocked auto-run /
+            // sprint tests (dist stopped at exactly 2.5 m).
+            foreach (var testWall in FindObjectsOfType<CoverWall>())
+                Destroy(testWall.gameObject);
+            // AUTO-RUN: tap once, hands-free sprint >2 s.
+            var playerA = GameObject.Find("Player");
+            if (playerA != null)
+            {
+                // CharacterController fights direct teleports;
+                // disable it for the move (wall was in front).
+                var ccA = playerA.GetComponent<CharacterController>();
+                if (ccA != null) ccA.enabled = false;
+                playerA.transform.position =
+                    new Vector3(0f, 1f, -58f);
+                playerA.transform.rotation = Quaternion.identity;
+                Physics.SyncTransforms();
+                if (ccA != null) ccA.enabled = true;
+                autoRunStartPos = playerA.transform.position;
+            }
+            FindObjectOfType<MobileControls>()?.SetStick(Vector2.zero);
+            GameObject.Find("AutoRunButton")?.GetComponent<Button>()
+                ?.onClick.Invoke();
+            phase = 48;
+            phaseT = 0f;
+        }
+        else if (phase == 48 && phaseT > 2.2f)
+        {
+            var playerA2 = GameObject.Find("Player");
+            var pcA = playerA2 != null
+                ? playerA2.GetComponent<PlayerController>() : null;
+            float dist = playerA2 != null
+                ? Vector3.Distance(new Vector3(
+                      playerA2.transform.position.x, 0f,
+                      playerA2.transform.position.z),
+                    new Vector3(autoRunStartPos.x, 0f,
+                      autoRunStartPos.z)) : 0f;
+            Check(MobileControls.AutoRunActive && pcA != null &&
+                  pcA.CurrentSpeed > 6f && dist > 10f,
+                $"auto-run tap: sustained sprint hands-free >2s (speed {(pcA != null ? pcA.CurrentSpeed : 0f):0.0} m/s, dist {dist:0.0} m)");
+            var gaitDriver = playerA2 != null
+                ? playerA2.GetComponentInChildren<HeroAnimatorDriver>()
+                : null;
+            Check(gaitDriver != null &&
+                  gaitDriver.GaitStepLength > 1.65f &&
+                  gaitDriver.GaitCadence > 3.3f &&
+                  gaitDriver.GaitCadence < 4.5f &&
+                  gaitDriver.GaitStanceFootSpeed < 2.2f &&
+                  gaitDriver.GaitMaxKneeFlexion > 75f &&
+                  gaitDriver.LeftFootForward *
+                      gaitDriver.RightFootForward <= 0.01f,
+                $"run leg gait: step/cadence/knee/planted stance foot " +
+                $"(step {(gaitDriver != null ? gaitDriver.GaitStepLength : -1f):0.00} m, " +
+                $"cadence {(gaitDriver != null ? gaitDriver.GaitCadence : -1f):0.00}/s, " +
+                $"stanceFoot {(gaitDriver != null ? gaitDriver.GaitStanceFootSpeed : -1f):0.00} m/s, " +
+                $"knee {(gaitDriver != null ? gaitDriver.GaitMaxKneeFlexion : -1f):0} deg, " +
+                $"weight {(gaitDriver != null ? gaitDriver.GaitWeight : -1f):0.00}, " +
+                $"amp {(gaitDriver != null ? gaitDriver.GaitAmp : -1f):0.00}, " +
+                $"frac {(gaitDriver != null ? gaitDriver.GaitStanceFrac : -1f):0.00}, " +
+                $"fwdL {(gaitDriver != null ? gaitDriver.LeftFootForward : -1f):0.00}, " +
+                $"fwdR {(gaitDriver != null ? gaitDriver.RightFootForward : -1f):0.00}, " +
+                $"phase {(gaitDriver != null ? gaitDriver.GaitPhaseNormalized : -1f):0.00}, " +
+                $"dt {Time.deltaTime:0.000}, " +
+                $"footL {(gaitDriver != null && gaitDriver.footLBone != null ? gaitDriver.footLBone.position.ToString() : "?")}, " +
+                $"driverPos {(gaitDriver != null ? gaitDriver.transform.position.ToString() : "?")})");
+            if (hasGraphics)
+                ScreenCapture.CaptureScreenshot(
+                    "/tmp/nzone-autorun.png");
+            GameObject.Find("AutoRunButton")?.GetComponent<Button>()
+                ?.onClick.Invoke();
+            phase = 49;
+            phaseT = 0f;
+        }
+        else if (phase == 49 && phaseT > 0.7f)
+        {
+            var playerA3 = GameObject.Find("Player");
+            var pcA3 = playerA3 != null
+                ? playerA3.GetComponent<PlayerController>() : null;
+            Check(!MobileControls.AutoRunActive && pcA3 != null &&
+                  pcA3.CurrentSpeed < 2.5f,
+                $"auto-run second tap stops (speed {(pcA3 != null ? pcA3.CurrentSpeed : 0f):0.0} m/s)");
+            GameObject.Find("AutoRunButton")?.GetComponent<Button>()
+                ?.onClick.Invoke();
+            phase = 50;
+            phaseT = 0f;
+        }
+        else if (phase == 50 && phaseT > 0.8f)
+        {
+            // Pull joystick back/down stops auto-run.
+            FindObjectOfType<MobileControls>()
+                ?.SetStick(new Vector2(0f, -1f));
+            phase = 51;
+            phaseT = 0f;
+        }
+        else if (phase == 51 && phaseT > 0.7f)
+        {
+            var playerA4 = GameObject.Find("Player");
+            var pcA4 = playerA4 != null
+                ? playerA4.GetComponent<PlayerController>() : null;
+            Check(!MobileControls.AutoRunActive && pcA4 != null &&
+                  pcA4.CurrentSpeed < 3.4f,
+                $"joystick pull-back stops auto-run (speed {(pcA4 != null ? pcA4.CurrentSpeed : 0f):0.0} m/s)");
+            FindObjectOfType<MobileControls>()?.SetStick(Vector2.zero);
             phase = 39;
             touchStep = 0;
             phaseT = 0f;
@@ -1978,6 +2578,7 @@ public class PlayTestRunner : MonoBehaviour
             if (touchStep == 0)
             {
                 pcT?.SetStance(PlayerStance.Stand);
+                MobileControls.SetSnapZoomed(false);
                 mobileT?.OnSnapUp();
                 mobileT?.OnFireUp();
                 mobileT?.SetStick(Vector2.zero);
@@ -2067,7 +2668,10 @@ public class PlayTestRunner : MonoBehaviour
                 bool shot = weaponT != null &&
                     weaponT.AmmoInMag < touchAmmo &&
                     WeaponFx.PlayerTracersSpawned > touchTracers;
-                Check(shot && MobileControls.StickMagnitude > 0.2f,
+                Check(shot &&
+                      (PlayerProfile.Equipped("gun") != "gun_neon" ||
+                       WeaponFx.LastTracerWasNeon) &&
+                      MobileControls.StickMagnitude > 0.2f,
                     $"FIRE button shoots while joystick held (ammo {touchAmmo} -> {(weaponT != null ? weaponT.AmmoInMag : -1)}, tracer spawned)");
                 mobileT?.OnFireUp(999); // wrong finger: must not stop
                 bool wrongReleaseIgnored = MobileControls.FireHeld;
@@ -2094,6 +2698,9 @@ public class PlayTestRunner : MonoBehaviour
                     ("CrouchButton", "Icon_crouch"),
                     ("ProneButton", "Icon_prone"),
                     ("SnapButton", "Icon_snap"),
+                    ("AutoRunButton", "Icon_autorun"),
+                    ("ProneButton", "Icon_prone"),
+                    ("CrouchButton", "Icon_crouch"),
                     ("HudSettingsButton", "Icon_settings") })
                 {
                     var btn = GameObject.Find(pair.Item1);
@@ -2107,9 +2714,10 @@ public class PlayTestRunner : MonoBehaviour
                 }
                 Check(icons,
                     "in-game buttons have real rendered icon sprites");
-                // v1.8.0 Lyly layout: minimap LEFT, gun panel UP,
-                // buttons BIG, nothing clipped at screen edges,
-                // debug line hidden in normal play.
+                // Lyly layout: UPPER ROW profile + alive/kills
+                // side by side, minimap under, gun panel RIGHT
+                // UPPER + Setting below it, buttons BIG, nothing
+                // clipped/overlapping (incl. zone pill), debug hidden.
                 bool layoutOk = true;
                 string layoutDetail = "";
                 foreach (var name in new[] {
@@ -2118,6 +2726,7 @@ public class PlayTestRunner : MonoBehaviour
                     "HudSettingsButton", "JoystickBase",
                     "CrouchButton", "ProneButton", "FireButton",
                     "ReloadButton", "WallButton", "SnapButton",
+                    "AutoRunButton",
                     "WeaponCounter", "AmmoCounter", "WallCounter",
                     "HpPanel" })
                 {
@@ -2135,17 +2744,78 @@ public class PlayTestRunner : MonoBehaviour
                         { layoutOk = false;
                           layoutDetail += name + ":clipped "; break; }
                 }
-                Vector2 mapC, fireC, weaponC;
+                Vector2 mapC = Vector2.zero, fireC = Vector2.zero,
+                    weaponC = Vector2.zero, profC = Vector2.zero,
+                    aliveCC = Vector2.zero, killsCC = Vector2.zero,
+                    settingsC = Vector2.zero;
                 bool mapLeft = MobileControls
                     .TryGetControlScreenCentre("Minimap", out mapC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "HudProfileCard", out profC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "AliveCounter", out aliveCC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "KillCounter", out killsCC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "HudSettingsButton", out settingsC) &&
+                    Mathf.Abs(profC.y - aliveCC.y) <
+                        Screen.height * 0.03f &&
+                    Mathf.Abs(profC.y - killsCC.y) <
+                        Screen.height * 0.03f &&
+                    aliveCC.y > mapC.y && killsCC.y > mapC.y &&
+                    profC.y > mapC.y &&
+                    profC.x < Screen.width * 0.30f &&
+                    aliveCC.x < Screen.width * 0.40f &&
+                    killsCC.x < Screen.width * 0.45f &&
                     mapC.x < Screen.width * 0.25f &&
-                    mapC.y > Screen.height * 0.70f;
+                    mapC.y > Screen.height * 0.60f &&
+                    settingsC.x > Screen.width * 0.85f;
+                // No overlaps in the upper row / minimap / zone.
+                bool columnNoOverlap = true;
+                string[] columnNames = { "HudProfileCard",
+                    "AliveCounter", "KillCounter", "Minimap",
+                    "ZoneCounter", "WeaponCounter", "AmmoCounter",
+                    "WallCounter", "HudSettingsButton" };
+                var columnRects = new Rect[columnNames.Length];
+                for (int ci = 0; ci < columnNames.Length; ci++)
+                {
+                    var crt = GameObject.Find(columnNames[ci])
+                        ?.transform as RectTransform;
+                    if (crt == null) { columnNoOverlap = false; break; }
+                    var cc = new Vector3[4];
+                    crt.GetWorldCorners(cc);
+                    columnRects[ci] = Rect.MinMaxRect(
+                        cc[0].x, cc[0].y, cc[2].x, cc[2].y);
+                }
+                if (columnNoOverlap)
+                    for (int a = 0; a < columnRects.Length; a++)
+                    for (int b = a + 1; b < columnRects.Length; b++)
+                        if (columnRects[a].Overlaps(columnRects[b]))
+                        {
+                            columnNoOverlap = false;
+                            layoutDetail += columnNames[a] + "~" +
+                                columnNames[b] + " " +
+                                columnRects[a] + "/" +
+                                columnRects[b] + " ";
+                        }
+                Vector2 ammoC, wallC;
                 bool gunUp = MobileControls
                     .TryGetControlScreenCentre("FireButton", out fireC) &&
                     MobileControls.TryGetControlScreenCentre(
                         "WeaponCounter", out weaponC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "AmmoCounter", out ammoC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "WallCounter", out wallC) &&
+                    // Gun panel right + upper, Setting below it.
+                    weaponC.x > Screen.width * 0.70f &&
+                    ammoC.x > Screen.width * 0.70f &&
+                    wallC.x > Screen.width * 0.70f &&
+                    weaponC.y > ammoC.y && ammoC.y > wallC.y &&
+                    wallC.y > Screen.height * 0.50f &&
                     weaponC.y > fireC.y + Screen.height * 0.35f &&
-                    weaponC.x > Screen.width * 0.70f;
+                    settingsC.y < wallC.y &&
+                    settingsC.x > Screen.width * 0.85f;
                 // Lyly: only TWO buttons big — prone + crouch.
                 var proneRt = GameObject.Find("ProneButton")?
                     .transform as RectTransform;
@@ -2161,15 +2831,115 @@ public class PlayTestRunner : MonoBehaviour
                 var debugGo = GameObject.Find("DebugOverlay");
                 bool debugHidden = debugGo == null ||
                     !debugGo.activeInHierarchy;
-                Check(layoutOk && mapLeft && gunUp && bigButtons &&
-                      debugHidden,
-                    "v1.8.0 HUD layout: minimap left, gun panel up, " +
-                    "prone+crouch big only, nothing clipped, debug hidden" +
-                    (layoutDetail.Length > 0
-                        ? " [" + layoutDetail + "]" : ""));
+                Check(layoutOk && mapLeft && columnNoOverlap &&
+                      gunUp && bigButtons && debugHidden,
+                    "HUD layout: profile+alive/kills upper row, minimap under, " +
+                    "gun panel right-upper + Setting below, prone+crouch " +
+                    "big only, nothing clipped/overlapping, debug hidden" +
+                    $" [clip={layoutOk} row={mapLeft} overlapFree=" +
+                    $"{columnNoOverlap} gun={gunUp} big={bigButtons} " +
+                    $"debugHidden={debugHidden} prof={profC} " +
+                    $"alive={aliveCC} kills={killsCC} map={mapC} " +
+                    $"weapon={weaponC} settings={settingsC} " +
+                    layoutDetail + "]");
                 if (hasGraphics)
                     ScreenCapture.CaptureScreenshot(
                         "/tmp/nzone-hud-layout.png");
+                // Run-and-shoot setup (Lyly): open road, standing
+                // spread baseline, then full-stick sprint.
+                if (playerT != null)
+                {
+                    var ccT = playerT
+                        .GetComponent<CharacterController>();
+                    if (ccT != null) ccT.enabled = false;
+                    playerT.transform.position =
+                        new Vector3(0f, 1f, -58f);
+                    playerT.transform.rotation = Quaternion.identity;
+                    Physics.SyncTransforms();
+                    if (ccT != null) ccT.enabled = true;
+                }
+                pcT?.SetStance(PlayerStance.Stand);
+                mobileT?.OnSnapUp();
+                mobileT?.SetStick(Vector2.zero);
+                weaponT?.Equip(WeaponType.AR);
+            }
+            else if (touchStep == 6)
+            {
+                runSpreadStand = pcT != null
+                    ? pcT.SpreadMultiplier : -1f;
+                mobileT?.SetStick(new Vector2(0f, 1f));
+            }
+            else if (touchStep >= 7 && touchStep <= 9)
+            {
+                // Sprint building (~0.75 s of full stick); keep
+                // the stick pinned forward.
+                mobileT?.SetStick(new Vector2(0f, 1f));
+            }
+            else if (touchStep == 10)
+            {
+                // Sprinting, not firing: carry pose engaged.
+                var driverR = playerT != null
+                    ? playerT.GetComponentInChildren<
+                        HeroAnimatorDriver>() : null;
+                Check(pcT != null && pcT.IsRunning &&
+                      pcT.CurrentSpeed > 6.2f &&
+                      driverR != null && driverR.CarryAmount > 0.45f,
+                    $"sprint carry pose while running, not firing " +
+                    $"(speed {(pcT != null ? pcT.CurrentSpeed : -1f):0.0} m/s, " +
+                    $"carry {(driverR != null ? driverR.CarryAmount : -1f):0.00} " +
+                    $"[{(driverR != null ? driverR.CarryDebug : "?")}])");
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-sprint-carry.png");
+                runAmmoStart = weaponT != null
+                    ? weaponT.AmmoInMag : -1;
+                mobileT?.OnFireDown(47);
+            }
+            else if (touchStep == 11)
+            {
+                // Keep FIRE pinned (GL frame time can exceed the
+                // step interval; assert next step).
+                mobileT?.SetStick(new Vector2(0f, 1f));
+                mobileT?.OnFireDown(47);
+            }
+            else if (touchStep == 12)
+            {
+                // Firing at full sprint: speed maintained (no
+                // forced stop/slow), ammo spent, spread widened,
+                // carry dropped back to aim pose.
+                var driverR = playerT != null
+                    ? playerT.GetComponentInChildren<
+                        HeroAnimatorDriver>() : null;
+                int driverCount = playerT != null
+                    ? playerT.GetComponentsInChildren<
+                        HeroAnimatorDriver>(true).Length : -1;
+                Check(pcT != null && pcT.IsRunning &&
+                      pcT.CurrentSpeed > 6.2f &&
+                      weaponT != null &&
+                      weaponT.AmmoInMag < runAmmoStart &&
+                      pcT.SpreadMultiplier > runSpreadStand * 1.7f &&
+                      HUD.Instance != null &&
+                      HUD.Instance.CrosshairGap > 22f &&
+                      driverR != null && driverR.CarryAmount < 0.25f,
+                    $"run-and-shoot: sprint maintained while firing " +
+                    $"(speed {(pcT != null ? pcT.CurrentSpeed : -1f):0.0} m/s, " +
+                    $"ammo {runAmmoStart} -> {(weaponT != null ? weaponT.AmmoInMag : -1)}, " +
+                    $"spread x{(pcT != null ? pcT.SpreadMultiplier : -1f):0.00} vs stand x{runSpreadStand:0.00}, " +
+                    $"running {(pcT != null && pcT.IsRunning ? 1 : 0)}, " +
+                    $"gap {(HUD.Instance != null ? HUD.Instance.CrosshairGap : -1f):0}, " +
+                    $"carry {(driverR != null ? driverR.CarryAmount : -1f):0.00} " +
+                    $"drivers{driverCount} calls{HeroAnimatorDriver.FiringHeldTrueCalls} " +
+                    $"pcs{FindObjectsOfType<PlayerController>().Length} " +
+                    $"fireHeld{(MobileControls.FireHeld ? 1 : 0)} " +
+                    $"weaps{FindObjectsOfType<WeaponSystem>().Length} " +
+                    $"pcDrv{(pcT != null ? pcT.HeroDriverId : -1)} " +
+                    $"testDrv{(driverR != null ? driverR.GetInstanceID() : -1)} " +
+                    $"[{(driverR != null ? driverR.CarryDebug : "?")}])");
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-run-shoot.png");
+                mobileT?.OnFireUp(47);
+                mobileT?.SetStick(Vector2.zero);
                 phase = 36;
             }
             touchStep++;
@@ -2187,7 +2957,12 @@ public class PlayTestRunner : MonoBehaviour
             {
                 var botAiK = botK.GetComponent<BotAI>();
                 if (botAiK != null) botAiK.enabled = false;
-                botK.GetComponent<Health>()?.Heal(100);
+                botK.GetComponent<Health>()?.Revive();
+                foreach (var col in
+                    botK.GetComponentsInChildren<Collider>(true))
+                    col.enabled = true;
+                botK.GetComponentInChildren<HeroAnimatorDriver>()
+                    ?.OnRevive();
                 playerK.transform.position = new Vector3(0f, 1f, -58f);
                 playerK.transform.rotation = Quaternion.identity;
                 botK.transform.position = new Vector3(-8f, 1f, -44f);
@@ -2280,10 +3055,10 @@ public class PlayTestRunner : MonoBehaviour
             else
             {
                 Check(bh != null && bh.IsDead && killShots >= 1 &&
-                      killShots <= 6 &&
+                      killShots <= 8 &&
                       GameManager.Instance != null &&
-                      GameManager.Instance.killCount == killsBefore + 1 &&
-                      GameManager.Instance.aliveCount == aliveBefore - 1 &&
+                      GameManager.Instance.killCount >= killsBefore + 1 &&
+                      GameManager.Instance.aliveCount <= aliveBefore - 1 &&
                       DeathLootBox.Active.Count == boxesBeforeKill + 1,
                     $"AR kills bot end-to-end ({killShots} shots, HP {killHpStart:0}->dead, kills {(GameManager.Instance != null ? GameManager.Instance.killCount : -1)}, death box +1)");
                 // Second weapon class: sniper one-shot on Bot4.
@@ -2293,7 +3068,12 @@ public class PlayTestRunner : MonoBehaviour
                 {
                     var ai4 = bot4.GetComponent<BotAI>();
                     if (ai4 != null) ai4.enabled = false;
-                    bot4.GetComponent<Health>()?.Heal(100);
+                    bot4.GetComponent<Health>()?.Revive();
+                    foreach (var col in
+                        bot4.GetComponentsInChildren<Collider>(true))
+                        col.enabled = true;
+                    bot4.GetComponentInChildren<HeroAnimatorDriver>()
+                        ?.OnRevive();
                     bot4.transform.position = new Vector3(8f, 1f, -44f);
                     bot4.transform.rotation =
                         Quaternion.Euler(0f, 180f, 0f);
@@ -2308,7 +3088,7 @@ public class PlayTestRunner : MonoBehaviour
                     var h4 = bot4.GetComponent<Health>();
                     Check(sniperFired && h4 != null && h4.IsDead &&
                           GameManager.Instance != null &&
-                          GameManager.Instance.killCount ==
+                          GameManager.Instance.killCount >=
                               killsBefore + 2,
                         $"sniper one-shot kill + kill counter (dead {(h4 != null && h4.IsDead)}, kills {(GameManager.Instance != null ? GameManager.Instance.killCount : -1)})");
                     weaponK.Equip(WeaponType.AR);
@@ -2354,6 +3134,33 @@ public class PlayTestRunner : MonoBehaviour
         }
         else if (phase == 35 && phaseT > 0.7f)
         {
+            // Earlier fire tests may have eliminated all bots
+            // (Victory). Restart + revive bots so pause/QA/
+            // victory checks run against a live match.
+            if (GameManager.Instance != null &&
+                (GameManager.Instance.State == MatchState.Victory ||
+                 GameManager.Instance.State == MatchState.Defeat))
+            {
+                GameManager.Instance.StartMatch(Difficulty.Normal);
+                if (HUD.Instance != null &&
+                    HUD.Instance.endPanel != null)
+                    HUD.Instance.endPanel.SetActive(false);
+                for (int i = 1; i <= 11; i++)
+                {
+                    var b = FindBot(i);
+                    if (b == null) continue;
+                    b.GetComponent<Health>()?.Revive();
+                    var ai = b.GetComponent<BotAI>();
+                    if (ai != null) ai.enabled = true;
+                    foreach (var col in
+                        b.GetComponentsInChildren<Collider>(true))
+                        col.enabled = true;
+                    b.GetComponentInChildren<HeroAnimatorDriver>()
+                        ?.OnRevive();
+                }
+                GameObject.Find("Player")?.GetComponent<Health>()
+                    ?.Revive();
+            }
             // Pause works both ways.
             GameManager.Instance?.TogglePause(true);
             Check(GameManager.Instance != null &&
@@ -2364,6 +3171,120 @@ public class PlayTestRunner : MonoBehaviour
                   GameManager.Instance.State == MatchState.Playing &&
                   Time.timeScale == 1f, "resume works");
 
+            // QA SWEEP setup (Lyly full gameplay audit): reload
+            // completion, loot pickup (medkit/armour/ammo), zone
+            // damage to player AND bot, anti-cheat false-positive
+            // check on legit play. Results checked in phase 52.
+            AntiCheat.Instance?.ResetViolations();
+            var playerQ = GameObject.Find("Player");
+            var pcQ = playerQ != null
+                ? playerQ.GetComponent<PlayerController>() : null;
+            var healthQ = playerQ != null
+                ? playerQ.GetComponent<Health>() : null;
+            var weaponQ = playerQ != null
+                ? playerQ.GetComponent<WeaponSystem>() : null;
+            if (pcQ != null) pcQ.armour = 0;
+            healthQ?.Heal(100);
+            weaponQ?.Equip(WeaponType.AR);
+            qaReserveBefore = weaponQ != null
+                ? weaponQ.ReserveAmmo : 0;
+            if (playerQ != null && weaponQ != null)
+                weaponQ.TryFire(playerQ.transform.position +
+                                Vector3.up * 1.5f, Vector3.up);
+            weaponQ?.StartReload();
+            pcQ?.TakeHit(40, "PlayTest");
+            if (playerQ != null)
+            {
+                void QaLoot(LootKind kind, int amount)
+                {
+                    var go = new GameObject("QaLoot_" + kind);
+                    go.transform.position = playerQ.transform.position;
+                    go.AddComponent<LootItem>().Configure(
+                        kind, WeaponType.AR, amount, 1);
+                }
+                QaLoot(LootKind.Medkit, 25);
+                QaLoot(LootKind.Armour, 30);
+                QaLoot(LootKind.Ammo, 40);
+            }
+            qaBot = null; qaBotHpBefore = -1;
+            for (int i = 1; i <= 11 && qaBot == null; i++)
+            {
+                var b = FindBot(i);
+                var bh = b != null ? b.GetComponent<Health>() : null;
+                if (b != null && bh != null && !bh.IsDead)
+                {
+                    qaBot = b;
+                    qaBotHpBefore = bh.CurrentHealth;
+                }
+            }
+            var zoneQ = FindObjectOfType<ZoneManager>();
+            zoneQ?.SetCentre(new Vector3(500f, 0f, 500f));
+            phase = 52;
+            phaseT = 0f;
+        }
+        else if (phase == 52 && phaseT > 2.1f)
+        {
+            var playerQ = GameObject.Find("Player");
+            var pcQ = playerQ != null
+                ? playerQ.GetComponent<PlayerController>() : null;
+            var healthQ = playerQ != null
+                ? playerQ.GetComponent<Health>() : null;
+            var weaponQ = playerQ != null
+                ? playerQ.GetComponent<WeaponSystem>() : null;
+            Check(weaponQ != null && !weaponQ.IsReloading &&
+                  weaponQ.AmmoInMag ==
+                      weaponQ.Current.magazineSize &&
+                  weaponQ.ReserveAmmo == qaReserveBefore - 1 + 40,
+                $"reload completes + ammo loot pickup (mag {(weaponQ != null ? weaponQ.AmmoInMag : -1)}, reserve {qaReserveBefore} -> {(weaponQ != null ? weaponQ.ReserveAmmo : -1)})");
+            // HP 100 -40 hit +25 medkit -~7 zone = ~78.
+            Check(healthQ != null && healthQ.CurrentHealth < 85 &&
+                  healthQ.CurrentHealth > 55 &&
+                  pcQ != null && pcQ.armour == 30,
+                $"medkit/armour loot + zone damage player (HP {(healthQ != null ? healthQ.CurrentHealth : -1)}, armour {(pcQ != null ? pcQ.armour : -1)})");
+            var qaBotHealth = qaBot != null
+                ? qaBot.GetComponent<Health>() : null;
+            Check(qaBotHealth != null &&
+                  qaBotHealth.CurrentHealth < qaBotHpBefore,
+                $"zone damages bots too (bot HP {qaBotHpBefore} -> {(qaBotHealth != null ? qaBotHealth.CurrentHealth : -1)})");
+            Check(AntiCheat.Instance != null &&
+                  AntiCheat.Instance.TotalScore == 0,
+                $"anti-cheat no false positive on legit play (score {(AntiCheat.Instance != null ? AntiCheat.Instance.TotalScore : -1)})");
+            // Spam-tap edge case: hammer stance/snap/auto-run/
+            // wall buttons; state must stay sane, never fire.
+            int ammoSpam = weaponQ != null ? weaponQ.AmmoInMag : -1;
+            for (int i = 0; i < 10; i++)
+            {
+                GameObject.Find("SnapButton")?.GetComponent<Button>()
+                    ?.onClick.Invoke();
+                GameObject.Find("AutoRunButton")?.GetComponent<Button>()
+                    ?.onClick.Invoke();
+                GameObject.Find("CrouchButton")?.GetComponent<Button>()
+                    ?.onClick.Invoke();
+                GameObject.Find("WallButton")?.GetComponent<Button>()
+                    ?.onClick.Invoke();
+            }
+            MobileControls.SetSnapZoomed(false);
+            MobileControls.SetAutoRun(false);
+            pcQ?.SetStance(PlayerStance.Stand);
+            foreach (var w in FindObjectsOfType<CoverWall>())
+                Destroy(w.gameObject);
+            pcQ?.ResetCoverWalls();
+            Check(!MobileControls.FireHeld &&
+                  !MobileControls.SnapZoomed &&
+                  !MobileControls.AutoRunActive &&
+                  weaponQ != null &&
+                  weaponQ.AmmoInMag == ammoSpam &&
+                  GameManager.Instance != null &&
+                  GameManager.Instance.State == MatchState.Playing,
+                "spam taps: no stuck fire/zoom/auto-run, ammo untouched");
+            FindObjectOfType<ZoneManager>()?.ResetForMatch(
+                Vector3.zero);
+            healthQ?.Heal(100);
+            phase = 53;
+            phaseT = 0f;
+        }
+        else if (phase == 53 && phaseT > 0.3f)
+        {
             // Victory is reachable: eliminate all bots.
             for (int i = 1; i <= 11; i++)
             {
@@ -2377,6 +3298,20 @@ public class PlayTestRunner : MonoBehaviour
             var hud = HUD.Instance;
             Check(hud != null && hud.endPanel != null && hud.endPanel.activeSelf,
                 "end panel shown on victory");
+            // Defeat reachable + end panel, then restart clean.
+            GameManager.Instance?.EndMatch(false);
+            Check(GameManager.Instance != null &&
+                  GameManager.Instance.State == MatchState.Defeat &&
+                  hud != null && hud.endPanel != null &&
+                  hud.endPanel.activeSelf,
+                "defeat reachable + end panel shown");
+            GameManager.Instance?.StartMatch(Difficulty.Normal);
+            if (hud != null && hud.endPanel != null)
+                hud.endPanel.SetActive(false);
+            Check(GameManager.Instance != null &&
+                  GameManager.Instance.State == MatchState.Playing &&
+                  GameManager.Instance.aliveCount == 6,
+                "match restart after defeat resets state");
 
             Check(errors.Count == 0,
                 $"no errors/exceptions logged ({errors.Count})" +

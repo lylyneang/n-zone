@@ -546,6 +546,14 @@ public static class CharacterBuilder
                 Clump("NapeHair", new Vector3(0, 0.052f, -0.088f),
                       new Vector3(16f, 0, 0), 0.115f, 0.045f, cDark, 0.5f);
                 break;
+            case HairStyle.NeonSwept:
+                Cap(0.92f, 1.72f, 2.25f, 1.015f);
+                Clump("NeonStreak", new Vector3(0.038f * faceW, 0.196f, 0.060f),
+                      new Vector3(-44f, 0, -14f), 0.13f, 0.024f,
+                      data.accentColor);
+                Clump("FringeSweep", new Vector3(-0.030f * faceW, 0.198f, 0.058f),
+                      new Vector3(-44f, 0, 12f), 0.11f, 0.028f, c);
+                break;
             case HairStyle.Spiky:
                 Cap(0.90f, 1.70f, 2.20f, 1.01f);
                 var spikes = new[]
@@ -644,6 +652,12 @@ public static class CharacterBuilder
         Color accent = data.accentColor;
         switch (data.headgear)
         {
+            case Headgear.None:
+                if (data.neonTechwear)
+                    Part(headG, "Headgear", MeshGen.Torus(0.088f, 0.020f),
+                         new Vector3(0, 0.070f, -0.010f), Vector3.one,
+                         TexJacket, jacket);
+                break;
             case Headgear.Cap:
             {
                 Part(headG, "Headgear", MeshGen.HairCap(0.087f, 0.86f, 1.42f, 1.78f),
@@ -824,6 +838,15 @@ public static class CharacterBuilder
         Color metal = new Color(0.42f, 0.44f, 0.47f);
         Color metalDark = new Color(0.26f, 0.27f, 0.29f);
         Color polymer = new Color(0.30f, 0.31f, 0.28f);
+        // Equipped gun skin recolours the fallback gun too
+        // (skin tints multiply dark textures; scale to final).
+        var gunSkin = GunSkins.Equipped;
+        if (!gunSkin.IsDefault)
+        {
+            metal = gunSkin.MetalTint * 0.24f;
+            metalDark = gunSkin.MetalTint * 0.17f;
+            polymer = gunSkin.PolymerTint * 0.18f;
+        }
 
         Part(gun, "Receiver", MeshGen.SoftBox(0.056f, 0.092f, 0.34f, 0.35f),
              new Vector3(0, 0.02f, 0.10f), Vector3.one, TexGunMetal, metalDark);

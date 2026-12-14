@@ -20,6 +20,8 @@ public class PlayerController : MonoBehaviour
         Mathf.Lerp(0.42f, 0.02f, CrouchAmount) * (1f - ProneAmount) -
         0.55f * ProneAmount;
     HeroAnimatorDriver heroDriver;
+    public int HeroDriverId => heroDriver != null
+        ? heroDriver.GetInstanceID() : -1;
     CharacterAnimator fallbackAnim;
     bool wasSnapping;
 
@@ -40,11 +42,31 @@ public class PlayerController : MonoBehaviour
         Stance == PlayerStance.Prone ? 0.18f :
         Stance == PlayerStance.Crouch ? 0.38f : 1f;
     public float AdsAmount { get; private set; }
+    // Snap zoom (tap toggle): per-weapon ADS FOV; look
+    // sensitivity scales with the zoom ratio so aiming stays
+    // proportionally steady (sniper 22/63, AR 42/63, ...).
+    public float AdsFov => weapon == null || weapon.Current == null
+        ? 50f
+        : weapon.Current.type == WeaponType.Sniper ? 22f
+        : weapon.Current.type == WeaponType.DMR ? 30f
+        : weapon.Current.type == WeaponType.Ranger ||
+          weapon.Current.type == WeaponType.Carbine ||
+          weapon.Current.type == WeaponType.AR ? 42f : 50f;
+    public float LookSensitivityFactor =>
+        Mathf.Lerp(1f, AdsFov / 63f, AdsAmount);
+    bool desktopZoom;
     Vector3 planarVelocity;
+    // Accuracy model (Lyly run-and-shoot 2026-12-14): stance and
+    // snap tighten, ground speed widens — standing 1x, walk
+    // ~2.0x, full sprint ~2.6x hip spread, so running fire is
+    // viable but standing/crouch/prone aim stays clearly better.
+    public float MoveSpreadFactor =>
+        1f + 1.6f * Mathf.Pow(
+            Mathf.Clamp01(CurrentSpeed / sprintSpeed), 1.2f);
     public float SpreadMultiplier =>
         (Stance == PlayerStance.Prone ? 0.45f :
          Stance == PlayerStance.Crouch ? 0.65f : 1f) *
-        (IsSnapping ? 0.55f : 1f);
+        (IsSnapping ? 0.55f : 1f) * MoveSpreadFactor;
 
     [Header("Movement")]
     // v1.5.0 run-control fix: walk 5.0 / sprint 7.6 m/s. The old
@@ -142,8 +164,11 @@ public class PlayerController : MonoBehaviour
             ToggleCrouch();
         if (desktopInput && Input.GetKeyDown(KeyCode.Z))
             ToggleProne();
-        IsSnapping = (desktopInput && Input.GetMouseButton(1)) ||
-                     MobileControls.SnapHeld;
+        // Snap tap-toggle zoom (Lyly): SNAP button tap zooms
+        // in, next tap zooms out; desktop RMB click toggles too.
+        if (desktopInput && Input.GetMouseButtonDown(1))
+            desktopZoom = !desktopZoom;
+        IsSnapping = desktopZoom || MobileControls.SnapZoomed;
         if (IsSnapping && !wasSnapping) SnapToEnemy();
         wasSnapping = IsSnapping;
         // Smooth stance blend (research §4.2 timings: crouch
@@ -168,7 +193,11 @@ public class PlayerController : MonoBehaviour
                 controller.center = new Vector3(0f, (h - 2f) * 0.5f, 0f);
             }
         }
-        if (heroDriver == null)
+        // Refresh when the hero model was rebuilt (select/shop):
+        // a stale inactive driver would swallow stance/aim/fire
+        // state while the visible model never receives it.
+        if (heroDriver == null || !heroDriver.isActiveAndEnabled ||
+            !heroDriver.transform.IsChildOf(transform))
             heroDriver = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroDriver != null)
         {
@@ -192,6 +221,10 @@ public class PlayerController : MonoBehaviour
             weapon.SpreadMultiplier = SpreadMultiplier;
             weapon.RecoilMultiplier = SpreadMultiplier;
         }
+        // Crosshair gap mirrors the live spread (widens running,
+        // tightens stance/snap) so accuracy is readable at a glance.
+        if (HUD.Instance != null)
+            HUD.Instance.SetCrosshairSpread(SpreadMultiplier);
         if (HUD.Instance != null)
             HUD.Instance.SetScope(IsSnapping && weapon != null &&
                 weapon.Current != null &&
@@ -200,7 +233,7 @@ public class PlayerController : MonoBehaviour
 
         // Look: mouse on desktop, drag-to-look from MobileControls on phone.
         float sens = mouseSensitivity * AimSensitivity *
-                     Mathf.Lerp(1f, 0.45f, AdsAmount);
+                     LookSensitivityFactor;
         float lookX = (desktopInput ? Input.GetAxis("Mouse X") : 0f) +
                       MobileControls.LookDelta.x;
         float lookY = (desktopInput ? Input.GetAxis("Mouse Y") : 0f) +
@@ -225,12 +258,7 @@ public class PlayerController : MonoBehaviour
             {
                 camTarget = Vector3.Lerp(camTarget, new Vector3(0.55f,
                     camTarget.y - 0.55f, -3.1f), adsEase);
-                float adsFov = weapon.Current.type == WeaponType.Sniper
-                    ? 22f : weapon.Current.type == WeaponType.DMR
-                    ? 30f : weapon.Current.type == WeaponType.Ranger ||
-                      weapon.Current.type == WeaponType.Carbine ||
-                      weapon.Current.type == WeaponType.AR ? 42f : 50f;
-                fovTarget = Mathf.Lerp(63f, adsFov, adsEase);
+                fovTarget = Mathf.Lerp(63f, AdsFov, adsEase);
             }
             // Sprint speed cue (research H): +4 FOV and 0.35 m
             // pull-back eased over ~0.35 s, hip only (ADS lerp
@@ -253,10 +281,16 @@ public class PlayerController : MonoBehaviour
         // so run speed never triggered and the backpedal cap never
         // applied; the RUN ring showed while only walking).
         Vector2 stick = MobileControls.MoveStick;
+        // Auto-run: pull the joystick back/down stops it; left/
+        // right stick nudges direction; look-drag steers (yaw).
+        if (MobileControls.AutoRunActive && stick.y < -0.35f)
+            MobileControls.SetAutoRun(false);
         Vector3 input = new Vector3(
             (desktopInput ? Input.GetAxis("Horizontal") : 0f) + stick.x,
             0f,
             (desktopInput ? Input.GetAxis("Vertical") : 0f) + stick.y);
+        if (MobileControls.AutoRunActive)
+            input = new Vector3(stick.x * 0.65f, 0f, 1f);
         input = Vector3.ClampMagnitude(input, 1f);
         float mag = input.magnitude;
         MoveInputMagnitude = mag;
@@ -274,7 +308,18 @@ public class PlayerController : MonoBehaviour
         if (MobileControls.IsRunning) runLatched = true;
         else if (mag < MobileControls.RunThreshold - 0.06f)
             runLatched = false;
-        bool runIntent = runLatched || shiftHeld;
+        bool runIntent = runLatched || shiftHeld ||
+                         MobileControls.AutoRunActive;
+        // Sprint cancels snap zoom (FPS convention): pushing the
+        // stick into the run ring while zoomed zooms back out.
+        if (IsSnapping && runIntent && mag >= MobileControls.RunThreshold &&
+            forwardness > 0.35f && Stance == PlayerStance.Stand)
+        {
+            desktopZoom = false;
+            MobileControls.SetSnapZoomed(false);
+            IsSnapping = false;
+            wasSnapping = false;
+        }
         // ADS01: smooth aim amount, weapon-class ADS time.
         float adsTime = weapon != null && weapon.Current != null
             ? (weapon.Current.type == WeaponType.Sniper ? 0.33f :
@@ -354,6 +399,10 @@ public class PlayerController : MonoBehaviour
         if (heroDriver != null)
         {
             if (firingHeld) lastFireTime = Time.time;
+            // Sprint carry pose drops the instant FIRE is held
+            // (and stays down briefly after the last shot).
+            heroDriver.SetFiringHeld(firingHeld ||
+                Time.time - lastFireTime < 0.45f);
             bool aimFacing = firingHeld || IsSnapping ||
                              Time.time - lastFireTime < 0.5f ||
                              AdsAmount > 0.25f || ProneAmount > 0.35f;
@@ -440,7 +489,7 @@ public class PlayerController : MonoBehaviour
         if (desktopInput && Input.GetKeyDown(KeyCode.R))
             weapon?.StartReload();
         if ((desktopInput && Input.GetKeyDown(KeyCode.Q)) ||
-            MobileControls.WallPressed) DeployWall();
+            MobileControls.ConsumeWallPressed()) DeployWall();
     }
 
     // Snap-aim: on entering snap, rotate toward a visible enemy
@@ -484,13 +533,30 @@ public class PlayerController : MonoBehaviour
         }
     }
 
+    public void ResetCoverWalls()
+    {
+        coverWalls = 2;
+        if (HUD.Instance != null) HUD.Instance.RefreshWalls(coverWalls);
+    }
+
     public void DeployWall()
     {
-        if (coverWalls <= 0) return;
+        if (coverWalls <= 0)
+        {
+            // Never a silent no-op: bilingual notice + buzz.
+            if (HUD.Instance != null)
+            {
+                HUD.Instance.RefreshWalls(0);
+                HUD.Instance.ShowWallNotice();
+            }
+            NZoneHaptics.Shoot(false);
+            return;
+        }
         coverWalls--;
-        Vector3 pos = transform.position + transform.forward * 2f;
+        Vector3 pos = transform.position + transform.forward * 2.2f;
         CoverWall.Spawn(pos, transform.rotation);
         NZoneAudio.PlayWall();
+        NZoneHaptics.Shoot(false);
         if (HUD.Instance != null) HUD.Instance.RefreshWalls(coverWalls);
     }
 

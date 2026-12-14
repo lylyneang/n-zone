@@ -4,13 +4,13 @@
 // the model is a child) and feeds the Animator blend tree
 // (AimIdle -> Walk -> Run on the "Speed" parameter, m/s).
 //
-// v1.5.0 held-weapon visuals: the hero's own skinned rifle (grip
-// baked into the clips) is replaced, once calibrated, by a
-// lightweight original held model per weapon CLASS (pistol /
-// revolver share the sidearm silhouette with variant scale+accent,
-// AR/Ranger/Carbine the rifle, DMR/Sniper the marksman), parented
-// to a socket on the right-hand bone. Only the equipped class is
-// active (<=3 merged renderers: metal / polymer-or-wood / accent).
+// Held-weapon visuals: the hero's own skinned rifle (grip baked
+// into the clips) is replaced, once calibrated, by a lightweight
+// original held model per WEAPON (10 distinct silhouettes at true
+// relative lengths, wave-3 GUN team), parented to a socket on the
+// right-hand bone. Only the equipped weapon is active (<=4 merged
+// renderers: metal / polymer / accent / wood), recoloured by the
+// equipped gun skin for the player/lobby hero.
 // Calibration: on the first near-idle LateUpdate (Animator has
 // posed the rig) the socket's world pose is aligned to the
 // character's facing at the hand — or copied exactly from the
@@ -48,6 +48,10 @@ public class HeroAnimatorDriver : MonoBehaviour
     public Transform krama;
     public Transform kramaTail;
     public string heroName = "";
+    // Player/lobby heroes wear the equipped gun skin; bots keep
+    // the factory look (Kosal bot keeps his neon signature).
+    public bool usePlayerGunSkin;
+    public string HeldSkinId { get; private set; } = "gun_default";
     public string assetUsed = "";       // FBX actually loaded
     public bool isPlaceholder;          // Sokha standing in for another hero
     public float CurrentSpeed { get; private set; }
@@ -59,6 +63,7 @@ public class HeroAnimatorDriver : MonoBehaviour
     public Transform pelvisBone, spineBone, spine1Bone;
     public Transform neckBone, headBone;
     public Transform upperArmLBone, foreLBone, handLBone;
+    public Transform upperArmRBone, foreRBone, handRBone;
     public Transform thighLBone, calfLBone, footLBone;
     public Transform thighRBone, calfRBone, footRBone;
     // True when `rifle` is the hero's own skinned rifle (grip baked
@@ -136,6 +141,33 @@ public class HeroAnimatorDriver : MonoBehaviour
         airAmt = Mathf.MoveTowards(airAmt, airborne ? 1f : 0f,
                                    Time.deltaTime * 6f);
     float crouchAmt, proneAmt;
+    // Smoothed pose amounts + gait phase (movement research
+    // 2026-12-14): exposed for play-test stance assertions.
+    public float CrouchPoseAmount { get; private set; }
+    public float PronePoseAmount { get; private set; }
+    public float GaitPhase { get; private set; }
+    public float GaitPhaseNormalized => Mathf.Repeat(
+        (GaitPhase + Mathf.Max(phaseSeed, 0f)) / (Mathf.PI * 2f), 1f);
+    public float GaitStepLength { get; private set; }
+    public float GaitCadence { get; private set; }
+    public float GaitStanceFootSpeed { get; private set; }
+    public float GaitMaxKneeFlexion { get; private set; }
+    public float GaitWeight => gaitWeight;
+    public float GaitAmp { get; private set; }
+    public float GaitStanceFrac { get; private set; }
+    public float GaitLegLength { get; private set; }
+    public float GaitReach { get; private set; }
+    public float LeftFootForward { get; private set; }
+    public float RightFootForward { get; private set; }
+    Quaternion footRestL = Quaternion.identity;
+    Quaternion footRestR = Quaternion.identity;
+    bool footRestCaptured;
+    Vector3 prevFootL, prevFootR;
+    bool hasPrevFeet;
+    Vector3 pelvisBaseLocalPos;
+    bool pelvisBaseCaptured;
+    float gaitWeight;
+    float phaseSeed = -1f;
     Vector3 baseLocalPos;
     Quaternion baseLocalRot = Quaternion.identity;
     bool baseCaptured;
@@ -157,6 +189,7 @@ public class HeroAnimatorDriver : MonoBehaviour
         crouchAmt = crouch;
         proneAmt = prone;
     }
+    public void OnRevive() { dead = false; deathAmt = 0f; }
 
     Vector3 lastPos;
     bool hasLastPos;
@@ -182,8 +215,8 @@ public class HeroAnimatorDriver : MonoBehaviour
 
     // Held-weapon socket state.
     Transform heldSocket;
-    readonly Dictionary<HeldVisualType, GameObject> heldModels =
-        new Dictionary<HeldVisualType, GameObject>();
+    readonly Dictionary<WeaponType, GameObject> heldModels =
+        new Dictionary<WeaponType, GameObject>();
     bool heldPrepared;
     bool heldCalibrated;
     Vector3 heldCalLocalPos;
@@ -198,10 +231,30 @@ public class HeroAnimatorDriver : MonoBehaviour
     bool playerChecked;
     Camera mainCam;
 
+    // Sprint carry (Lyly: "រត់កាន់កាំភ្លើងអោយដូចពិត" — run
+    // holding the gun like real): at sprint speed without firing
+    // the weapon drops to a two-hand low-ready carry (pistol:
+    // one-hand, support arm swings free), bobbing/swaying with
+    // the stride, muzzle angled safely down-forward. Firing or
+    // ADS snaps it back to the aim pose fast; easing back into
+    // carry is slower so it never flickers between bursts.
+    bool firingHeld;
+    float lastShotAt = -10f;
+    float carryAmt;
+    public float CarryAmount => carryAmt;
+    public string CarryDebug { get; private set; } = "";
+    public static int FiringHeldTrueCalls;
+    public void SetFiringHeld(bool held)
+    {
+        firingHeld = held;
+        if (held) FiringHeldTrueCalls++;
+    }
+
     // Recoil impulse: call on every shot (WeaponSystem does).
     // Heavy weapons kick the chest/rifle visibly harder than an SMG.
     public void OnFire(WeaponType type = WeaponType.AR)
     {
+        lastShotAt = Time.time;
         float impulse = type == WeaponType.Sniper ? 190f :
             type == WeaponType.Shotgun ? 175f :
             type == WeaponType.DMR || type == WeaponType.Revolver ? 155f :
@@ -262,12 +315,13 @@ public class HeroAnimatorDriver : MonoBehaviour
         }
     }
 
-    // Build all six held class models up front (HeroFactory calls
-    // this so LODGroup can include their renderers; also called
-    // lazily from SetWeapon/Start if a driver was made elsewhere).
-    // Each model: grip at origin, barrel +Z, merged to <=3
-    // renderers with shared materials. All start inactive except
-    // the equipped class once calibrated.
+    // Build all ten held weapon models up front (HeroFactory
+    // calls this so LODGroup can include their renderers; also
+    // called lazily from SetWeapon/Start if a driver was made
+    // elsewhere). Each model: grip at origin, barrel +Z, merged
+    // to <=4 renderers with shared materials, recoloured by the
+    // equipped gun skin. All start inactive except the equipped
+    // weapon once calibrated.
     public void PrepareHeldWeapons()
     {
         if (heldPrepared || handBone == null) return;
@@ -283,13 +337,19 @@ public class HeroAnimatorDriver : MonoBehaviour
             hs.y != 0f ? 1f / hs.y : 1f,
             hs.z != 0f ? 1f / hs.z : 1f);
         heldSocket.localScale = heldCalLocalScale;
-        foreach (HeldVisualType cls in
-                 System.Enum.GetValues(typeof(HeldVisualType)))
+        var skin = usePlayerGunSkin
+            ? GunSkins.ForHero(heroName == "Kosal")
+            : heroName == "Kosal"
+                ? GunSkins.ById("gun_neon")
+                : GunSkins.ById("gun_default");
+        HeldSkinId = skin.Id;
+        foreach (WeaponType type in
+                 System.Enum.GetValues(typeof(WeaponType)))
         {
-            var model = HeldWeaponBuilder.Build(cls);
+            var model = HeldWeaponBuilder.Build(type, skin);
             model.transform.SetParent(heldSocket, false);
             model.SetActive(false);
-            heldModels[cls] = model;
+            heldModels[type] = model;
         }
         heldSocket.gameObject.SetActive(false);
         RefreshHeldVisibility();
@@ -304,42 +364,34 @@ public class HeroAnimatorDriver : MonoBehaviour
         return list.ToArray();
     }
 
-    // Per-type variant: length scale + muzzle/foregrip anchors.
+    // Per-type muzzle/foregrip anchors (models are authored at
+    // true length, so no variant scaling distorts the grip).
     void HeldVariant(WeaponType type, out Vector3 scale,
                      out float muzzleZ, out float foregripZ)
     {
+        scale = Vector3.one;
         switch (type)
         {
             case WeaponType.Pistol:
-                scale = new Vector3(1f, 1f, 0.92f);
-                muzzleZ = 0.24f; foregripZ = 0.02f; break;
+                muzzleZ = 0.20f; foregripZ = 0.02f; break;
             case WeaponType.Revolver:
-                scale = new Vector3(1.05f, 1.05f, 1.18f);
-                muzzleZ = 0.31f; foregripZ = 0.02f; break;
+                muzzleZ = 0.27f; foregripZ = 0.02f; break;
             case WeaponType.SMG:
-                scale = Vector3.one;
-                muzzleZ = 0.46f; foregripZ = 0.24f; break;
+                muzzleZ = 0.44f; foregripZ = 0.22f; break;
             case WeaponType.Shotgun:
-                scale = Vector3.one;
+                muzzleZ = 0.62f; foregripZ = 0.30f; break;
+            case WeaponType.Carbine:
+                muzzleZ = 0.56f; foregripZ = 0.28f; break;
+            case WeaponType.Ranger:
                 muzzleZ = 0.62f; foregripZ = 0.30f; break;
             case WeaponType.LMG:
-                scale = new Vector3(1.08f, 1.08f, 1.05f);
-                muzzleZ = 0.70f; foregripZ = 0.34f; break;
+                muzzleZ = 0.72f; foregripZ = 0.36f; break;
             case WeaponType.DMR:
-                scale = new Vector3(1f, 1f, 0.94f);
-                muzzleZ = 0.72f; foregripZ = 0.34f; break;
+                muzzleZ = 0.78f; foregripZ = 0.34f; break;
             case WeaponType.Sniper:
-                scale = new Vector3(1f, 1f, 1.10f);
-                muzzleZ = 0.84f; foregripZ = 0.36f; break;
-            case WeaponType.Ranger:
-                scale = new Vector3(1.04f, 1.04f, 1.03f);
-                muzzleZ = 0.66f; foregripZ = 0.32f; break;
-            case WeaponType.Carbine:
-                scale = new Vector3(0.97f, 0.97f, 0.94f);
-                muzzleZ = 0.60f; foregripZ = 0.30f; break;
+                muzzleZ = 0.90f; foregripZ = 0.36f; break;
             default: // AR
-                scale = Vector3.one;
-                muzzleZ = 0.64f; foregripZ = 0.31f; break;
+                muzzleZ = 0.60f; foregripZ = 0.30f; break;
         }
     }
 
@@ -351,7 +403,7 @@ public class HeroAnimatorDriver : MonoBehaviour
         foreach (var kv in heldModels)
         {
             bool active = heldCalibrated &&
-                          kv.Key == CurrentHeldVisualType;
+                          kv.Key == CurrentWeapon;
             if (kv.Value.activeSelf != active) kv.Value.SetActive(active);
             if (active) kv.Value.transform.localScale = variantScale;
         }
@@ -439,7 +491,12 @@ public class HeroAnimatorDriver : MonoBehaviour
         if (!hasLastPos) { lastPos = pos; hasLastPos = true; }
         Vector3 delta = pos - lastPos; delta.y = 0f;
         lastPos = pos;
-        float rawSpeed = delta.magnitude / dt;
+        // Real dt for speed measurement: the 0.05 pose cap made
+        // rawSpeed explode past the teleport guard at low frame
+        // rates (sprint read as 0 m/s under llvmpipe / weak GPUs,
+        // killing gait + sprint carry).
+        float rawSpeed = delta.magnitude /
+                         Mathf.Max(Time.deltaTime, 0.0001f);
         if (rawSpeed > 14f) rawSpeed = 0f; // teleport/respawn
         // Actual ground speed (post-collision, measured from the
         // root's real travel) feeds the blend tree; smoothing is
@@ -458,7 +515,41 @@ public class HeroAnimatorDriver : MonoBehaviour
             modelYawOffset + yawStep + 180f, 360f) - 180f;
         if (Mathf.Abs(yawDelta) < 0.05f) modelYawOffset = yawTarget;
         CurrentSpeed = smoothSpeed;
-        Vector3 rawVel = rawSpeed > 0f ? delta / dt : Vector3.zero;
+        // Distance-based gait phase: one full cycle per two
+        // strides; stride length grows with speed (walk ~0.75 m,
+        // run ~1.5 m, crawl ~0.45 m) so bob/crawl/counter-yaw
+        // stay locked to ground travel instead of wall-clock.
+        if (phaseSeed < 0f)
+            phaseSeed = (GetInstanceID() & 63) / 63f * Mathf.PI * 2f;
+        // Speed-matched step length (Lyly leg fix 2026-12-14):
+        // the mocap stride is only 0.55-0.78 m even at sprint,
+        // so feet skated at nearly full ground speed. Real
+        // steps: walk 2.2 m/s -> 0.80 m, gameplay walk/jog
+        // 5.0 -> 1.36 m, bot run 6.5 -> 1.68 m, sprint 7.6 ->
+        // 1.91 m (cadence ~2.8-4.0 steps/s); crouch-walk
+        // 1.9 -> 0.72 m, prone crawl 0.9 -> 0.45 m.
+        float strideLen;
+        if (proneAmt > 0.5f) strideLen = 0.45f;
+        else if (crouchAmt > 0.5f)
+            strideLen = Mathf.Clamp(0.38f + 0.18f * smoothSpeed,
+                                    0.55f, 0.85f);
+        else if (smoothSpeed <= 2.2f)
+            strideLen = 0.45f + 0.16f * smoothSpeed;
+        else if (smoothSpeed <= 5f)
+            strideLen = 0.80f + 0.20f * (smoothSpeed - 2.2f);
+        else
+            strideLen = 1.36f + 0.21f * (smoothSpeed - 5f);
+        GaitStepLength = strideLen;
+        GaitCadence = strideLen > 0.01f
+            ? smoothSpeed / strideLen : 0f;
+        // Integrate actual ground distance, not capped dt: at
+        // low frame rates (Y21 / headless) the 0.05 s pose cap
+        // made phase advance slower than travel and feet skated.
+        if (smoothSpeed > 0.05f && rawSpeed <= 14f)
+            GaitPhase += delta.magnitude / (2f * strideLen) *
+                         Mathf.PI * 2f;
+        float realDt = Mathf.Max(Time.deltaTime, 0.0001f);
+        Vector3 rawVel = rawSpeed > 0f ? delta / realDt : Vector3.zero;
         Vector3 prevVel = smoothVel;
         smoothVel = Vector3.Lerp(smoothVel, rawVel,
                                  1f - Mathf.Exp(-9f * dt));
@@ -468,7 +559,7 @@ public class HeroAnimatorDriver : MonoBehaviour
         lastYaw = yaw;
         TurnRate = yawRate;
         Vector3 localVel = transform.InverseTransformDirection(
-            delta / dt);
+            delta / realDt);
         MoveX = localVel.x; MoveZ = localVel.z;
         // Lean: turn lean + lateral-acceleration lean (research
         // §3.2), smoothed 6-9/s, scaled by speed so idle is calm.
@@ -515,15 +606,21 @@ public class HeroAnimatorDriver : MonoBehaviour
             animator.SetFloat(MoveXHash, MoveX);
             animator.SetFloat(MoveZHash, MoveZ);
             animator.SetFloat(TurnRateHash, TurnRate);
-            // Playback rate tracks actual ground speed so feet
-            // don't skate: blend tree is AimIdle 0 / Walk 2 /
-            // Run 5.6 m/s, gameplay walk 5.0 / sprint 7.6 (bots
-            // 5-6.5). Rate ~0.85x at walk-clip speed, ~1.08x at
-            // gameplay walk, ~1.27x at sprint; clamp 0.80-1.28x
-            // (research: beyond ~±28% the gait looks rushed).
-            // Idle breathing stays at authored rate.
+            // Playback rate matches the distance-based gait
+            // cadence (arms/pelvis clip cycle = two steps).
+            // Measured clips: Walk 1.042 s, Run 0.708 s; the
+            // old 0.80-1.28x rate left the cycle ~40% too slow
+            // for gameplay speeds, a core skating cause. Legs
+            // themselves are planted by gait IK in LateUpdate.
+            float cycleHz = GaitCadence * 0.5f;
+            float authoredHz = smoothSpeed <= 2f
+                ? Mathf.Lerp(1f / 2.708f, 1f / 1.042f,
+                             Mathf.Clamp01(smoothSpeed / 2f))
+                : Mathf.Lerp(1f / 1.042f, 1f / 0.708f,
+                             Mathf.Clamp01((smoothSpeed - 2f) / 3.6f));
             animator.speed = smoothSpeed < 0.3f ? 1f
-                : Mathf.Clamp(0.70f + smoothSpeed * 0.075f, 0.80f, 1.28f);
+                : Mathf.Clamp(cycleHz / Mathf.Max(authoredHz, 0.01f),
+                              0.85f, 1.45f);
         }
     }
 
@@ -545,11 +642,31 @@ public class HeroAnimatorDriver : MonoBehaviour
         aimYawSmooth = Mathf.Lerp(aimYawSmooth, aimYaw, aimK);
         adsSmooth = Mathf.Lerp(adsSmooth, adsAmt,
                                1f - Mathf.Exp(-14f * dt));
+        // Sprint carry amount: full at sprint speed standing,
+        // zero while firing/ADS/reloading/crouched/prone/dead.
+        // Rise ~0.35 s, fall ~0.12 s (aim ready instantly).
+        float carryTarget = !dead && !firingHeld &&
+            Time.time - lastShotAt > 0.45f && adsSmooth < 0.12f &&
+            reloadPose < 0.05f && crouchAmt < 0.25f &&
+            proneAmt < 0.25f
+            ? Mathf.Clamp01((smoothSpeed - 5.4f) / 1.6f) : 0f;
+        float carryRate = carryTarget > carryAmt ? 5.5f : 16f;
+        // Real dt (not the 0.05 pose cap) so carry timing holds
+        // at low frame rates on weak GPUs.
+        carryAmt = Mathf.Lerp(carryAmt, carryTarget,
+            1f - Mathf.Exp(-carryRate * Time.deltaTime));
+        if (carryAmt < 0.003f) carryAmt = 0f;
+        CarryDebug = $"spd{smoothSpeed:0.0} ads{adsSmooth:0.00} " +
+            $"rel{reloadPose:0.00} cr{crouchAmt:0.00} " +
+            $"pr{proneAmt:0.00} fire{(firingHeld ? 1 : 0)} " +
+            $"shot{Time.time - lastShotAt:0.0} tgt{carryTarget:0.00}";
         // Ease stance amounts for the pose (smoothstep settle);
         // gameplay amounts stay linear in PlayerController/BotAI.
         float crouchPose = crouchAmt * crouchAmt *
                            (3f - 2f * crouchAmt);
         float pronePose = proneAmt * proneAmt * (3f - 2f * proneAmt);
+        CrouchPoseAmount = crouchPose;
+        PronePoseAmount = pronePose;
         // Breathing/aim sway at idle, stride bob while moving, and
         // a small turn lean — secondary motion that keeps the
         // licensed mocap from feeling frozen between poses.
@@ -560,8 +677,11 @@ public class HeroAnimatorDriver : MonoBehaviour
                        steady;
         float sway = Mathf.Sin(animTime * 0.83f + 1.2f) * 0.45f *
                      idle * steady;
-        float stride = Mathf.Sin(animTime * (5.2f + smoothSpeed * 0.55f)) *
-                       Mathf.Clamp(smoothSpeed * 0.16f, 0f, 1.15f);
+        // Phase-locked stride bob (two bobs per gait cycle),
+        // amplitude grows walk->run, damped in ADS/prone.
+        float stride = Mathf.Sin(GaitPhase * 2f + phaseSeed) *
+                       Mathf.Clamp(smoothSpeed * 0.14f, 0f, 1.0f) *
+                       (1f - pronePose) * steady;
         hitVel += (-320f * hitFlinch - 24f * hitVel) * dt;
         hitFlinch = Mathf.Clamp(hitFlinch + hitVel * dt, -3f, 7f);
         if (dead) deathAmt = Mathf.MoveTowards(deathAmt, 1f, dt * 2.2f);
@@ -575,7 +695,7 @@ public class HeroAnimatorDriver : MonoBehaviour
                              transform.localRotation != baseLocalRot))
         {
             float crawlBob = pronePose > 0.5f
-                ? Mathf.Sin(animTime * 6f) * 0.02f *
+                ? Mathf.Sin(GaitPhase * 2f + phaseSeed) * 0.018f *
                   Mathf.Clamp01(smoothSpeed) : 0f;
             // Yaw (travel facing) outermost, then prone/death
             // pitch in the yawed frame; prone/death drive the
@@ -584,10 +704,13 @@ public class HeroAnimatorDriver : MonoBehaviour
                 Quaternion.Euler(0f, modelYawOffset, 0f) *
                 Quaternion.Euler(pronePose * 84f * (1f - deathAmt) -
                                  deathAmt * 82f, 0f, deathAmt * 8f);
+            // Crouch drops the pelvis ~0.34 m and the joint pose
+            // below bends thighs/knees/ankles for real; only a
+            // whisper of squash remains (was 0.24 floating toy).
             transform.localPosition = baseLocalPos + new Vector3(
-                0f, -0.10f * crouchPose + 0.02f * pronePose + crawlBob,
+                0f, -0.34f * crouchPose + 0.17f * pronePose + crawlBob,
                 -0.55f * pronePose);
-            float squash = 1f - 0.24f * crouchPose;
+            float squash = 1f - 0.10f * crouchPose;
             transform.localScale = new Vector3(
                 1f + 0.05f * crouchPose, squash, 1f);
             if (blobShadow != null)
@@ -609,6 +732,22 @@ public class HeroAnimatorDriver : MonoBehaviour
         // end of the chain while the pelvis stays planted.
         float aimP = aimPitchSmooth * (1f - deathAmt);
         float aimY = aimYawSmooth * (1f - deathAmt);
+        // Gait counter-rotation: pelvis yaws with the stride,
+        // chest counter-yaws, head stabilises — the signature
+        // of real walking/running. Idle: slow weight shift
+        // (pelvis roll + chest counter-sway) so standing heroes
+        // never read as statues.
+        float gaitAmt = Mathf.Clamp01(smoothSpeed / 3f) *
+                        (1f - pronePose) * (1f - deathAmt);
+        float pelvisYaw = Mathf.Sin(GaitPhase + phaseSeed) *
+                          5.5f * gaitAmt;
+        float weightShift = Mathf.Sin(animTime * 0.42f + phaseSeed) *
+                            idle * (1f - crouchPose) * (1f - pronePose);
+        if (pelvisBone != null)
+            pelvisBone.localRotation *= Quaternion.Euler(
+                0f, pelvisYaw, weightShift * 2.2f +
+                Mathf.Sin(GaitPhase + phaseSeed) * 2.4f * gaitAmt +
+                Mathf.Clamp(-MoveX * 1.1f, -4f, 4f) * gaitAmt);
         if (spineBone != null && spineBone != chestBone)
             spineBone.localRotation *= Quaternion.Euler(
                 aimP * 0.11f, aimY * 0.15f, lean * 0.25f);
@@ -622,14 +761,17 @@ public class HeroAnimatorDriver : MonoBehaviour
                 hitFlinch + airAmt * 6f +
                 Mathf.Clamp(smoothSpeed * 0.55f, 0f, 4.5f) +
                 forwardLean * (1f - adsSmooth),
-                sway - reloadPose * 10f + aimY * 0.35f,
-                lean * 0.45f + reloadPose * 5f);
+                sway - reloadPose * 10f + aimY * 0.35f -
+                pelvisYaw * 0.75f - weightShift * 1.6f,
+                lean * 0.45f + reloadPose * 5f - weightShift * 1.4f);
         if (neckBone != null)
             neckBone.localRotation *= Quaternion.Euler(
                 aimP * 0.06f, aimY * 0.15f, 0f);
         if (headBone != null)
             headBone.localRotation *= Quaternion.Euler(
-                aimP * 0.05f + breath * 0.3f, aimY * 0.10f, 0f);
+                aimP * 0.05f + breath * 0.3f -
+                pronePose * 26f * (1f - deathAmt),
+                aimY * 0.10f + pelvisYaw * 0.35f, 0f);
         if (krama != null && chestBone != null)
         {
             // Follow the animated chest in world space, but keep
@@ -664,16 +806,402 @@ public class HeroAnimatorDriver : MonoBehaviour
         if (!heldCalibrated) TryCalibrateHeld();
         if (heldCalibrated && heldSocket != null && handBone != null)
         {
-            heldSocket.localPosition = heldCalLocalPos;
+            // Carry: muzzle tips safely down-forward, gun bobs and
+            // sways phase-locked to the stride. Long guns tip less
+            // than the sidearm (two-hand control vs one-hand swing).
+            bool sidearm = CurrentHeldVisualType ==
+                           HeldVisualType.Pistol;
+            float carryPitch = carryAmt * (sidearm ? 30f : 19f);
+            float bob = Mathf.Sin(GaitPhase * 2f + phaseSeed) *
+                        0.022f * carryAmt;
+            float swayYaw = Mathf.Sin(GaitPhase + phaseSeed) *
+                            (sidearm ? 7f : 4f) * carryAmt;
+            // Bob is in hand-local units: FBX hand bones can carry
+            // 100x scale, so convert metres via calibration scale
+            // (unscaled, 0.022 local = metres of detached gun).
+            heldSocket.localPosition = heldCalLocalPos +
+                new Vector3(0f, bob * heldCalLocalScale.y, 0f);
             heldSocket.localRotation = heldCalLocalRot * reloadRot *
-                Quaternion.Euler(-recoil * 0.55f, 0f, 0f);
+                Quaternion.Euler(-recoil * 0.55f + carryPitch,
+                                 swayYaw, carryAmt * 6f);
             heldSocket.localScale = heldCalLocalScale;
             if (recoil > 0.05f)
                 heldSocket.position -= heldSocket.forward *
                                        recoil * 0.0035f;
         }
 
+        ApplyStancePose(crouchPose, pronePose);
+        ApplyGaitIk(crouchPose, pronePose);
+        ApplyCarryPose();
         ApplyIk(reloadPose, pronePose);
+    }
+
+    // Real joint stance poses (movement research 2026-12-14),
+    // layered over the mocap in LateUpdate with world-axis
+    // rotations around the character's right axis, so signs are
+    // rig-independent: negative = limb swings forward/up,
+    // positive = backward/down. Crouch bends thighs/knees/
+    // ankles with the pelvis dropped (foot IK then plants the
+    // feet); prone extends legs, points toes, plants elbows
+    // and counter-pitches the arms so the rifle stays forward
+    // along the ground instead of burying into it; crawl
+    // alternates arm reach with opposite knee drive.
+    void ApplyStancePose(float crouchPose, float pronePose)
+    {
+        float live = 1f - deathAmt;
+        if (live <= 0.01f) return;
+        Vector3 right = transform.right;
+        float crawlAmt = pronePose *
+            Mathf.Clamp01(smoothSpeed / 0.9f);
+        float crouchWalkAmt = crouchPose *
+            Mathf.Clamp01(smoothSpeed / 1.9f);
+        float swing = Mathf.Sin(GaitPhase + phaseSeed);
+
+        void Rot(Transform bone, float deg, Vector3 axis)
+        {
+            if (bone != null && Mathf.Abs(deg) > 0.01f)
+                bone.rotation = Quaternion.AngleAxis(deg, axis) *
+                                bone.rotation;
+        }
+
+        if (crouchPose > 0.01f)
+        {
+            float c = crouchPose * live;
+            // Deep tactical crouch: thighs flex, knees bend,
+            // ankles flex, heels planted by foot IK.
+            Rot(thighLBone, (-66f - swing * 15f * crouchWalkAmt) * c, right);
+            Rot(thighRBone, (-66f + swing * 15f * crouchWalkAmt) * c, right);
+            Rot(calfLBone, (90f + swing * 10f * crouchWalkAmt) * c, right);
+            Rot(calfRBone, (90f - swing * 10f * crouchWalkAmt) * c, right);
+            Rot(footLBone, -24f * c, right);
+            Rot(footRBone, -24f * c, right);
+            // Arms brace slightly forward over the knees.
+            Rot(upperArmLBone, -12f * c, right);
+            Rot(upperArmRBone, -12f * c, right);
+            if (pelvisBone != null)
+                pelvisBone.localRotation *= Quaternion.Euler(
+                    0f, 0f, swing * 3.5f * crouchWalkAmt);
+        }
+
+        if (pronePose > 0.01f)
+        {
+            float p = pronePose * live;
+            // Legs extended, slight spread, toes pointed;
+            // crawl drives alternate knees.
+            Rot(thighLBone, (6f - swing * 16f * crawlAmt) * p, right);
+            Rot(thighRBone, (6f + swing * 16f * crawlAmt) * p, right);
+            Rot(calfLBone, (8f + Mathf.Max(0f, swing) * 22f * crawlAmt) * p, right);
+            Rot(calfRBone, (8f + Mathf.Max(0f, -swing) * 22f * crawlAmt) * p, right);
+            Rot(footLBone, 38f * p, right);
+            Rot(footRBone, 38f * p, right);
+            Vector3 bodyFwd = transform.forward;
+            Rot(thighLBone, -7f * p, bodyFwd);
+            Rot(thighRBone, 7f * p, bodyFwd);
+            // Elbows under shoulders, forearms forward, rifle
+            // counter-pitched to aim along the ground; crawl
+            // reaches alternate arms.
+            Rot(upperArmLBone, (-60f - swing * 17f * crawlAmt) * p, right);
+            Rot(upperArmRBone, (-60f + swing * 17f * crawlAmt) * p, right);
+            Rot(foreLBone, (30f + swing * 12f * crawlAmt) * p, right);
+            Rot(foreRBone, (30f - swing * 12f * crawlAmt) * p, right);
+            if (pelvisBone != null)
+                pelvisBone.localRotation *= Quaternion.Euler(
+                    0f, swing * 4f * crawlAmt,
+                    swing * 6f * crawlAmt);
+            if (neckBone != null)
+                neckBone.localRotation *= Quaternion.Euler(
+                    -14f * p, 0f, 0f);
+        }
+    }
+
+    // Procedural gait IK (Lyly: "ចលនាជើង រត់មិនត្រឹមត្រូវសោះ"
+    // — run leg movement not correct at all). Measured cause:
+    // mocap stride only 0.55-0.78 m at 5-7.6 m/s with ~66 deg
+    // knee flexion and no pelvis bob, so stance feet slid at
+    // nearly full ground speed. This layer plants each foot
+    // on a distance-phase target: stance foot travels backward
+    // relative to the root at exactly ground speed (world
+    // speed ~0, zero skating), swing foot lifts with real knee
+    // drive, feet stay on their own side (no crossing), heel-
+    // to-toe pitch rolls through stance, pelvis bobs/rolls/
+    // yaws in phase. Same driver for player and bots.
+    void ApplyGaitIk(float crouchPose, float pronePose)
+    {
+        if (thighLBone == null || calfLBone == null ||
+            footLBone == null || thighRBone == null ||
+            calfRBone == null || footRBone == null)
+            return;
+        if (!footRestCaptured && smoothSpeed < 0.5f &&
+            crouchPose < 0.1f && pronePose < 0.1f)
+        {
+            Quaternion invRoot = Quaternion.Inverse(
+                Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
+            footRestL = invRoot * footLBone.rotation;
+            footRestR = invRoot * footRBone.rotation;
+            footRestCaptured = true;
+        }
+        float targetWeight = dead || deathAmt > 0.05f ? 0f
+            : Mathf.Clamp01((smoothSpeed - 0.25f) / 0.95f) *
+              (1f - pronePose) * (1f - airAmt);
+        gaitWeight = Mathf.Lerp(gaitWeight, targetWeight,
+            1f - Mathf.Exp(-10f * Time.deltaTime));
+        if (pelvisBone != null && !pelvisBaseCaptured)
+        {
+            pelvisBaseLocalPos = pelvisBone.localPosition;
+            pelvisBaseCaptured = true;
+        }
+        if (gaitWeight <= 0.02f)
+        {
+            // Restore pelvis: some heroes' clips do not reset
+            // pelvis translation, so offsets would accumulate
+            // and sink the model (Kosal foot reached y=-15).
+            if (pelvisBone != null && pelvisBaseCaptured)
+                pelvisBone.localPosition = pelvisBaseLocalPos;
+            hasPrevFeet = false;
+            return;
+        }
+
+        Vector3 facing = transform.forward; facing.y = 0f;
+        if (facing.sqrMagnitude < 0.001f) facing = Vector3.forward;
+        facing.Normalize();
+        Vector3 right = new Vector3(facing.z, 0f, -facing.x);
+        Vector3 travel = smoothVel; travel.y = 0f;
+        if (travel.sqrMagnitude < 0.04f) travel = facing;
+        travel.Normalize();
+        float forwardness = Vector3.Dot(travel, facing);
+        float strafeAmt = 1f - Mathf.Abs(forwardness);
+
+        // Ground height under the root (slopes/steps). Raycast
+        // from above the feet; model root may be dropped by the
+        // crouch pose, so ground is not transform.position.y.
+        float groundY = transform.position.y;
+        if (Physics.Raycast(
+                new Vector3(transform.position.x,
+                            transform.position.y + 0.90f,
+                            transform.position.z),
+                Vector3.down, out var groundHit, 1.60f,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore) &&
+            groundHit.normal.y > 0.45f &&
+            Mathf.Abs(groundHit.point.y - groundY) < 0.55f)
+            groundY = groundHit.point.y;
+
+        // Athletic pelvis drop + bob synced to foot strike:
+        // lowest at mid-stance, highest in flight. The heroes'
+        // legs (0.78 m) are short vs hip height (0.90 m), so
+        // without this drop the leg is already straight standing
+        // and cannot reach a real stride (measured reach 0.19 m).
+        float speedT = Mathf.Clamp01((smoothSpeed - 1.5f) / 6.1f);
+        if (pelvisBone != null && crouchPose < 0.5f)
+        {
+            float drop = Mathf.Lerp(0.030f, 0.080f, speedT);
+            float bobAmp = Mathf.Lerp(0.018f, 0.040f, speedT);
+            float bob = -Mathf.Sin(
+                (GaitPhase + phaseSeed) * 2f - 0.7f) * bobAmp;
+            // Assign from captured base, never += : clips that
+            // don't animate pelvis translation would otherwise
+            // accumulate the drop every frame and sink the hero.
+            Vector3 offsetWorld = Vector3.up *
+                (bob - drop) * gaitWeight;
+            Vector3 offsetLocal = pelvisBone.parent != null
+                ? pelvisBone.parent.InverseTransformVector(offsetWorld)
+                : offsetWorld;
+            pelvisBone.localPosition =
+                pelvisBaseLocalPos + offsetLocal;
+        }
+
+        // Stance fraction shrinks walk -> sprint (flight phase
+        // grows); crouch keeps longer double support.
+        float stanceFrac = crouchPose > 0.5f ? 0.46f
+            : Mathf.Lerp(0.42f, 0.27f, speedT);
+        // Foot forward amplitude: stance travel = 2*amp equals
+        // ground speed * stance time = step*2*stanceFrac, so a
+        // planted foot's world speed is ~0. Soft-cap amp near
+        // the leg's horizontal reach (+ toe-off extension) and
+        // shrink stance fraction to match the capped amp.
+        float legLen = Vector3.Distance(thighLBone.position,
+                                       calfLBone.position) +
+                       Vector3.Distance(calfLBone.position,
+                                        footLBone.position);
+        float hipH = thighLBone.position.y - groundY;
+        float reach = Mathf.Sqrt(Mathf.Max(0.04f,
+            legLen * legLen - Mathf.Pow(
+                Mathf.Max(0.25f, hipH - 0.10f), 2f)));
+        float amp = Mathf.Min(GaitStepLength * stanceFrac,
+                              reach + 0.25f) *
+                    Mathf.Lerp(1f, 0.55f, strafeAmt);
+        if (strafeAmt < 0.5f && GaitStepLength > 0.01f)
+            stanceFrac = Mathf.Clamp(amp / GaitStepLength,
+                                     0.20f, 0.50f);
+        GaitAmp = amp; GaitStanceFrac = stanceFrac;
+        GaitLegLength = legLen; GaitReach = reach;
+        float lift = crouchPose > 0.5f ? 0.10f
+            : Mathf.Lerp(0.15f, 0.27f, speedT) *
+              Mathf.Lerp(1f, 0.65f, strafeAmt);
+
+        float phase = GaitPhase + phaseSeed;
+        float uL = Mathf.Repeat(phase / (Mathf.PI * 2f), 1f);
+        float uR = Mathf.Repeat(uL + 0.5f, 1f);
+        Vector3 pole = facing * 0.85f + travel * 0.35f +
+                       Vector3.up * 0.10f;
+        bool stanceL, stanceR;
+        LeftFootForward = GaitFoot(thighLBone, calfLBone, footLBone,
+            footRestL, -1f, uL, stanceFrac, amp, lift, travel,
+            right, facing, groundY, forwardness, pole,
+            out stanceL);
+        RightFootForward = GaitFoot(thighRBone, calfRBone, footRBone,
+            footRestR, 1f, uR, stanceFrac, amp, lift, travel,
+            right, facing, groundY, forwardness, pole,
+            out stanceR);
+
+        // Metrics for play-test assertions: stance-foot world
+        // speed (skating) and peak knee flexion.
+        float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+        if (hasPrevFeet && smoothSpeed > 1f)
+        {
+            float sample = -1f;
+            if (stanceL)
+                sample = new Vector2(
+                    footLBone.position.x - prevFootL.x,
+                    footLBone.position.z - prevFootL.z).magnitude / dt;
+            if (stanceR)
+            {
+                float v = new Vector2(
+                    footRBone.position.x - prevFootR.x,
+                    footRBone.position.z - prevFootR.z).magnitude / dt;
+                sample = sample < 0f ? v : (sample + v) * 0.5f;
+            }
+            // Ignore teleport/phase-transition spikes: a planted
+            // foot cannot legitimately exceed ground speed.
+            if (sample >= 0f && sample < smoothSpeed + 2f &&
+                Time.deltaTime <= 0.08f)
+                GaitStanceFootSpeed = Mathf.Lerp(
+                    GaitStanceFootSpeed, sample,
+                    1f - Mathf.Exp(-4f * dt));
+        }
+        prevFootL = footLBone.position;
+        prevFootR = footRBone.position;
+        hasPrevFeet = true;
+        float knee = Mathf.Max(KneeFlexionDeg(thighLBone, calfLBone,
+                                              footLBone),
+                               KneeFlexionDeg(thighRBone, calfRBone,
+                                              footRBone));
+        GaitMaxKneeFlexion = Mathf.Max(knee,
+            GaitMaxKneeFlexion - dt * 18f);
+    }
+
+    float GaitFoot(Transform thigh, Transform calf, Transform foot,
+                   Quaternion footRest, float side, float u,
+                   float stanceFrac, float amp, float lift,
+                   Vector3 travel, Vector3 right, Vector3 facing,
+                   float groundY, float forwardness, Vector3 pole,
+                   out bool stance)
+    {
+        float forward, height, pitchDeg;
+        stance = u < stanceFrac;
+        if (stance)
+        {
+            float s = u / stanceFrac;
+            // Linear backward travel = planted foot, no skating.
+            forward = amp * (1f - 2f * s);
+            // Heel strike -> flat -> toe-off ankle rise.
+            height = s < 0.25f
+                ? Mathf.Lerp(0.105f, 0.085f, s / 0.25f)
+                : Mathf.Lerp(0.085f, 0.165f, (s - 0.25f) / 0.75f);
+            // Heel-to-toe roll: toe up, flat, toe down push-off.
+            pitchDeg = s < 0.25f
+                ? Mathf.Lerp(-13f, 0f, s / 0.25f)
+                : Mathf.Lerp(0f, 30f, (s - 0.25f) / 0.75f);
+        }
+        else
+        {
+            float s = (u - stanceFrac) / (1f - stanceFrac);
+            // Swing through with knee drive: foot accelerates
+            // forward, lifts highest mid-swing, reaches for the
+            // next contact with the knee extending late.
+            forward = -amp * Mathf.Cos(Mathf.PI * s);
+            height = 0.09f + lift *
+                     Mathf.Pow(Mathf.Sin(Mathf.PI * s), 0.85f);
+            pitchDeg = Mathf.Lerp(24f, -13f,
+                                   Mathf.SmoothStep(0f, 1f, s));
+        }
+        // Hip separation: each foot stays on its own side.
+        float hipSide = Vector3.Dot(
+            thigh.position - transform.position, right);
+        float lateral = Mathf.Sign(
+            Mathf.Abs(hipSide) > 0.03f ? hipSide : side) *
+            Mathf.Clamp(Mathf.Abs(hipSide), 0.09f, 0.15f);
+        Vector3 origin = transform.position;
+        origin.y = groundY;
+        Vector3 target = origin + right * lateral +
+                         travel * forward + Vector3.up * height;
+        SolveTwoBone(thigh, calf, foot, target, pole, gaitWeight);
+        if (footRestCaptured)
+        {
+            Quaternion rootYaw = Quaternion.Euler(
+                0f, transform.eulerAngles.y, 0f);
+            Quaternion desired = Quaternion.AngleAxis(
+                pitchDeg * Mathf.Clamp(forwardness, -1f, 1f), right) *
+                rootYaw * footRest;
+            foot.rotation = Quaternion.Slerp(
+                foot.rotation, desired, gaitWeight);
+        }
+        return forward;
+    }
+
+    static float KneeFlexionDeg(Transform thigh, Transform calf,
+                                Transform foot)
+    {
+        Vector3 a = thigh.position - calf.position;
+        Vector3 b = foot.position - calf.position;
+        if (a.sqrMagnitude < 0.0001f || b.sqrMagnitude < 0.0001f)
+            return 0f;
+        return 180f - Vector3.Angle(a, b);
+    }
+
+    // Sprint carry arm pose, layered over the mocap run: both
+    // arms drop from the aim pose to a low-ready carry across
+    // the body (support-hand IK still finds the foregrip, so
+    // long guns stay two-handed); a sidearm is carried one-hand
+    // with the support arm swinging free against the stride.
+    // World-axis rotations, same sign convention as stance pose.
+    void ApplyCarryPose()
+    {
+        if (carryAmt <= 0.01f || dead) return;
+        Vector3 right = transform.right;
+        Vector3 fwd = transform.forward;
+        float c = carryAmt * (1f - deathAmt);
+        float swing = Mathf.Sin(GaitPhase + phaseSeed);
+        bool sidearm = CurrentHeldVisualType == HeldVisualType.Pistol;
+
+        void Rot(Transform bone, float deg, Vector3 axis)
+        {
+            if (bone != null && Mathf.Abs(deg) > 0.01f)
+                bone.rotation = Quaternion.AngleAxis(deg, axis) *
+                                bone.rotation;
+        }
+
+        // Firing arm lowers; elbow stays bent, grip near the hip.
+        Rot(upperArmRBone, (sidearm ? 34f : 19f) * c, right);
+        Rot(foreRBone, -14f * c, right);
+        Rot(upperArmRBone, -8f * c, fwd); // tuck across the body
+        if (sidearm)
+        {
+            // Support arm free: drops and counter-swings.
+            Rot(upperArmLBone, (46f + swing * 16f) * c, right);
+            Rot(foreLBone, (-18f - swing * 8f) * c, right);
+        }
+        else
+        {
+            // Support arm follows the foregrip down (IK finishes).
+            Rot(upperArmLBone, 16f * c, right);
+            Rot(foreLBone, -10f * c, right);
+            Rot(upperArmLBone, 6f * c, fwd);
+        }
+        // Chest turns a touch into the carry, stride counter-roll.
+        if (chestBone != null)
+            chestBone.localRotation *= Quaternion.Euler(
+                4f * c, -7f * c, swing * 2.5f * c);
     }
 
     // Analytic two-bone IK (Generic rig: no Humanoid IK). Rotates
@@ -739,6 +1267,10 @@ public class HeroAnimatorDriver : MonoBehaviour
         {
             float w = Mathf.Lerp(0.65f, 1f, adsSmooth) *
                       (1f - reloadPose) * handTier;
+            // One-hand sidearm carry: support hand leaves the gun
+            // and swings free; long guns keep the two-hand grip.
+            if (CurrentHeldVisualType == HeldVisualType.Pistol)
+                w *= 1f - carryAmt;
             Vector3 gripLocal = CurrentHeldVisualType ==
                     HeldVisualType.Pistol
                 ? new Vector3(0f, -0.09f, heldForegripZ)
@@ -754,7 +1286,8 @@ public class HeroAnimatorDriver : MonoBehaviour
         // foot = stance), off in prone/air. Flat map + props:
         // raycast ignores triggers (character hit volumes), so
         // only solid scenery/ground counts.
-        if (footTier <= 0.01f || pronePose > 0.3f || airAmt > 0.4f)
+        if (footTier <= 0.01f || pronePose > 0.3f ||
+            airAmt > 0.4f || gaitWeight > 0.05f)
             return;
         FootIk(thighLBone, calfLBone, footLBone, footTier);
         FootIk(thighRBone, calfRBone, footRBone, footTier);
@@ -793,42 +1326,97 @@ public class HeroAnimatorDriver : MonoBehaviour
     }
 }
 
-// Original held-weapon models, one silhouette per class. Grip at
-// origin (right palm), barrel along +Z, real-world proportions
-// (rifle ~0.96 m, sidearm ~0.26 m). Detail parts are merged by
-// material into <=3 renderers (metal / polymer / muted accent or
-// wood) with shared NZoneMaterials, so a held gun costs the same
-// as the old single rifle. Accents are desaturated military tones
-// (olive/tan/slate) — readable class identity without a toy look.
+// Original held-weapon models, one distinct silhouette per
+// weapon (wave-3 GUN team; Lyly: "វែង ខ្លី ធ្វើឲ្យដូចពិត" — long
+// guns long, short guns short, like real). Grip at origin
+// (right palm), barrel along +Z, true relative lengths:
+// Sniper 1.28 > DMR 1.14 > LMG 1.12 > Shotgun 1.00 >
+// Ranger 0.98 > AR 0.95 > Carbine 0.90 > SMG 0.70 >
+// Revolver 0.34 > Pistol 0.27 m. Detail parts merge by material
+// into <=4 renderers (metal / polymer / accent / wood) with
+// shared NZoneMaterials, recoloured by the equipped gun skin
+// (GunSkins). Generic/original designs, no branding.
 public static class HeldWeaponBuilder
 {
-    public static GameObject Build(HeldVisualType cls)
+    public static float LengthFor(WeaponType type)
     {
-        var root = new GameObject("Held_" + cls);
+        switch (type)
+        {
+            case WeaponType.Sniper: return 1.28f;
+            case WeaponType.DMR: return 1.14f;
+            case WeaponType.LMG: return 1.12f;
+            case WeaponType.Shotgun: return 1.00f;
+            case WeaponType.Ranger: return 0.98f;
+            case WeaponType.AR: return 0.95f;
+            case WeaponType.Carbine: return 0.90f;
+            case WeaponType.SMG: return 0.70f;
+            case WeaponType.Revolver: return 0.34f;
+            default: return 0.27f; // Pistol
+        }
+    }
+
+    // Back-compat class wrapper (representative weapon per class).
+    public static GameObject Build(HeldVisualType cls, bool neon = false)
+    {
+        WeaponType type;
+        switch (cls)
+        {
+            case HeldVisualType.Pistol: type = WeaponType.Pistol; break;
+            case HeldVisualType.SMG: type = WeaponType.SMG; break;
+            case HeldVisualType.Shotgun: type = WeaponType.Shotgun; break;
+            case HeldVisualType.LMG: type = WeaponType.LMG; break;
+            case HeldVisualType.Marksman: type = WeaponType.Sniper; break;
+            default: type = WeaponType.AR; break;
+        }
+        return Build(type, neon
+            ? GunSkins.ById("gun_neon") : GunSkins.ById("gun_default"));
+    }
+
+    public static GameObject Build(WeaponType type, GunSkinDef skin)
+    {
+        if (skin == null) skin = GunSkins.ById("gun_default");
+        bool neon = skin.IsNeon;
+        var root = new GameObject("Held_" + type);
         var metal = new List<CombineInstance>();
         var polymer = new List<CombineInstance>();
         var accent = new List<CombineInstance>();
+        var wood = new List<CombineInstance>();
 
         void Part(List<CombineInstance> list, Mesh mesh, Vector3 pos,
                   Vector3 euler)
         {
             list.Add(new CombineInstance
             {
-                mesh = mesh,
+                mesh = neon && list == accent
+                    ? MeshGen.WithAO(mesh, 1f, 1f, 1f) : mesh,
                 transform = Matrix4x4.TRS(pos, Quaternion.Euler(euler),
                                           Vector3.one),
             });
         }
+        // Flat-sided parts read as a real gun; SoftBox pills
+        // looked like toys in the variety sheet.
         void Box(List<CombineInstance> l, float w, float h, float d,
                  float x, float y, float z, float pitch = 0f) =>
-            Part(l, MeshGen.SoftBox(w, h, d), new Vector3(x, y, z),
+            Part(l, MeshGen.Box(w, h, d), new Vector3(x, y, z),
                  new Vector3(pitch, 0f, 0f));
+        void SBox(List<CombineInstance> l, float w, float h, float d,
+                  float x, float y, float z, float pitch = 0f) =>
+            Part(l, MeshGen.SoftBox(w, h, d, 0.85f),
+                 new Vector3(x, y, z), new Vector3(pitch, 0f, 0f));
+        // Cylinder along +Z (barrels, scopes, suppressors).
         void Cyl(List<CombineInstance> l, float r, float len,
                  float x, float y, float z) =>
             Part(l, MeshGen.TaperedCyl(r, r * 0.92f, len, 12),
                  new Vector3(x, y, z), new Vector3(90f, 0f, 0f));
-        void Grip(List<CombineInstance> l, float z, float len = 0.13f) =>
-            Box(l, 0.042f, len, 0.055f, 0f, -len * 0.42f, z, 18f);
+        void Grip(List<CombineInstance> l, float z, float len = 0.13f)
+        {
+            SBox(l, 0.042f, len, 0.055f, 0f, -len * 0.42f, z, 18f);
+            // Trigger guard + trigger ahead of the grip.
+            Box(metal, 0.016f, 0.045f, 0.085f, 0f, -0.045f,
+                z + 0.075f);
+            Box(metal, 0.010f, 0.040f, 0.014f, 0f, -0.042f,
+                z + 0.058f, 14f);
+        }
         void Rail(float y, float z0, float z1, int teeth)
         {
             for (int i = 0; i < teeth; i++)
@@ -840,7 +1428,8 @@ public static class HeldWeaponBuilder
         void Optic(float y, float z, float len, float r, bool scope)
         {
             Cyl(metal, r, len, 0f, y, z);
-            Cyl(accent, r * 0.8f, 0.012f, 0f, y, z + len * 0.51f);
+            Cyl(metal, r * 1.18f, 0.03f, 0f, y, z + len * 0.48f);
+            Cyl(accent, r * 0.82f, 0.012f, 0f, y, z + len * 0.51f);
             Box(metal, 0.03f, 0.045f, 0.04f, 0f, y - r - 0.018f,
                 z - len * 0.28f);
             Box(metal, 0.03f, 0.045f, 0.04f, 0f, y - r - 0.018f,
@@ -851,7 +1440,7 @@ public static class HeldWeaponBuilder
         }
         void Stock(float len, float z, List<CombineInstance> l)
         {
-            Box(l, 0.048f, 0.105f, len, 0f, 0.005f, z, -7f);
+            SBox(l, 0.048f, 0.105f, len + 0.03f, 0f, 0.005f, z + 0.015f, -7f);
             Box(polymer, 0.052f, 0.125f, 0.028f, 0f, -0.012f,
                 z - len * 0.52f, -7f);
         }
@@ -862,119 +1451,264 @@ public static class HeldWeaponBuilder
                      new Vector3(sx * 0.055f, -0.13f, z),
                      new Vector3(10f, 0f, sx * 22f));
         }
-
-        switch (cls)
+        // Curved magazine: two angled segments (AR/Ranger).
+        void CurvedMag(float z, float drop)
         {
-            case HeldVisualType.Pistol:
-                // Slide + frame; revolver variant stretches z and
-                // the cylinder bulge below reads at a glance.
+            var magList = neon ? polymer : accent;
+            Box(magList, 0.042f, drop * 0.62f, 0.062f, 0f,
+                -drop * 0.36f, z, 13f);
+            Box(magList, 0.040f, drop * 0.52f, 0.058f, 0f,
+                -drop * 0.82f, z + 0.035f, 30f);
+        }
+        void BrakeSlots(float y, float z, float w)
+        {
+            for (int i = 0; i < 3; i++)
+                Part(accent, MeshGen.Box(w, 0.022f, 0.018f),
+                     new Vector3(0f, y, z + i * 0.032f), Vector3.zero);
+        }
+
+        switch (type)
+        {
+            case WeaponType.Pistol:
+                // Compact sidearm (0.27 m): slide, frame, sights.
                 Box(metal, 0.045f, 0.055f, 0.21f, 0f, 0.045f, 0.075f);
                 Box(metal, 0.04f, 0.04f, 0.17f, 0f, 0.005f, 0.05f);
-                Cyl(metal, 0.016f, 0.05f, 0f, 0.05f, 0.20f);
-                Cyl(metal, 0.034f, 0.055f, 0f, 0.012f, 0.015f);
+                Cyl(metal, 0.016f, 0.05f, 0f, 0.05f, 0.185f);
+                for (int i = 0; i < 3; i++) // slide serrations
+                    Box(metal, 0.048f, 0.04f, 0.012f, 0f, 0.045f,
+                        -0.01f + i * 0.025f);
                 Grip(polymer, -0.015f, 0.125f);
-                Box(accent, 0.044f, 0.028f, 0.06f, 0f, -0.115f, -0.035f, 18f);
+                Box(accent, 0.044f, 0.028f, 0.06f, 0f, -0.115f,
+                    -0.035f, 18f);
                 Box(metal, 0.012f, 0.03f, 0.02f, 0f, 0.085f, 0.165f);
-                Box(metal, 0.03f, 0.025f, 0.02f, 0f, 0.082f, -0.02f);
+                Box(accent, 0.03f, 0.025f, 0.02f, 0f, 0.082f, -0.02f);
                 break;
 
-            case HeldVisualType.SMG:
-                Box(metal, 0.055f, 0.085f, 0.30f, 0f, 0.03f, 0.06f);
-                Box(polymer, 0.06f, 0.07f, 0.16f, 0f, 0.025f, 0.26f);
-                Rail(0.082f, -0.06f, 0.30f, 6);
-                Cyl(metal, 0.014f, 0.12f, 0f, 0.04f, 0.39f);
-                Cyl(accent, 0.024f, 0.09f, 0f, 0.04f, 0.455f);
-                Box(accent, 0.04f, 0.20f, 0.055f, 0f, -0.11f, 0.10f, 5f);
-                Grip(polymer, -0.05f);
-                Box(metal, 0.035f, 0.05f, 0.17f, 0f, 0.035f, -0.18f);
-                Box(polymer, 0.045f, 0.095f, 0.025f, 0f, 0.02f, -0.27f);
-                Optic(0.115f, 0.06f, 0.07f, 0.024f, false);
+            case WeaponType.Revolver:
+                // Long-barrel revolver (0.34 m): cylinder + wood grip.
+                Box(metal, 0.045f, 0.07f, 0.15f, 0f, 0.03f, -0.01f);
+                Cyl(metal, 0.038f, 0.07f, 0f, 0.035f, 0.02f);
+                Cyl(metal, 0.019f, 0.20f, 0f, 0.05f, 0.165f);
+                Box(metal, 0.032f, 0.032f, 0.18f, 0f, 0.012f, 0.155f);
+                Box(metal, 0.018f, 0.016f, 0.20f, 0f, 0.075f, 0.165f);
+                Box(accent, 0.014f, 0.034f, 0.018f, 0f, 0.095f, 0.25f);
+                Box(metal, 0.02f, 0.045f, 0.03f, 0f, 0.07f, -0.085f,
+                    -24f); // hammer
+                Grip(wood, -0.045f, 0.14f);
                 break;
 
-            case HeldVisualType.Shotgun:
-                Box(metal, 0.06f, 0.09f, 0.26f, 0f, 0.03f, 0.02f);
-                Cyl(metal, 0.020f, 0.40f, 0f, 0.055f, 0.34f);
-                Cyl(metal, 0.016f, 0.36f, 0f, 0.005f, 0.32f);
-                Cyl(accent, 0.024f, 0.05f, 0f, 0.055f, 0.555f);
-                Box(accent, 0.065f, 0.06f, 0.17f, 0f, -0.005f, 0.28f);
-                for (int i = 0; i < 4; i++)
-                    Part(accent, MeshGen.Box(0.07f, 0.065f, 0.018f),
-                         new Vector3(0f, -0.005f, 0.22f + i * 0.04f),
-                         Vector3.zero);
-                Grip(accent, -0.07f);
-                Stock(0.24f, -0.24f, accent);
-                Box(metal, 0.012f, 0.035f, 0.02f, 0f, 0.09f, 0.50f);
-                break;
-
-            case HeldVisualType.LMG:
-                Box(metal, 0.075f, 0.11f, 0.36f, 0f, 0.035f, 0.08f);
-                Box(metal, 0.07f, 0.04f, 0.28f, 0f, 0.105f, 0.08f);
-                Rail(0.135f, -0.04f, 0.18f, 5);
-                Box(polymer, 0.07f, 0.075f, 0.18f, 0f, 0.03f, 0.33f);
-                Cyl(metal, 0.019f, 0.24f, 0f, 0.05f, 0.53f);
-                Cyl(metal, 0.028f, 0.08f, 0f, 0.05f, 0.67f);
-                Box(accent, 0.11f, 0.14f, 0.15f, 0f, -0.11f, 0.12f);
-                Box(metal, 0.12f, 0.03f, 0.16f, 0f, -0.03f, 0.12f);
+            case WeaponType.SMG:
+                // Short SMG (0.70 m): suppressor, stick mag, folder.
+                Box(metal, 0.055f, 0.085f, 0.30f, 0f, 0.03f, 0.04f);
+                Box(polymer, 0.06f, 0.07f, 0.15f, 0f, 0.025f, 0.235f);
+                Rail(0.082f, -0.08f, 0.28f, 6);
+                Cyl(metal, 0.014f, 0.10f, 0f, 0.04f, 0.345f);
+                Cyl(accent, 0.025f, 0.10f, 0f, 0.04f, 0.40f);
+                Box(neon ? polymer : accent, 0.04f, 0.21f, 0.055f, 0f, -0.115f, 0.09f,
+                    5f);
                 Grip(polymer, -0.06f);
-                Stock(0.24f, -0.24f, polymer);
-                Box(metal, 0.03f, 0.025f, 0.16f, 0f, 0.165f, 0.26f);
-                Box(metal, 0.03f, 0.05f, 0.03f, 0f, 0.135f, 0.20f);
-                Box(metal, 0.03f, 0.05f, 0.03f, 0f, 0.135f, 0.32f);
-                Optic(0.155f, 0.02f, 0.08f, 0.026f, false);
+                Box(metal, 0.035f, 0.05f, 0.15f, 0f, 0.035f, -0.175f);
+                Box(polymer, 0.045f, 0.095f, 0.025f, 0f, 0.02f,
+                    -0.255f);
+                Optic(0.115f, 0.04f, 0.07f, 0.024f, false);
+                break;
+
+            case WeaponType.Shotgun:
+                // Pump shotgun (1.00 m): wood pump/stock, tube mag.
+                Box(metal, 0.06f, 0.09f, 0.27f, 0f, 0.03f, 0.0f);
+                Cyl(metal, 0.021f, 0.46f, 0f, 0.058f, 0.37f);
+                Cyl(metal, 0.017f, 0.42f, 0f, 0.008f, 0.35f);
+                Cyl(accent, 0.025f, 0.05f, 0f, 0.058f, 0.60f);
+                Box(wood, 0.066f, 0.062f, 0.19f, 0f, -0.002f, 0.30f);
+                for (int i = 0; i < 4; i++)
+                    Part(wood, MeshGen.Box(0.072f, 0.068f, 0.018f),
+                         new Vector3(0f, -0.002f, 0.235f + i * 0.045f),
+                         Vector3.zero);
+                Grip(wood, -0.08f);
+                Stock(0.27f, -0.255f, wood);
+                Box(accent, 0.012f, 0.035f, 0.02f, 0f, 0.092f, 0.55f);
+                Cyl(accent, 0.013f, 0.055f, 0.05f, -0.07f, -0.02f);
+                break;
+
+            case WeaponType.Ranger:
+                // Wood-furniture rifle (0.98 m): gas tube, tall post,
+                // big curved magazine. Original N Zone design.
+                Box(metal, 0.055f, 0.09f, 0.30f, 0f, 0.03f, 0.05f);
+                Box(metal, 0.05f, 0.035f, 0.28f, 0f, 0.085f, 0.04f);
+                Box(wood, 0.062f, 0.07f, 0.19f, 0f, 0.025f, 0.285f);
+                Cyl(wood, 0.017f, 0.19f, 0f, 0.075f, 0.285f);
+                Cyl(metal, 0.0145f, 0.22f, 0f, 0.045f, 0.48f);
+                Cyl(metal, 0.022f, 0.06f, 0f, 0.045f, 0.60f);
+                Box(metal, 0.02f, 0.085f, 0.028f, 0f, 0.085f, 0.53f);
+                Box(accent, 0.014f, 0.03f, 0.02f, 0f, 0.125f, 0.53f);
+                Box(metal, 0.04f, 0.04f, 0.035f, 0f, 0.105f, 0.16f);
+                CurvedMag(0.10f, 0.24f);
+                Grip(wood, -0.06f);
+                Stock(0.26f, -0.24f, wood);
+                Box(metal, 0.012f, 0.03f, 0.10f, 0.035f, 0.04f,
+                    -0.02f, -18f); // selector
+                break;
+
+            case WeaponType.Carbine:
+                // Compact carbine (0.90 m): quad rail, carry handle,
+                // collapsible stock. Original N Zone design.
+                Box(metal, 0.055f, 0.09f, 0.28f, 0f, 0.03f, 0.05f);
+                Box(polymer, 0.066f, 0.074f, 0.20f, 0f, 0.028f, 0.27f);
+                Rail(0.082f, -0.07f, 0.34f, 7);
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int i = 0; i < 3; i++)
+                        Part(metal, MeshGen.Box(0.016f, 0.04f, 0.03f),
+                             new Vector3(sx * 0.042f, 0.028f,
+                                         0.20f + i * 0.07f),
+                             Vector3.zero);
+                Cyl(metal, 0.0145f, 0.17f, 0f, 0.045f, 0.445f);
+                Cyl(metal, 0.022f, 0.055f, 0f, 0.045f, 0.545f);
+                Box(metal, 0.022f, 0.075f, 0.028f, 0f, 0.08f, 0.38f);
+                Box(metal, 0.034f, 0.028f, 0.19f, 0f, 0.115f, 0.0f);
+                Box(metal, 0.034f, 0.04f, 0.03f, 0f, 0.088f, -0.07f);
+                Box(metal, 0.034f, 0.04f, 0.03f, 0f, 0.088f, 0.07f);
+                Optic(0.115f, 0.20f, 0.075f, 0.025f, false);
+                CurvedMag(0.10f, 0.20f);
+                Grip(polymer, -0.06f);
+                Box(polymer, 0.04f, 0.09f, 0.05f, 0f, -0.045f, 0.27f,
+                    10f);
+                Cyl(metal, 0.02f, 0.13f, 0f, 0.035f, -0.145f);
+                Box(polymer, 0.05f, 0.10f, 0.15f, 0f, 0.0f, -0.27f);
+                Box(polymer, 0.052f, 0.125f, 0.028f, 0f, -0.012f,
+                    -0.35f);
+                break;
+
+            case WeaponType.LMG:
+                // Belt-fed LMG (1.12 m): wide receiver, ammo box,
+                // bipod, carry handle, heavy barrel + brake.
+                Box(metal, 0.078f, 0.115f, 0.36f, 0f, 0.035f, 0.06f);
+                Box(metal, 0.072f, 0.04f, 0.28f, 0f, 0.108f, 0.06f);
+                Rail(0.138f, -0.05f, 0.17f, 5);
+                Box(polymer, 0.072f, 0.078f, 0.19f, 0f, 0.03f, 0.325f);
+                Cyl(metal, 0.019f, 0.24f, 0f, 0.05f, 0.53f);
+                Cyl(metal, 0.029f, 0.085f, 0f, 0.05f, 0.685f);
+                BrakeSlots(0.05f, 0.66f, 0.062f);
+                Box(neon ? polymer : accent, 0.115f, 0.15f, 0.16f, 0f, -0.115f, 0.11f);
+                Box(metal, 0.125f, 0.03f, 0.17f, 0f, -0.032f, 0.11f);
+                for (int i = 0; i < 4; i++) // belt links
+                    Part(accent, MeshGen.Box(0.028f, 0.022f, 0.04f),
+                         new Vector3(0.055f, -0.03f + i * 0.022f,
+                                     0.15f - i * 0.008f),
+                         new Vector3(0f, 0f, -20f));
+                Grip(polymer, -0.07f);
+                Stock(0.27f, -0.26f, polymer);
+                Box(metal, 0.03f, 0.025f, 0.16f, 0f, 0.168f, 0.26f);
+                Box(metal, 0.03f, 0.05f, 0.03f, 0f, 0.138f, 0.20f);
+                Box(metal, 0.03f, 0.05f, 0.03f, 0f, 0.138f, 0.32f);
+                Optic(0.158f, 0.0f, 0.08f, 0.026f, false);
+                Bipod(0.44f);
+                break;
+
+            case WeaponType.DMR:
+                // Marksman rifle (1.14 m): long barrel, big scope,
+                // cheek stock, bipod.
+                Box(metal, 0.055f, 0.09f, 0.32f, 0f, 0.03f, 0.06f);
+                Box(polymer, 0.06f, 0.07f, 0.26f, 0f, 0.025f, 0.34f);
+                Rail(0.082f, -0.08f, 0.44f, 8);
+                Cyl(metal, 0.015f, 0.28f, 0f, 0.045f, 0.60f);
+                Cyl(metal, 0.025f, 0.07f, 0f, 0.045f, 0.755f);
+                Box(neon ? polymer : accent, 0.042f, 0.14f, 0.06f, 0f, -0.09f, 0.12f,
+                    10f);
+                Grip(polymer, -0.06f);
+                Stock(0.27f, -0.25f, polymer);
+                Box(neon ? polymer : accent, 0.055f, 0.04f, 0.16f, 0f, 0.078f, -0.24f);
+                Optic(0.128f, 0.06f, 0.21f, 0.031f, true);
+                Bipod(0.44f);
+                break;
+
+            case WeaponType.Sniper:
+                // Longest gun (1.28 m): long barrel + brake, big
+                // scope, bolt handle, cheek stock, bipod.
+                Box(metal, 0.055f, 0.09f, 0.32f, 0f, 0.03f, 0.06f);
+                Box(polymer, 0.06f, 0.07f, 0.24f, 0f, 0.025f, 0.33f);
+                Rail(0.082f, -0.08f, 0.42f, 8);
+                Cyl(metal, 0.016f, 0.40f, 0f, 0.045f, 0.65f);
+                Cyl(metal, 0.027f, 0.10f, 0f, 0.045f, 0.875f);
+                BrakeSlots(0.045f, 0.845f, 0.058f);
+                Box(neon ? polymer : accent, 0.042f, 0.13f, 0.06f, 0f, -0.085f, 0.12f,
+                    10f);
+                Grip(polymer, -0.06f);
+                Stock(0.28f, -0.26f, polymer);
+                Box(neon ? polymer : accent, 0.055f, 0.04f, 0.17f, 0f, 0.078f, -0.25f);
+                Part(metal, MeshGen.TaperedCyl(0.010f, 0.010f, 0.07f, 8),
+                     new Vector3(0.05f, 0.05f, -0.06f),
+                     new Vector3(0f, 0f, 90f)); // bolt handle
+                Part(polymer, MeshGen.Sphere(0.020f, 10, 8),
+                     new Vector3(0.09f, 0.05f, -0.06f), Vector3.zero);
+                Optic(0.132f, 0.06f, 0.24f, 0.034f, true);
                 Bipod(0.42f);
                 break;
 
-            case HeldVisualType.Marksman:
-                Box(metal, 0.055f, 0.09f, 0.32f, 0f, 0.03f, 0.06f);
-                Box(polymer, 0.06f, 0.07f, 0.24f, 0f, 0.025f, 0.32f);
-                Rail(0.082f, -0.08f, 0.40f, 8);
-                Cyl(metal, 0.015f, 0.34f, 0f, 0.045f, 0.59f);
-                Cyl(metal, 0.025f, 0.09f, 0f, 0.045f, 0.775f);
-                Box(accent, 0.042f, 0.13f, 0.06f, 0f, -0.085f, 0.12f, 10f);
-                Grip(polymer, -0.05f);
-                Stock(0.26f, -0.25f, polymer);
-                Box(accent, 0.055f, 0.04f, 0.15f, 0f, 0.075f, -0.24f);
-                Optic(0.125f, 0.06f, 0.22f, 0.031f, true);
-                Bipod(0.40f);
-                break;
-
-            default: // Rifle (AR / Ranger / Carbine)
+            default: // AR (0.95 m)
                 Box(metal, 0.055f, 0.09f, 0.30f, 0f, 0.03f, 0.06f);
-                Box(polymer, 0.062f, 0.072f, 0.20f, 0f, 0.028f, 0.29f);
-                Rail(0.082f, -0.07f, 0.36f, 7);
-                Cyl(metal, 0.0145f, 0.20f, 0f, 0.045f, 0.48f);
-                Cyl(metal, 0.022f, 0.06f, 0f, 0.045f, 0.60f);
-                Box(accent, 0.042f, 0.17f, 0.062f, 0f, -0.105f, 0.11f, 13f);
-                Grip(polymer, -0.05f);
-                Box(polymer, 0.04f, 0.09f, 0.05f, 0f, -0.045f, 0.30f, 10f);
-                Stock(0.24f, -0.24f, polymer);
+                Box(polymer, 0.062f, 0.072f, 0.21f, 0f, 0.028f, 0.30f);
+                Rail(0.082f, -0.07f, 0.38f, 7);
+                Cyl(metal, 0.0145f, 0.19f, 0f, 0.045f, 0.495f);
+                Cyl(metal, 0.022f, 0.06f, 0f, 0.045f, 0.59f);
+                BrakeSlots(0.045f, 0.575f, 0.048f);
+                CurvedMag(0.11f, 0.22f);
+                Grip(polymer, -0.06f);
+                Box(polymer, 0.04f, 0.09f, 0.05f, 0f, -0.045f, 0.30f,
+                    10f);
+                Stock(0.26f, -0.24f, polymer);
                 Optic(0.115f, 0.07f, 0.09f, 0.026f, false);
-                Box(metal, 0.014f, 0.045f, 0.025f, 0f, 0.085f, 0.40f);
+                Box(metal, 0.014f, 0.045f, 0.025f, 0f, 0.085f, 0.42f);
                 break;
         }
 
-        // Muted per-class accent identity.
-        Color accentTint;
-        string accentTex = "gunPolymer";
-        switch (cls)
+        if (neon)
         {
-            case HeldVisualType.Pistol:
-                accentTint = new Color(0.85f, 0.78f, 0.68f); break;
-            case HeldVisualType.SMG:
-                accentTint = new Color(0.75f, 0.85f, 0.72f); break;
-            case HeldVisualType.Shotgun:
-                accentTint = new Color(0.72f, 0.52f, 0.34f);
-                accentTex = "wood"; break;
-            case HeldVisualType.LMG:
-                accentTint = new Color(0.80f, 0.82f, 0.66f); break;
-            case HeldVisualType.Marksman:
-                accentTint = new Color(0.68f, 0.78f, 0.90f); break;
-            default:
-                accentTint = new Color(0.82f, 0.84f, 0.74f); break;
+            // Original cyan energy lines along receiver + barrel
+            // (every weapon, so the Kosal skin reads on all 10).
+            float muzzle = LengthFor(type) * 0.62f;
+            float lineLen = Mathf.Max(0.12f, muzzle);
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                Part(accent, MeshGen.SoftBox(0.012f, 0.016f, lineLen,
+                         0.35f),
+                     new Vector3(sx * 0.034f, 0.035f,
+                                 lineLen * 0.32f), Vector3.zero);
+                Part(accent, MeshGen.SoftBox(0.010f, 0.012f,
+                         lineLen * 0.7f, 0.35f),
+                     new Vector3(sx * 0.030f, 0.008f,
+                                 lineLen * 0.30f), Vector3.zero);
+            }
+            Cyl(accent, 0.026f, 0.018f, 0f, 0.045f,
+                Mathf.Max(0.16f, muzzle + 0.02f));
+        }
+
+        // Default-skin accent identity per weapon (muted military
+        // tones); an equipped skin overrides it entirely.
+        Color accentTint = skin.AccentTint;
+        if (skin.IsDefault)
+        {
+            switch (type)
+            {
+                case WeaponType.Pistol:
+                case WeaponType.Revolver:
+                    accentTint = new Color(1.50f, 1.35f, 1.15f); break;
+                case WeaponType.SMG:
+                    accentTint = new Color(1.20f, 1.50f, 1.10f); break;
+                case WeaponType.Shotgun:
+                case WeaponType.Ranger:
+                    accentTint = new Color(1.40f, 1.20f, 0.95f); break;
+                case WeaponType.LMG:
+                    accentTint = new Color(1.35f, 1.40f, 1.05f); break;
+                case WeaponType.DMR:
+                case WeaponType.Sniper:
+                    accentTint = new Color(1.05f, 1.30f, 1.60f); break;
+                default:
+                    accentTint = new Color(1.35f, 1.40f, 1.15f); break;
+            }
         }
 
         void Finish(List<CombineInstance> parts, string tex,
-                    Color tint, string partName)
+                    Color tint, string partName, bool emissive = false)
         {
             if (parts.Count == 0) return;
             var mesh = new Mesh { name = partName };
@@ -983,17 +1717,25 @@ public static class HeldWeaponBuilder
             go.transform.SetParent(root.transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
-            var mat = NZoneMaterials.For(tex, tint);
+            var mat = emissive && skin.EmissionStrength > 0f
+                ? NZoneMaterials.For(tex, tint, Vector2.one,
+                    NZMatKind.Diffuse, 0f, skin.Emission,
+                    skin.EmissionStrength)
+                : NZoneMaterials.For(tex, tint);
             if (mat != null) renderer.sharedMaterial = mat;
             renderer.shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }
-        Finish(metal, "gunMetal", new Color(1.55f, 1.65f, 1.80f),
-               "HeldMetal");
-        Finish(polymer, "gunPolymer", new Color(1.30f, 1.28f, 1.24f),
+        Finish(metal, "gunMetal", skin.MetalTint, "HeldMetal");
+        Finish(polymer, skin.PolymerTex, skin.PolymerTint,
                "HeldPolymer");
-        Finish(accent, accentTex, accentTint, "HeldAccent");
+        Finish(accent, "gunPolymer", accentTint,
+               neon ? "HeldAccent_Neon" : "HeldAccent", emissive: true);
+        Finish(wood, "wood", skin.IsDefault
+                   ? new Color(0.88f, 0.74f, 0.60f)
+                   : skin.PolymerTint * 0.55f,
+               "HeldWood");
         return root;
     }
 }

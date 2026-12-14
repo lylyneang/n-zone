@@ -61,14 +61,18 @@ public static class MeshGen
     // character parts can carry contact shadow without new draws.
     static readonly Dictionary<string, Mesh> aoCache =
         new Dictionary<string, Mesh>();
-    public static Mesh WithAO(Mesh mesh, float ao, float thick = 1f)
+    public static Mesh WithAO(Mesh mesh, float ao, float thick = 1f,
+                              float emission = 0f)
     {
-        if (mesh == null || (ao >= 0.999f && thick >= 0.999f)) return mesh;
-        string key = mesh.GetInstanceID() + "|" + K(ao) + "|" + K(thick);
+        if (mesh == null || (ao >= 0.999f && thick >= 0.999f &&
+            emission <= 0.001f)) return mesh;
+        string key = mesh.GetInstanceID() + "|" + K(ao) + "|" + K(thick)
+                   + "|" + K(emission);
         if (aoCache.TryGetValue(key, out var m)) return m;
         m = Object.Instantiate(mesh);
         var cols = new Color[m.vertexCount];
-        var c = new Color(ao, thick, 1f, 1f);
+        // R=AO, G=SSS thickness, B=emissive-neon mask.
+        var c = new Color(ao, thick, emission, 1f);
         for (int i = 0; i < cols.Length; i++) cols[i] = c;
         m.colors = cols;
         aoCache[key] = m;

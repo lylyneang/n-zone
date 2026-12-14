@@ -18,6 +18,12 @@ public enum NZMatKind { Diffuse, Cutout, Transparent, Sky }
 public static class NZoneMaterials
 {
     static readonly Dictionary<string, Material> cache = new Dictionary<string, Material>();
+    // ForTexture cache keyed by managed texture identity: Unity
+    // instance IDs are reused after generated atlases are freed,
+    // which returned another palette's material (rotated shop
+    // colours). ReferenceEquals verification prevents that.
+    static readonly Dictionary<string, System.Tuple<Texture, Material>>
+        texMatCache = new Dictionary<string, System.Tuple<Texture, Material>>();
     static readonly Dictionary<string, Texture2D> texCache = new Dictionary<string, Texture2D>();
     static readonly Dictionary<NZMatKind, Material> templates = new Dictionary<NZMatKind, Material>();
     static readonly HashSet<NZMatKind> templateTried = new HashSet<NZMatKind>();
@@ -262,7 +268,8 @@ public static class NZoneMaterials
 
     public static Material For(string texName, Color c) => For(texName, c, Vector2.one, NZMatKind.Diffuse);
 
-    public static Material For(string texName, Color c, Vector2 tiling, NZMatKind kind = NZMatKind.Diffuse, float warmth = 0f)
+    public static Material For(string texName, Color c, Vector2 tiling, NZMatKind kind = NZMatKind.Diffuse, float warmth = 0f,
+                               Color? emission = null, float emissionStrength = 0f)
     {
         // Quantize colour/tiling so near-identical materials share
         // one material (and one merged draw call) instead of dozens.
@@ -276,7 +283,9 @@ public static class NZoneMaterials
                      c.a.ToString("0.00") + "|" + tiling.x.ToString("0.0") + "x" +
                      tiling.y.ToString("0.0") + "|s" + s.specular.ToString("0.00") +
                      "g" + s.gloss.ToString("0") + "|w" + warmth.ToString("0.00") +
-                     "|m" + s.macro.ToString("0.00");
+                     "|m" + s.macro.ToString("0.00") +
+                     "|e" + (emission?.ToString() ?? "none") +
+                     emissionStrength.ToString("0.00");
         if (cache.TryGetValue(key, out var cached)) return cached;
         var t = Template(kind);
         if (t == null) return null;
@@ -301,6 +310,11 @@ public static class NZoneMaterials
         if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill);
         if (mat.HasProperty("_Warmth")) mat.SetFloat("_Warmth", warmth);
         if (mat.HasProperty("_Macro")) mat.SetFloat("_Macro", s.macro);
+        if (kind == NZMatKind.Diffuse)
+        {
+            mat.SetColor("_EmissionColor", emission ?? Color.black);
+            mat.SetFloat("_EmissionStrength", emissionStrength);
+        }
         cache[key] = mat;
         return mat;
     }
@@ -314,15 +328,23 @@ public static class NZoneMaterials
     // atlased heroes (<=3) both get material separation for free.
     // Shared/cached like For(): 12 characters reuse a handful of
     // materials instead of cloning per character.
-    public static Material ForTexture(Texture tex, Color c, string surfaceKey, float warmth = 0f, float fillBoost = 0f)
+    public static Material ForTexture(Texture tex, Color c, string surfaceKey, float warmth = 0f, float fillBoost = 0f,
+                                      Color? emission = null, float emissionStrength = 0f)
     {
         c = new Color(Mathf.Round(c.r * 20f) / 20f, Mathf.Round(c.g * 20f) / 20f,
                       Mathf.Round(c.b * 20f) / 20f, 1f);
-        string key = "hero|" + (tex != null ? tex.GetInstanceID().ToString() : "none") +
+        string key = "hero|" + (tex != null
+                         ? System.Runtime.CompilerServices.RuntimeHelpers
+                               .GetHashCode(tex).ToString()
+                         : "none") +
                      "|" + surfaceKey + "|" + c.r.ToString("0.00") + "," +
                      c.g.ToString("0.00") + "," + c.b.ToString("0.00") +
-                     "|w" + warmth.ToString("0.00") + "f" + fillBoost.ToString("0.00");
-        if (cache.TryGetValue(key, out var cached)) return cached;
+                     "|w" + warmth.ToString("0.00") + "f" + fillBoost.ToString("0.00") +
+                     "|e" + (emission?.ToString() ?? "none") +
+                     emissionStrength.ToString("0.00");
+        if (texMatCache.TryGetValue(key, out var hit) &&
+            ReferenceEquals(hit.Item1, tex) && hit.Item2 != null)
+            return hit.Item2;
         var t = Template(NZMatKind.Diffuse);
         if (t == null) return null;
         Surface s = SurfaceFor(surfaceKey, NZMatKind.Diffuse);
@@ -338,7 +360,9 @@ public static class NZoneMaterials
         if (mat.HasProperty("_HairAniso")) mat.SetFloat("_HairAniso", s.hairAniso);
         if (mat.HasProperty("_Fill")) mat.SetFloat("_Fill", s.fill + fillBoost);
         if (mat.HasProperty("_Warmth")) mat.SetFloat("_Warmth", warmth);
-        cache[key] = mat;
+        mat.SetColor("_EmissionColor", emission ?? Color.black);
+        mat.SetFloat("_EmissionStrength", emissionStrength);
+        texMatCache[key] = System.Tuple.Create(tex, mat);
         return mat;
     }
 

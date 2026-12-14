@@ -95,6 +95,10 @@ public class WeaponFx : MonoBehaviour
     static Material playerHeadMat;
     static Material botHeadMat;
     static Material flashMat;
+    static Material neonTrailMat;
+    static Material neonHeadMat;
+    static Material neonFlashMat;
+    public static bool LastTracerWasNeon { get; private set; }
     static Material impactMat;
     static Material hitImpactMat;
 
@@ -164,6 +168,15 @@ public class WeaponFx : MonoBehaviour
             Vector2.one, NZMatKind.Transparent);
         botHeadMat = NZoneMaterials.For("sunGlow",
             new Color(1.80f, 0.70f, 0.30f, 0.98f),
+            Vector2.one, NZMatKind.Transparent);
+        neonTrailMat = NZoneMaterials.For("fabric",
+            new Color(0.05f, 1.55f, 1.85f, 0.96f),
+            Vector2.one, NZMatKind.Transparent);
+        neonHeadMat = NZoneMaterials.For("sunGlow",
+            new Color(0.35f, 1.75f, 2.0f, 0.98f),
+            Vector2.one, NZMatKind.Transparent);
+        neonFlashMat = NZoneMaterials.For("sunGlow",
+            new Color(0.25f, 1.45f, 1.80f, 0.92f),
             Vector2.one, NZMatKind.Transparent);
         flashMat = NZoneMaterials.For("sunGlow",
             new Color(1.55f, 0.95f, 0.38f, 0.90f),
@@ -317,7 +330,8 @@ public class WeaponFx : MonoBehaviour
     // yellow-white bullet + PlayerTracersSpawned diagnostics).
     public static void Fire(Vector3 muzzle, Vector3 end,
                             WeaponType type, bool hitPerson,
-                            Vector3 impactNormal, bool isPlayer = false)
+                            Vector3 impactNormal, bool isPlayer = false,
+                            bool neonFx = false)
     {
         var fx = Ensure();
         if (fx == null) return;
@@ -347,6 +361,9 @@ public class WeaponFx : MonoBehaviour
                                            flashScale);
             flash.tr.localScale = flash.startScale;
             flash.velocity = dir * 1.4f;
+            if (flash.renderers != null)
+                foreach (var r in flash.renderers)
+                    r.sharedMaterial = neonFx ? neonFlashMat : flashMat;
             fx.Activate(flash, heavy ? 0.11f : 0.09f);
             MuzzleFlashesSpawned++;
         }
@@ -354,6 +371,7 @@ public class WeaponFx : MonoBehaviour
         LastTracerStart = muzzle;
         LastTracerEnd = end;
         LastTracerWasPlayer = isPlayer;
+        LastTracerWasNeon = neonFx;
 
         // Travelling bullet(s). Shotgun: one visible projectile
         // per pellet group, jittered like the real spread; only
@@ -409,10 +427,12 @@ public class WeaponFx : MonoBehaviour
             tracer.velocity = Vector3.zero;
             if (tracer.renderers != null && tracer.renderers.Length >= 2)
             {
-                tracer.renderers[0].sharedMaterial =
-                    isPlayer ? playerTrailMat : botTrailMat;
-                tracer.renderers[1].sharedMaterial =
-                    isPlayer ? playerHeadMat : botHeadMat;
+                tracer.renderers[0].sharedMaterial = neonFx
+                    ? neonTrailMat
+                    : isPlayer ? playerTrailMat : botTrailMat;
+                tracer.renderers[1].sharedMaterial = neonFx
+                    ? neonHeadMat
+                    : isPlayer ? playerHeadMat : botHeadMat;
             }
             tracer.age = 0f;
             fx.PlaceTracer(tracer, 0f);

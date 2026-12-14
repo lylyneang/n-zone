@@ -104,6 +104,8 @@ public class AntiCheat : MonoBehaviour
     int shotsFired;
     int shotsHit;
     float lastShotTime = -100f;
+    float lastHitShotTime = -100f;
+    WeaponType lastShotWeapon;
     readonly List<float> recentShotTimes = new List<float>();
 
     // ---- Health tracking ----
@@ -213,6 +215,12 @@ public class AntiCheat : MonoBehaviour
 
     public void NotifyShotHit()
     {
+        // Shotgun pellets report one hit each for a single shot;
+        // count the shot once or accuracy exceeds 100% and a
+        // legit shotgun player is flagged (QA sweep 2026-12-14).
+        if (Mathf.Abs(lastShotTime - lastHitShotTime) < 0.0001f)
+            return;
+        lastHitShotTime = lastShotTime;
         shotsHit++;
         if (Time.time - lastSnapTime <= snapHitWindow)
         {
@@ -272,6 +280,15 @@ public class AntiCheat : MonoBehaviour
     {
         shotsFired++;
         float now = Time.time;
+        lastShotTime = now;
+        // Weapon switch resets the interval clock: firing a
+        // sniper then a looted pistol quickly is legit, not a
+        // fire-rate hack (QA sweep 2026-12-14).
+        if (weapon != null && weapon.type != lastShotWeapon)
+        {
+            lastShotWeapon = weapon.type;
+            recentShotTimes.Clear();
+        }
         recentShotTimes.Add(now);
         recentShotTimes.RemoveAll(t => now - t > 1f);
         float minInterval = weapon != null ? weapon.fireRate * 0.8f : 0.05f;

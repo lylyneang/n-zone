@@ -267,35 +267,58 @@ public class IconRenderRunner : MonoBehaviour
     {
         var root = new GameObject("IconSnap");
         var t = root.transform;
-        // Scope body: tube + bells + turret + mount, lens
-        // facing the camera with a real crosshair in front.
-        Part(t, MeshGen.TaperedCyl(0.34f, 0.34f, 0.55f, 28),
-            "gunMetal", Steel, new Vector3(0f, 0f, -0.10f),
+        // Zoom/scope icon (Lyly: change the Snap icon): a real
+        // rendered scope lens with crosshair inside a gold
+        // magnifier ring + handle and a bold zoom-in plus —
+        // readable at phone size, distinct from the FIRE rifle.
+        var lensC = new Vector3(-0.10f, 0.12f, 0f);
+        // Scope tube behind the lens.
+        Part(t, MeshGen.TaperedCyl(0.30f, 0.30f, 0.50f, 28),
+            "gunMetal", Steel, lensC + new Vector3(0f, 0f, -0.16f),
             Quaternion.Euler(90f, 0f, 0f));
-        Part(t, MeshGen.Torus(0.34f, 0.055f),
-            "gunMetal", DarkSteel, new Vector3(0f, 0f, 0.18f),
+        // Magnifier ring (gold) around the lens.
+        Part(t, MeshGen.Torus(0.34f, 0.065f),
+            "gunMetal", Gold, lensC + new Vector3(0f, 0f, 0.10f),
             Quaternion.Euler(90f, 0f, 0f));
-        Part(t, MeshGen.Disc(0.33f, 36), "glass",
+        // Glass lens + highlight.
+        Part(t, MeshGen.Disc(0.32f, 36), "glass",
             new Color(0.45f, 0.85f, 1.30f),
-            new Vector3(0f, 0f, 0.17f), Quaternion.identity);
-        Part(t, MeshGen.Disc(0.20f, 36), "glass",
+            lensC + new Vector3(0f, 0f, 0.09f), Quaternion.identity);
+        Part(t, MeshGen.Disc(0.19f, 36), "glass",
             new Color(0.85f, 1.15f, 1.45f),
-            new Vector3(-0.07f, 0.08f, 0.185f),
+            lensC + new Vector3(-0.07f, 0.08f, 0.105f),
             Quaternion.identity);
+        // Crosshair with centre dot + mil ticks.
         var cross = new Color(0.06f, 0.07f, 0.09f);
-        Part(t, MeshGen.Box(0.62f, 0.035f, 0.01f), null, cross,
-            new Vector3(0f, 0f, 0.20f), Quaternion.identity);
-        Part(t, MeshGen.Box(0.035f, 0.62f, 0.01f), null, cross,
-            new Vector3(0f, 0f, 0.20f), Quaternion.identity);
+        Part(t, MeshGen.Box(0.60f, 0.035f, 0.01f), null, cross,
+            lensC + new Vector3(0f, 0f, 0.12f), Quaternion.identity);
+        Part(t, MeshGen.Box(0.035f, 0.60f, 0.01f), null, cross,
+            lensC + new Vector3(0f, 0f, 0.12f), Quaternion.identity);
+        foreach (float d in new[] { -0.20f, 0.20f })
+        {
+            Part(t, MeshGen.Box(0.025f, 0.09f, 0.01f), null, cross,
+                lensC + new Vector3(d, 0f, 0.12f),
+                Quaternion.identity);
+            Part(t, MeshGen.Box(0.09f, 0.025f, 0.01f), null, cross,
+                lensC + new Vector3(0f, d, 0.12f),
+                Quaternion.identity);
+        }
         Part(t, MeshGen.Sphere(0.045f), null,
             new Color(1.1f, 0.16f, 0.10f),
-            new Vector3(0f, 0f, 0.21f), Quaternion.identity);
-        Part(t, MeshGen.TaperedCyl(0.09f, 0.09f, 0.16f, 14),
-            "gunMetal", Gold, new Vector3(0f, 0.42f, 0.05f),
-            Quaternion.identity);
-        Part(t, MeshGen.Box(0.16f, 0.22f, 0.30f),
-            "gunPolymer", DarkSteel, new Vector3(0f, -0.44f, -0.08f),
-            Quaternion.identity);
+            lensC + new Vector3(0f, 0f, 0.13f), Quaternion.identity);
+        // Magnifier handle to the bottom-right.
+        Part(t, MeshGen.TaperedCyl(0.075f, 0.09f, 0.52f, 16),
+            "gunPolymer", DarkSteel,
+            new Vector3(0.30f, -0.30f, 0.06f),
+            Quaternion.Euler(0f, 0f, -45f));
+        Part(t, MeshGen.Sphere(0.10f), "gunMetal", Gold,
+            new Vector3(0.47f, -0.47f, 0.06f), Quaternion.identity);
+        // Zoom-in plus, top-right, bold gold.
+        var plusC = new Vector3(0.38f, 0.42f, 0.14f);
+        Part(t, MeshGen.Box(0.26f, 0.085f, 0.05f), "gunMetal", Gold,
+            plusC, Quaternion.identity);
+        Part(t, MeshGen.Box(0.085f, 0.26f, 0.05f), "gunMetal", Gold,
+            plusC, Quaternion.identity);
         return root;
     }
 

@@ -12,8 +12,8 @@
 // Fairness rules (never broken, any difficulty):
 //   * No damage multiplier — bots never hit harder, only aim/react
 //     a little better or worse.
-//   * BotAI clamps reaction time to a 0.45 s floor and miss chance
-//     to a 0.05 floor, so bots always remain beatable and always
+//   * BotAI clamps reaction time to a 0.70 s floor and miss chance
+//     to a 0.12 floor, so bots always remain beatable and always
 //     miss sometimes.
 //   * Easy gets a gentler multiplier range, Hard may push harder.
 //

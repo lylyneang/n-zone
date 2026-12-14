@@ -5,10 +5,19 @@
 using UnityEngine;
 
 public enum Gender { Male, Female }
-public enum HairStyle { Short, Buzz, Ponytail, Long, Bun, Spiky }
+public enum HairStyle { Short, Buzz, Ponytail, Long, Bun, Spiky, NeonSwept }
 // Original N Zone hero headgear (battle-royale quality level,
 // designs belong to N Zone only).
 public enum Headgear { None, Cap, Helmet, Bandana, Headset, Boonie }
+// Wave-2 shop cosmetic hat styles (hat slot). Equipping one
+// replaces the hero's default headgear; None = default unchanged.
+public enum CosmeticHat
+{
+    None, CapForward, CapBackward, Bucket, Headband, KramaWrap, Boonie
+}
+// Wave-2 shirt styles (jacket slot): geometry flavour for the
+// streetwear torso (hood lump / centre panel / drawstrings).
+public enum CosmeticShirtStyle { Default, Hoodie, Tee, Techwear }
 
 [CreateAssetMenu(fileName = "CharacterData", menuName = "N Zone/Character Data")]
 public class CharacterData : ScriptableObject
@@ -52,6 +61,9 @@ public class CharacterData : ScriptableObject
     // (tinted per hero) and then to the procedural model if the asset
     // is missing, so a missing hero can never break the game.
     public string heroAsset = "";
+    // Original black/cyan neon techwear hero (Kosal): signature
+    // emissive kit + glowing rifle; shop cosmetics never wash it out.
+    public bool neonTechwear = false;
     // Extra yaw (degrees) if a licensed hero FBX faces a different
     // way than the pipeline's auto-detection expects.
     public float heroYawOffset = 0f;
@@ -63,4 +75,48 @@ public class CharacterData : ScriptableObject
     public Color cosmeticAccent = Color.white;
     public bool useCosmeticShoes;
     public Color cosmeticShoeColor = Color.white;
+
+    // Wave-2 shop variety (runtime only, same contract as above:
+    // MenuUI.ApplyEquippedCosmetics sets these from the equipped
+    // hat/hair/pants/shirt/shoes items before heroes are built).
+    // Kosal rule: generic outfit/jacket/krama/shoes never wash
+    // out his neon signature, but an explicitly equipped hat,
+    // hair colour or pants DO apply to him (his glowing torso
+    // stays) — the player chose those pieces on purpose.
+    public CosmeticShirtStyle cosmeticShirtStyle =
+        CosmeticShirtStyle.Default;
+    public bool cosmeticPrimaryCamo; // camo pattern on primary tile
+
+    public bool useCosmeticHair;
+    public Color cosmeticHairColor = Color.white;
+    public Color cosmeticHairStreak = Color.white;
+    // Cheap style variation: scales kit hair volume/length
+    // (0.92 sleek .. 1.10 big) without new hair geometry.
+    public float cosmeticHairScale = 1f;
+
+    public bool useCosmeticHat;
+    public CosmeticHat cosmeticHat = CosmeticHat.None;
+    public Color cosmeticHatColor = Color.white;
+    public Color cosmeticHatAccent = Color.white;
+
+    public bool useCosmeticPants;
+    public Color cosmeticPantsColor = Color.white;
+    public Color cosmeticPantsAccent = Color.white;
+    public bool cosmeticPantsCamo;   // camo pattern on pants tile
+    public bool cosmeticShorts;      // shorts + skin-tone calf shells
+    public bool cosmeticCargo;       // cargo pocket boxes on thighs
+
+    // Shoe shell colour groups (upper / sole / stripe + laces).
+    public Color cosmeticShoeSole = Color.white;
+    public Color cosmeticShoeStripe = Color.white;
+    public bool cosmeticShoeGlow;    // emissive sole (gem item)
+    // Lyly style-reference outfit sets (original N Zone sets):
+    // orange_hoodie / olive_military / denim_jacket / "".
+    public string cosmeticOutfitStyle = "";
+    // Baked signature set for Lyfa/Roby/Tongfa (applied when no
+    // shop outfit is equipped).
+    public string defaultOutfitStyle = "";
+    public Color defaultPantsColor = Color.black;
+    public Color defaultShoeColor = Color.black;
+    public bool cosmeticHighPonytail; // denim set, female heroes
 }

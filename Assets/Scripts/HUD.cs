@@ -43,6 +43,9 @@ public class HUD : MonoBehaviour
     public GameObject reloadIndicator;  // container, toggled while reloading
     public Button languageButton;
     public Image hpBarFill;
+    // Mini HP readout inside the top-left profile card.
+    public Text profileHpText;
+    public Image profileHpBarFill;
     public RectTransform minimapPanel;
     public RectTransform minimapPlayerDot;
     public RectTransform minimapZoneRing;
@@ -98,6 +101,17 @@ public class HUD : MonoBehaviour
     // distance, minimap dot, edge indicator and a HUD banner.
     public GameObject detectedBanner;
     public GameObject lootPrompt;
+    // "No cover walls left" notice (never a silent no-op).
+    public GameObject wallNotice;
+    float wallNoticeUntil;
+    public bool WallNoticeVisible => wallNotice != null &&
+        wallNotice.activeSelf;
+    public void ShowWallNotice()
+    {
+        if (wallNotice == null) return;
+        wallNotice.SetActive(true);
+        wallNoticeUntil = Time.unscaledTime + 1.6f;
+    }
     public readonly List<RectTransform> minimapBoxDots =
         new List<RectTransform>();
     public void SetLootPrompt(bool show)
@@ -115,6 +129,35 @@ public class HUD : MonoBehaviour
     {
         if (scopeOverlay != null && scopeOverlay.activeSelf != show)
             scopeOverlay.SetActive(show);
+    }
+    // Dynamic crosshair (run-and-shoot): tick gap follows the
+    // player's live spread multiplier — tight standing/crouch/
+    // prone/snap, wide at a sprint. Ticks are built by MenuUI;
+    // resolved lazily by name so no wiring change is needed.
+    readonly RectTransform[] crosshairTicks = new RectTransform[4];
+    bool crosshairResolved;
+    public float CrosshairGap { get; private set; } = 14f;
+    public void SetCrosshairSpread(float spreadMultiplier)
+    {
+        float gap = Mathf.Clamp(8f + spreadMultiplier * 9f, 10f, 34f);
+        if (!crosshairResolved)
+        {
+            var cross = GameObject.Find("Crosshair");
+            if (cross == null) return;
+            int n = 0;
+            foreach (Transform child in cross.transform)
+                if (child.name == "CrosshairTick" && n < 4)
+                    crosshairTicks[n++] = child as RectTransform;
+            crosshairResolved = n == 4;
+            if (!crosshairResolved) return;
+        }
+        if (Mathf.Abs(gap - CrosshairGap) < 0.25f) return;
+        CrosshairGap = gap;
+        // Tick order from MenuUI: top, bottom, left, right.
+        crosshairTicks[0].anchoredPosition = new Vector2(0f, gap);
+        crosshairTicks[1].anchoredPosition = new Vector2(0f, -gap);
+        crosshairTicks[2].anchoredPosition = new Vector2(-gap, 0f);
+        crosshairTicks[3].anchoredPosition = new Vector2(gap, 0f);
     }
     public int EdgeIndicatorCount { get; private set; }
     readonly bool[] markerVisible = new bool[11];
@@ -221,16 +264,24 @@ public class HUD : MonoBehaviour
         renderedKnown = true; renderedKhmer = Khmer;
         renderedHp = lastHp; renderedMaxHp = lastMaxHp;
         renderedArmour = lastArmour;
+        float frac = lastMaxHp > 0
+            ? Mathf.Clamp01((float)lastHp / lastMaxHp) : 0f;
+        Color hpColour = frac > 0.5f
+            ? new Color(0.25f, 0.85f, 0.35f, 1f)
+            : frac > 0.25f ? new Color(0.98f, 0.72f, 0.25f, 1f)
+            : new Color(0.90f, 0.25f, 0.18f, 1f);
         if (hpBarFill != null)
         {
-            float frac = lastMaxHp > 0
-                ? Mathf.Clamp01((float)lastHp / lastMaxHp) : 0f;
             hpBarFill.fillAmount = frac;
-            hpBarFill.color = frac > 0.5f
-                ? new Color(0.25f, 0.85f, 0.35f, 1f)
-                : frac > 0.25f ? new Color(0.98f, 0.72f, 0.25f, 1f)
-                : new Color(0.90f, 0.25f, 0.18f, 1f);
+            hpBarFill.color = hpColour;
         }
+        if (profileHpBarFill != null)
+        {
+            profileHpBarFill.fillAmount = frac;
+            profileHpBarFill.color = hpColour;
+        }
+        if (profileHpText != null)
+            profileHpText.text = lastHp.ToString();
         if (hpText == null) return;
         hpText.text = Khmer
             ? $": {lastHp}/{lastMaxHp}  +{lastArmour}"
@@ -488,6 +539,9 @@ public class HUD : MonoBehaviour
 
     void Update()
     {
+        if (wallNotice != null && wallNotice.activeSelf &&
+            Time.unscaledTime >= wallNoticeUntil)
+            wallNotice.SetActive(false);
         UpdateMinimap();
         UpdateEnemyMarkers(false);
         UpdateDamageNumbers();

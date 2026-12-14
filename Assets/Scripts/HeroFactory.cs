@@ -244,7 +244,7 @@ public static class HeroFactory
                     IsFeaturedHero(data.characterName))
                 {
                     if (lower.EndsWith("_head"))
-                        tint = new Color(1.15f, 1.09f, 1.03f, 1f);
+                        tint = new Color(1.10f, 1.07f, 1.06f, 1f); // beauty2: cooler porcelain, less orange
                     else if (lower.EndsWith("_body"))
                         tint = new Color(1.17f, 1.13f, 1.08f, 1f);
                     else if (lower.EndsWith("_gear"))
@@ -358,7 +358,11 @@ public static class HeroFactory
         // v1.9.0 equipped shop shoes: colourful sneaker shells on
         // the foot bones (the body atlas cannot recolour shoes
         // alone). Only when a shoe cosmetic is equipped.
-        var shoeRenderers = BuildCosmeticShoes(instance.transform, data);
+        var shoeRenderers = data.neonTechwear
+            ? System.Array.Empty<Renderer>() // signature glowing shoes
+            : BuildCosmeticShoes(instance.transform, data);
+        var neonRenderers = NeonHeroKit.Build(root, data,
+                                              instance.transform);
 
         // --- Driver (before LOD so held-weapon renderers can join
         // every LOD level and the original rifle can leave it) ---
@@ -382,6 +386,9 @@ public static class HeroFactory
         driver.upperArmLBone = B("upperarm", "l");
         driver.foreLBone = B("forearm", "l");
         driver.handLBone = B("hand", "l");
+        driver.upperArmRBone = B("upperarm", "r");
+        driver.foreRBone = B("forearm", "r");
+        driver.handRBone = B("hand", "r");
         driver.thighLBone = B("thigh", "l") ?? B("upleg", "l");
         driver.calfLBone = B("calf", "l") ?? B("leg", "l");
         driver.footLBone = B("foot", "l");
@@ -393,6 +400,10 @@ public static class HeroFactory
             ? krama.transform.Find("KramaTails") : null;
         driver.kramaTail = kramaTail;
         driver.heroName = data.characterName;
+        // Equipped gun skin applies to the player + lobby/preview
+        // heroes, never to bots (BotModel_*).
+        driver.usePlayerGunSkin =
+            !name.StartsWith("BotModel_");
         driver.assetUsed = used;
         driver.isPlaceholder = placeholder;
         driver.InitRifleBaseScale();
@@ -404,7 +415,8 @@ public static class HeroFactory
                       krama, driver.HeldRenderers(),
                       CombineRenderers(
                           beautyKit != null ? beautyKit.Renderers() : null,
-                          shoeRenderers),
+                          CombineRenderers(shoeRenderers,
+                                           neonRenderers)),
                       null);
 
         if (loggedAssets.Add(used + "|" + data.characterName))
@@ -423,17 +435,19 @@ public static class HeroFactory
 
 
 
-    // Near-natural head/eye scale for the round-3 people pass:
-    // head x1.02, eyes x1.04 (was 1.11 / 1.18 in round 2 — Lyly
-    // rejected the exaggerated toy look). Uniform scale only: no
-    // rig or clip changes, and the beauty kit's head group is
-    // authored at the matching 1.02 scale. Blink/brow bones
+    // People-beauty round (Lyly 2026-12-14: beautiful, slightly
+    // doll-like is fine): head x1.09, model eyeballs x1.24 for a
+    // (beauty round 2, Lyly: even more beautiful; round 1 was 1.07/1.16)
+    // pretty Free Fire-style doll read (round 3 was 1.02/1.04
+    // near-natural). Uniform scale only: no rig/clip changes;
+    // beauty kit head group matches at 1.07. Blink/brow bones
     // inherit the head scale.
     // Lyly scope: four selectable heroes first; bot-only Maly and
     // Piseth keep their existing proportions/look this round.
     static bool IsFeaturedHero(string name) =>
+        name == "Lyfa" || name == "Roby" || name == "Tongfa" ||
         name == "Sokha" || name == "Vannak" ||
-        name == "Dara" || name == "Rith";
+        name == "Dara" || name == "Rith" || name == "Kosal";
 
     static void ApplyStylisedHeadScale(Transform instance)
     {
@@ -446,8 +460,8 @@ public static class HeroFactory
             bool isEye = n.EndsWith("bip01reye") ||
                          n.EndsWith("bip01leye") ||
                          n == "reye" || n == "leye";
-            if (isHead) t.localScale *= 1.02f;
-            else if (isEye) t.localScale *= 1.04f;
+            if (isHead) t.localScale *= 1.09f;
+            else if (isEye) t.localScale *= 1.24f;
         }
     }
 
@@ -519,8 +533,8 @@ public static class HeroFactory
     // Sneaker shells following the foot bones. Authored in world
     // space at bind pose (toe direction = forward), then parented
     // to each foot bone with lossy-scale compensation so FBX unit
-    // scale cannot blow them up. Upper = equipped colour, white
-    // sole + toe cap, accent stripe + laces.
+    // scale cannot blow them up. Upper/sole/stripe colours from
+    // the equipped shoe item (toe cap follows the sole).
     static Renderer[] BuildCosmeticShoes(Transform instance,
                                          CharacterData data)
     {
@@ -552,9 +566,11 @@ public static class HeroFactory
                 1f / Mathf.Max(0.0001f, Mathf.Abs(ls.z)));
             Color main = data.cosmeticShoeColor;
             // Parts merged into 3 colour-group meshes per shoe
-            // (white sole/toe/laces, main upper/heel, accent
-            // stripe) so equipped shoes cost 6 draw calls total,
-            // not 16 — Vivo Y21 budget.
+            // (sole/toe, upper/heel, stripe/laces) so equipped
+            // shoes cost 6 draw calls total, not 16 — Vivo Y21
+            // budget. Wave-2: sole + stripe colours come from the
+            // equipped shoe item; the gem glow-sole variant makes
+            // the sole group emissive (original design).
             var parts = new List<(Mesh mesh, int group, Vector3 pos,
                 Vector3 scale, float pitch)>();
             void Part(Mesh mesh, int group, Vector3 pos,
@@ -573,14 +589,13 @@ public static class HeroFactory
             Part(MeshGen.Box(0.112f, 0.028f, 0.16f), 2,
                 new Vector3(0f, 0.030f, 0.015f), default, -18f);
             for (int i = 0; i < 3; i++)
-                Part(MeshGen.Box(0.070f, 0.014f, 0.020f), 0,
+                Part(MeshGen.Box(0.070f, 0.014f, 0.020f), 2,
                     new Vector3(0f, 0.062f - i * 0.008f,
                                 0.055f - i * 0.045f),
                     default, -24f);
             Color[] groupColours =
             {
-                new Color(0.95f, 0.95f, 0.93f), main,
-                Color.Lerp(main, Color.white, 0.55f),
+                data.cosmeticShoeSole, main, data.cosmeticShoeStripe,
             };
             for (int g = 0; g < 3; g++)
             {
@@ -603,8 +618,12 @@ public static class HeroFactory
                 go.transform.SetParent(shoe.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = merged;
                 var rend = go.AddComponent<MeshRenderer>();
-                rend.sharedMaterial = NZoneMaterials.For(
-                    "fabric", groupColours[g] * 1.25f);
+                rend.sharedMaterial = g == 0 && data.cosmeticShoeGlow
+                    ? NZoneMaterials.For("fabric",
+                        groupColours[g] * 1.35f, Vector2.one,
+                        NZMatKind.Diffuse, 0f, groupColours[g], 1.6f)
+                    : NZoneMaterials.For(
+                        "fabric", groupColours[g] * 1.25f);
                 rend.shadowCastingMode =
                     UnityEngine.Rendering.ShadowCastingMode.Off;
                 rend.receiveShadows = false;

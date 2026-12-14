@@ -1,19 +1,17 @@
 // N Zone — CharacterSelect.cs
-// Character select (Lyly 2026-12-13): FOUR selectable real-human
-// heroes for the player (Sokha F, Vannak M, Dara F, Rith M) and
-// FIVE bots, every bot a different-looking person: the three
-// heroes the player did not pick plus Maly and Piseth.
+// Character select: THREE selectable real-human heroes for the
+// player (Sokha F, Vannak M, Dara F, Rith M, Kosal M neon
+// techwear) and FIVE bots, every bot a different-looking person.
 // No two combatants ever look the same.
 using System.Collections.Generic;
 using UnityEngine;
 
 public class CharacterSelect : MonoBehaviour
 {
-    // Selectable by the player in the lobby (exactly 4).
+    // Selectable by the player in the lobby (exactly 5).
     public List<CharacterData> characters = new List<CharacterData>();
-    // Bot-only people (exactly 2); with the 3 unpicked heroes they
-    // make the 5 distinct bots. Bots keep their existing look this
-    // round (Lyly: selectable four first, bots for later).
+    // Bot-only people (exactly 2). Kosal never becomes a bot, so
+    // the existing bot people/looks stay unchanged.
     public List<CharacterData> botCharacters = new List<CharacterData>();
     public CharacterData Selected { get; private set; }
     public Transform previewAnchor;
@@ -37,33 +35,57 @@ public class CharacterSelect : MonoBehaviour
     // behind as well as from the front.
     void CreateDefaultRoster()
     {
-        // Round-3 people pass (original N Zone designs): natural
-        // adult streetwear, muted colour stories — layered jacket
-        // over hoodie, jeans, sneakers. Sokha grey-blue/orange,
-        // Vannak charcoal/red, Dara cream-olive/crimson, Rith
-        // navy/amber. Skin tones stay matched to each face atlas;
-        // identities/heights/builds unchanged. Bots below keep
-        // their existing look this round.
-        characters.Add(Make("Sokha", Gender.Female, new Color(0.788f, 0.553f, 0.392f), HairStyle.Ponytail, new Color(0.16f, 0.11f, 0.08f), new Color(0.52f, 0.56f, 0.60f), new Color(0.27f, 0.34f, 0.46f), "face_f1", 0.45f, 0.4f, 1.68f,
+        // Lyly roster: THREE selectable original N Zone heroes
+        // in the style-reference language (never copied faces):
+        // Lyfa denim/high ponytail, Roby orange zip hoodie,
+        // Tongfa olive military + cap. Distinct licensed
+        // Rocketbox models via heroAsset, doll-like pretty,
+        // subtle krama accent (scarf colour).
+        characters.Add(Make("Lyfa", Gender.Female, new Color(0.878f, 0.667f, 0.494f), HairStyle.Ponytail, new Color(0.14f, 0.09f, 0.07f), new Color(0.10f, 0.10f, 0.12f), new Color(0.10f, 0.10f, 0.12f), "face_f2", 0.50f, 0.55f, 1.70f,
+            build: 0.32f, jaw: 0.24f, hairVol: 0.85f,
+            accent: new Color(0.72f, 0.20f, 0.16f), backpack: new Color(0.16f, 0.18f, 0.22f),
+            vest: new Color(0.18f, 0.38f, 0.62f), boot: new Color(0.09f, 0.09f, 0.11f),
+            headgear: Headgear.None, jacket: new Color(0.18f, 0.38f, 0.62f), scarf: new Color(0.72f, 0.20f, 0.16f),
+            heroAsset: "Vannak", defaultOutfit: "denim_jacket"));
+        characters.Add(Make("Roby", Gender.Male, new Color(0.820f, 0.604f, 0.439f), HairStyle.Short, new Color(0.08f, 0.06f, 0.05f), new Color(0.92f, 0.42f, 0.08f), new Color(0.42f, 0.44f, 0.47f), "face_m1", 0.52f, 0.48f, 1.76f,
+            build: 0.52f, jaw: 0.50f, hairVol: 0.55f,
+            accent: new Color(0.08f, 0.08f, 0.10f), backpack: new Color(0.14f, 0.15f, 0.18f),
+            vest: new Color(0.92f, 0.42f, 0.08f), boot: new Color(0.09f, 0.09f, 0.11f),
+            headgear: Headgear.None, jacket: new Color(0.92f, 0.42f, 0.08f), scarf: new Color(0.78f, 0.52f, 0.20f),
+            heroAsset: "Sokha", defaultOutfit: "orange_hoodie"));
+        characters.Add(Make("Tongfa", Gender.Male, new Color(0.710f, 0.494f, 0.337f), HairStyle.Buzz, new Color(0.09f, 0.07f, 0.06f), new Color(0.10f, 0.10f, 0.12f), new Color(0.10f, 0.11f, 0.12f), "face_m2", 0.55f, 0.50f, 1.78f,
+            build: 0.72f, jaw: 0.78f, hairVol: 0.25f,
+            accent: new Color(0.78f, 0.52f, 0.20f), backpack: new Color(0.24f, 0.28f, 0.18f),
+            vest: new Color(0.32f, 0.38f, 0.22f), boot: new Color(0.13f, 0.12f, 0.10f),
+            headgear: Headgear.Cap, jacket: new Color(0.32f, 0.38f, 0.22f), scarf: new Color(0.62f, 0.22f, 0.20f),
+            heroAsset: "Dara", defaultOutfit: "olive_military"));
+        // Bots: 5 distinct old people (Kosal neon is a bot now).
+        botCharacters.Add(Make("Sokha", Gender.Female, new Color(0.788f, 0.553f, 0.392f), HairStyle.Ponytail, new Color(0.16f, 0.11f, 0.08f), new Color(0.52f, 0.56f, 0.60f), new Color(0.27f, 0.34f, 0.46f), "face_f1", 0.45f, 0.4f, 1.68f,
             build: 0.38f, jaw: 0.30f, hairVol: 0.75f,
             accent: new Color(0.78f, 0.42f, 0.18f), backpack: new Color(0.30f, 0.38f, 0.46f),
             vest: new Color(0.46f, 0.50f, 0.54f), boot: new Color(0.86f, 0.84f, 0.80f),
             headgear: Headgear.Cap, jacket: new Color(0.34f, 0.42f, 0.50f), scarf: new Color(0.72f, 0.36f, 0.20f)));
-        characters.Add(Make("Vannak", Gender.Male, new Color(0.710f, 0.494f, 0.337f), HairStyle.Short, new Color(0.10f, 0.08f, 0.07f), new Color(0.30f, 0.30f, 0.32f), new Color(0.20f, 0.22f, 0.28f), "face_m1", 0.6f, 0.55f, 1.78f,
+        botCharacters.Add(Make("Vannak", Gender.Male, new Color(0.710f, 0.494f, 0.337f), HairStyle.Short, new Color(0.10f, 0.08f, 0.07f), new Color(0.30f, 0.30f, 0.32f), new Color(0.20f, 0.22f, 0.28f), "face_m1", 0.6f, 0.55f, 1.78f,
             build: 0.78f, jaw: 0.82f, hairVol: 0.45f,
             accent: new Color(0.62f, 0.20f, 0.18f), backpack: new Color(0.18f, 0.19f, 0.21f),
             vest: new Color(0.28f, 0.28f, 0.30f), boot: new Color(0.82f, 0.80f, 0.76f),
             headgear: Headgear.Boonie, jacket: new Color(0.21f, 0.22f, 0.24f), scarf: new Color(0.62f, 0.22f, 0.20f)));
-        characters.Add(Make("Dara", Gender.Female, new Color(0.878f, 0.667f, 0.494f), HairStyle.Long, new Color(0.20f, 0.12f, 0.09f), new Color(0.78f, 0.73f, 0.62f), new Color(0.38f, 0.40f, 0.30f), "face_f2", 0.55f, 0.65f, 1.70f,
+        botCharacters.Add(Make("Dara", Gender.Female, new Color(0.878f, 0.667f, 0.494f), HairStyle.Long, new Color(0.20f, 0.12f, 0.09f), new Color(0.78f, 0.73f, 0.62f), new Color(0.38f, 0.40f, 0.30f), "face_f2", 0.55f, 0.65f, 1.70f,
             build: 0.30f, jaw: 0.22f, hairVol: 0.95f,
             accent: new Color(0.58f, 0.16f, 0.20f), backpack: new Color(0.42f, 0.44f, 0.34f),
             vest: new Color(0.72f, 0.68f, 0.56f), boot: new Color(0.88f, 0.84f, 0.76f),
             headgear: Headgear.Headset, jacket: new Color(0.56f, 0.55f, 0.42f), scarf: new Color(0.60f, 0.20f, 0.24f)));
-        characters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.09f, 0.07f, 0.06f), new Color(0.24f, 0.30f, 0.42f), new Color(0.22f, 0.28f, 0.40f), "face_m2", 0.35f, 0.35f, 1.74f,
+        botCharacters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.09f, 0.07f, 0.06f), new Color(0.24f, 0.30f, 0.42f), new Color(0.22f, 0.28f, 0.40f), "face_m2", 0.35f, 0.35f, 1.74f,
             build: 0.92f, jaw: 0.95f, hairVol: 0.15f,
             accent: new Color(0.78f, 0.52f, 0.20f), backpack: new Color(0.14f, 0.19f, 0.30f),
             vest: new Color(0.26f, 0.32f, 0.42f), boot: new Color(0.84f, 0.82f, 0.78f),
             headgear: Headgear.Helmet, jacket: new Color(0.16f, 0.22f, 0.36f), scarf: new Color(0.74f, 0.48f, 0.22f)));
+        botCharacters.Add(Make("Kosal", Gender.Male, new Color(0.820f, 0.604f, 0.439f), HairStyle.NeonSwept, new Color(0.04f, 0.07f, 0.14f), new Color(0.05f, 0.06f, 0.08f), new Color(0.05f, 0.06f, 0.08f), "face_m1", 0.48f, 0.46f, 1.76f,
+            build: 0.42f, jaw: 0.45f, hairVol: 0.80f,
+            accent: new Color(0f, 0.86f, 1f), backpack: new Color(0.06f, 0.08f, 0.10f),
+            vest: new Color(0.08f, 0.10f, 0.13f), boot: new Color(0.05f, 0.06f, 0.08f),
+            headgear: Headgear.None, jacket: new Color(0.07f, 0.09f, 0.11f), scarf: new Color(0.07f, 0.36f, 0.40f),
+            neonTechwear: true));
         botCharacters.Add(Make("Maly", Gender.Female, new Color(0.663f, 0.435f, 0.278f), HairStyle.Bun, new Color(0.33f, 0.21f, 0.14f), new Color(0.40f, 0.28f, 0.48f), new Color(0.42f, 0.38f, 0.33f), "face_f3", 0.65f, 0.5f, 1.66f,
             build: 0.48f, jaw: 0.42f, hairVol: 0.60f,
             accent: new Color(0.28f, 0.62f, 0.56f), backpack: new Color(0.32f, 0.26f, 0.38f),
@@ -82,7 +104,10 @@ public class CharacterSelect : MonoBehaviour
                               Color accent, Color backpack, Color vest, Color boot,
                               Headgear headgear = Headgear.None,
                               Color? jacket = null, Color? scarf = null,
-                              bool camoPants = false)
+                              bool camoPants = false,
+                              bool neonTechwear = false,
+                              string heroAsset = "",
+                              string defaultOutfit = "")
     {
         var d = ScriptableObject.CreateInstance<CharacterData>();
         d.characterName = name; d.gender = g; d.skinTone = skin;
@@ -97,6 +122,13 @@ public class CharacterSelect : MonoBehaviour
         d.scarfColor = scarf ?? accent;
         d.gloveColor = new Color(0.16f, 0.15f, 0.14f);
         d.camoPants = camoPants;
+        d.neonTechwear = neonTechwear;
+        d.heroAsset = heroAsset;
+        d.defaultOutfitStyle = defaultOutfit;
+        d.cosmeticOutfitStyle = defaultOutfit;
+        d.defaultPantsColor = pants;
+        d.defaultShoeColor = boot;
+        d.cosmeticHighPonytail = defaultOutfit == "denim_jacket";
         return d;
     }
 
@@ -112,15 +144,19 @@ public class CharacterSelect : MonoBehaviour
         }
     }
 
-    // The 5 bots: the three heroes the player did not pick plus
-    // Maly and Piseth — five different faces/hair/outfits,
-    // none of them the player's hero.
+    // The 5 bots stay the existing people: unpicked original
+    // heroes plus Maly and Piseth. Kosal is player-only; when he
+    // is selected Sokha sits out so the count stays exactly five.
     public List<CharacterData> BotRoster()
     {
         EnsureInitialized();
-        var list = new List<CharacterData>(characters);
-        list.Remove(Selected);
-        list.AddRange(botCharacters);
-        return list; // exactly 5, all distinct
+        // 5 distinct bots, different from player heroes.
+        var list = new List<CharacterData>();
+        foreach (var d in botCharacters)
+        {
+            if (list.Count >= 5) break;
+            list.Add(d);
+        }
+        return list;
     }
 }

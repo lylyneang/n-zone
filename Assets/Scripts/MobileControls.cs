@@ -22,7 +22,17 @@ public class MobileControls : MonoBehaviour
     public static Vector2 MoveStick { get; private set; }
     public static Vector2 LookDelta { get; private set; }
     public static bool FireHeld { get; private set; }
-    public static bool SnapHeld { get; private set; }
+    // Snap is a TAP TOGGLE (Lyly: "snap press once = zoom in"):
+    // one tap zooms in (ADS), next tap zooms out. SnapHeld is
+    // kept as a read alias for the zoomed state.
+    public static bool SnapZoomed { get; private set; }
+    public static bool SnapHeld => SnapZoomed;
+    // Auto-run toggle (Lyly): tap once = hands-free sprint
+    // forward, tap again / pull stick back / prone / crouch /
+    // snap-zoom stops it. PlayerController drives the motion.
+    public static bool AutoRunActive { get; private set; }
+    public static void SetAutoRun(bool active) =>
+        AutoRunActive = active;
     // True once real/simulated touch input is in use. PlayerController
     // uses this (plus Application.isMobilePlatform) to disable ALL
     // legacy desktop mouse/keyboard polling on touch devices: Unity
@@ -76,7 +86,11 @@ public class MobileControls : MonoBehaviour
     void Update()
     {
         LookDelta = Vector2.zero;
-        WallPressed = false;
+        // NOTE: WallPressed is NOT cleared here. This Update runs
+        // at execution order -50, before PlayerController; the
+        // old clear-every-frame ate button presses that landed
+        // after the player's Update (Lyly: "wall button doesn't
+        // work"). PlayerController consumes the queued press.
         if (!Application.isMobilePlatform && !Input.touchSupported) return;
 
         // GetTouch avoids the Input.touches array allocation.
@@ -399,7 +413,8 @@ public class MobileControls : MonoBehaviour
         IsRunning = false;
         LookDelta = Vector2.zero;
         FireHeld = false;
-        SnapHeld = false;
+        SnapZoomed = false;
+        AutoRunActive = false;
         WallPressed = false;
         lastKnobPos = new Vector2(9999f, 9999f);
         if (joystickKnob != null)
@@ -430,31 +445,58 @@ public class MobileControls : MonoBehaviour
     public void OnWallButton()
     {
         TouchControlsActive = true;
-        WallPressed = true;
+        WallPressed = true; // queued until the player consumes it
     }
+    public static bool ConsumeWallPressed()
+    {
+        bool pressed = WallPressed;
+        WallPressed = false;
+        return pressed;
+    }
+    // Tap once = zoom in, tap again = zoom out. Pointer-up does
+    // nothing; a second finger cannot re-toggle mid-press.
     public void OnSnapDown(int pointerId = NoTouchId)
     {
         TouchControlsActive = true;
-        if (SnapHeld && snapTouchId != pointerId) return;
+        if (snapTouchId != NoTouchId && snapTouchId != pointerId)
+            return;
+        if (snapTouchId == pointerId &&
+            pointerId != NoTouchId) return; // repeat down, same finger
         snapTouchId = pointerId;
-        SnapHeld = true;
+        SnapZoomed = !SnapZoomed;
+        if (SnapZoomed) AutoRunActive = false; // zoom cancels auto-run
+        NZoneHaptics.Shoot(false);
     }
     public void OnSnapUp(int pointerId = NoTouchId)
     {
         if (pointerId != NoTouchId && snapTouchId != pointerId)
             return;
-        snapTouchId = NoTouchId;
-        SnapHeld = false;
+        snapTouchId = NoTouchId; // zoom state persists (toggle)
     }
+    public static void SetSnapZoomed(bool zoomed) =>
+        SnapZoomed = zoomed;
     public void OnCrouchButton()
     {
         TouchControlsActive = true;
+        AutoRunActive = false;
         Player()?.ToggleCrouch();
     }
     public void OnProneButton()
     {
         TouchControlsActive = true;
+        AutoRunActive = false;
         Player()?.ToggleProne();
+    }
+    public void OnAutoRunButton()
+    {
+        TouchControlsActive = true;
+        AutoRunActive = !AutoRunActive;
+        if (AutoRunActive)
+        {
+            SnapZoomed = false;
+            Player()?.SetStance(PlayerStance.Stand);
+        }
+        NZoneHaptics.Shoot(false);
     }
     public void OnReloadButton()
     {

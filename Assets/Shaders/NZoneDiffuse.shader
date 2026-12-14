@@ -56,6 +56,8 @@ Shader "NZone/Diffuse"
         _Fill("Hero Fill", Range(0,0.4)) = 0
         _Warmth("Golden Hour", Range(0,1)) = 0
         _Macro("Macro Variation", Range(0,1)) = 0
+        _EmissionColor("Emission Color", Color) = (0,0,0,1)
+        _EmissionStrength("Emission Strength", Range(0,3)) = 0
     }
     SubShader
     {
@@ -82,6 +84,8 @@ Shader "NZone/Diffuse"
             half _Fill;
             half _Warmth;
             half _Macro;
+            half4 _EmissionColor;
+            half _EmissionStrength;
 
             // Cheap smooth value noise for macro variation.
             float NZHash(float2 p)
@@ -130,6 +134,7 @@ Shader "NZone/Diffuse"
                 half3 albedo = tex.rgb * _Color.rgb * _DiffuseScale;
                 half ao = i.vc.r;            // vertex AO (1 = none)
                 half thick = i.vc.g;         // SSS thickness (1 = thin)
+                half emissionMask = i.vc.b;  // neon mask (0 = none)
 
                 float3 n = normalize(i.wn);
                 float3 viewVec = _WorldSpaceCameraPos - i.wp;
@@ -283,7 +288,7 @@ Shader "NZone/Diffuse"
                 col += fresCol * fres * (0.05 + 0.30 * _Specular)
                      * _Surface.w;
                 // Golden rim light in the lobby grade.
-                col += half3(1.0, 0.62, 0.34) * fres * fres * 0.14 * _Warmth;
+                col += half3(1.0, 0.62, 0.34) * fres * fres * 0.20 * _Warmth;
 
                 // Photographic grade, gated by `grade` above:
                 // scenery (grade 1) gets exposure 1.16, saturation
@@ -291,7 +296,7 @@ Shader "NZone/Diffuse"
                 // heroes (grade ~0.15-0.4) stay close to the old
                 // gentle 1.09 / 1.05 / 0.24 so skin and jackets
                 // don't go toy/neon.
-                col *= lerp(1.09, 1.16, grade); // exposure
+                col *= lerp(1.12, 1.16, grade); // exposure (beauty2: heroes brighter)
                 half gLum = dot(col, half3(0.299, 0.587, 0.114));
                 // Split tone: cool blue shadows, warm highlights.
                 half3 shadowTint = lerp(half3(0.985, 1.0, 1.03),
@@ -300,7 +305,7 @@ Shader "NZone/Diffuse"
                                       half3(1.07, 1.0, 0.90), grade);
                 col *= lerp(shadowTint, highTint, saturate(gLum));
                 col = lerp(half3(gLum, gLum, gLum), col,
-                           lerp(1.05, 1.22, grade)); // saturation
+                           lerp(1.11, 1.22, grade)); // saturation (beauty2: heroes fresher)
                 half3 sc = saturate(col);
                 col = lerp(col, sc * sc * (3.0 - 2.0 * sc),
                            lerp(0.24, 0.36, grade)); // S-curve
@@ -321,6 +326,14 @@ Shader "NZone/Diffuse"
                 fogCol = lerp(fogCol, half3(0.52, 0.72, 0.94),
                               saturate(i.wp.y / 80.0) * 0.35);
                 col = lerp(col, fogCol, min(fogF * 0.88, 0.88));
+
+                // Emissive neon (Kosal piping/soles/rifle lines):
+                // added after grade + fog so cyan stays visibly
+                // glowing in lobby and gameplay. Default strength
+                // is 0, so every existing material is unchanged;
+                // no bloom/post-processing dependency on the Y21.
+                col += _EmissionColor.rgb * _EmissionStrength
+                     * emissionMask;
 
                 // Slight vignette (also applied in sky/transparent so
                 // the whole frame grades consistently; HUD is UI, safe).

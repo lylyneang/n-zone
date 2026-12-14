@@ -48,7 +48,7 @@ attribution obligations to any third party.
 - Source: https://github.com/microsoft/Microsoft-Rocketbox
   (archived repository; licence verified from the repository `LICENSE.md`
   and GitHub API on 2026-12-13 — MIT since December 2020)
-- What was used: 6 rigged avatar models (FBX + colour maps only; normal /
+- What was used: 7 rigged avatar models (FBX + colour maps only; normal /
   specular maps were not downloaded or used) and 6 motion-capture animation
   files. All were modified for N Zone: recoloured uniforms, insignia and
   printed text removed, helmets/pistols removed or kept per hero, original
@@ -66,6 +66,7 @@ attribution obligations to any third party.
 | Rith (M) | Military_Male_04 |
 | Maly (F) | Military_Female_01 |
 | Piseth (M) | Military_Male_03 |
+| Kosal (M) | Military_Male_05 |
 
 Animations (Rocketbox `Assets/Animations`):
 `f_walk_neutral`, `m_walk_neutral`, `f_run_neutral`, `m_run_neutral`
