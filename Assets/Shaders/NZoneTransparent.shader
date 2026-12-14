@@ -14,6 +14,15 @@
 // gentle power curve so cloud/decal edges feather instead of
 // ending in a visible quad-shaped plateau; blob shadows are dark
 // and low-alpha, the curve only makes them a touch softer.
+// Colour-grade upgrade: grade/fog matched to the richer diffuse
+// scenery grade (saturation 1.14, exposure 1.08, mild split tone,
+// richer blue fog + stronger inscatter). No fresnel/sparkle here:
+// this shader has no normal input and water does NOT use it
+// (water is NZone/Diffuse, which already has fresnel) — its users
+// are blob shadows, clouds, motes, decals, lobby/weapon glow, all
+// of which a fresnel term would break. Blob shadows stay black:
+// every grade term is multiplicative on a near-zero colour and
+// the haze stays luminance-gated.
 Shader "NZone/Transparent"
 {
     Properties
@@ -60,10 +69,14 @@ Shader "NZone/Transparent"
                 half4 tex = tex2D(_MainTex, i.uv);
                 half3 col = tex.rgb * _Color.rgb;
 
-                // Mild grade only — no S-curve, so soft alpha edges
-                // and shadow darkness are untouched.
+                // Grade matched toward the diffuse scenery grade —
+                // still no S-curve, so soft alpha edges and shadow
+                // darkness are untouched. Mild split tone (cool
+                // shadows / warm highlights) like the opaque pass.
                 half lum = dot(col, half3(0.299, 0.587, 0.114));
-                col = lerp(half3(lum, lum, lum), col, 1.06) * 1.03;
+                col *= lerp(half3(0.98, 1.0, 1.04),
+                            half3(1.05, 1.0, 0.92), saturate(lum));
+                col = lerp(half3(lum, lum, lum), col, 1.14) * 1.08;
 
                 // Gentle haze for distant clouds; luminance scaling
                 // keeps blob shadows dark at any distance.
@@ -75,9 +88,9 @@ Shader "NZone/Transparent"
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
                 half sv = saturate(dot(-v, sun));
                 half sv2 = sv * sv;
-                half3 fogCol = lerp(half3(0.70, 0.82, 0.90),
-                                    half3(1.0, 0.79, 0.52),
-                                    (sv2 * sv2 * sv2) * 0.62);
+                half3 fogCol = lerp(half3(0.62, 0.78, 0.92),
+                                    half3(1.05, 0.80, 0.48),
+                                    (sv2 * sv2 * sv2) * 0.78);
                 col = lerp(col, fogCol,
                            fogF * 0.35 * saturate(lum * 2.0));
 

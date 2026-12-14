@@ -1978,7 +1978,7 @@ public class MenuUI : MonoBehaviour
             controlsLabel.Text.color = new Color(0.20f, 0.10f, 0.02f);
         if (controlsLabel.Image != null)
             controlsLabel.Image.color = new Color(0.20f, 0.10f, 0.02f);
-        MakeText(panel, "SettingsVersion", "N ZONE  v1.9.0", 17,
+        MakeText(panel, "SettingsVersion", "N ZONE  v1.10.0", 17,
             new Color(0.80f, 0.88f, 0.92f, 0.75f),
             new Vector2(0.5f, 0.5f), new Vector2(0f, -262f),
             new Vector2(400f, 30f));
@@ -4772,10 +4772,11 @@ public class MenuUI : MonoBehaviour
             hud.endTitleImage = endTitleImage;
             hud.endStatsLabel = endStats.label;
             hud.endStatsText = endStats.value;
-            // HUD's language button: HUD.Awake already ran (the button
-            // was null then, so its own listener was never added). The
-            // menu button toggles via ToggleLanguage, so just hand it over.
-            hud.languageButton = langButton;
+            // Do NOT hand langButton to HUD: HUD.Awake runs after
+            // this and would add a second toggle listener, making
+            // the lobby language button toggle twice (= no change).
+            // RefreshAllLabels already calls HUD.RefreshLanguage().
+            hud.languageButton = null;
             hud.RefreshLanguage();
         }
         // Rounded corners on HUD panels/buttons too (Lyly).

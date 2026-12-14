@@ -2,7 +2,7 @@
 // Unlit, BackSide (Cull Front), Background queue, no depth write,
 // no dependencies — never black. The painted sky texture is blended
 // with an analytic gradient so the horizon always matches the fog
-// colour used by NZone/Diffuse (0.74, 0.85, 0.92) and the zenith
+// colour used by NZone/Diffuse (0.62, 0.78, 0.92) and the zenith
 // stays deep blue even if the texture changes. Adds a warm horizon
 // haze band and a sun halo/disc in the fixed sun direction.
 // No procedural clouds here on purpose: cloud geometry and the sky
@@ -13,6 +13,11 @@
 // doubled the disc). Halo tiers widened so the single sun still
 // reads warm and present; warmth sun direction aligned with
 // NZone/Diffuse; zenith softened from saturated royal blue.
+// Colour-grade upgrade: deeper azure zenith with a mid-blue band,
+// golden horizon haze (wider/stronger), texture weight eased so
+// the analytic gradient carries the colour, larger/brighter sun
+// (extra pow8 halo tier + pow32 disc shoulder). Sun direction
+// unchanged, still matching NZone/Diffuse at _Warmth = 0.
 Shader "NZone/Sky"
 {
     Properties
@@ -67,23 +72,35 @@ Shader "NZone/Sky"
                 // zenith deep blue, below-horizon warm haze (seen
                 // over the sea / past the map edge).
                 half y = dir.y;
-                half3 horizon = lerp(half3(0.74, 0.84, 0.90),
+                half3 horizon = lerp(half3(0.66, 0.80, 0.92),
                                      half3(1.02, 0.68, 0.44), _Warmth);
-                half3 zenith  = lerp(half3(0.17, 0.43, 0.78),
+                half3 mid     = lerp(half3(0.28, 0.56, 0.90),
+                                     half3(0.16, 0.34, 0.62), _Warmth);
+                half3 zenith  = lerp(half3(0.10, 0.36, 0.80),
                                      half3(0.08, 0.26, 0.52), _Warmth);
-                half3 below   = lerp(half3(0.80, 0.85, 0.88),
+                half3 below   = lerp(half3(0.72, 0.82, 0.90),
                                      half3(0.85, 0.58, 0.44), _Warmth);
+                // Two-stop gradient: horizon -> azure mid band ->
+                // deep zenith, so the blue stays rich at eye level
+                // instead of washing to pale horizon colour.
+                half up = saturate(y);
+                half3 skyGrad = lerp(horizon, mid,
+                                     sqrt(saturate(up * 2.2)));
+                skyGrad = lerp(skyGrad, zenith,
+                               up * up * (3.0 - 2.0 * up));
                 half3 grad = lerp(lerp(horizon, below, saturate(-y * 3.0)),
-                                  lerp(horizon, zenith, sqrt(saturate(y))),
-                                  step(0.0, y));
+                                  skyGrad, step(0.0, y));
 
                 // Texture carries the painted detail (clouds etc.);
                 // gradient guarantees the overall photographic falloff.
-                half3 col = lerp(grad, tex.rgb * _Color.rgb, lerp(0.55, 0.16, _Warmth));
+                // Texture weight eased (0.55 -> 0.42) so the richer
+                // analytic sky is not diluted back to pale.
+                half3 col = lerp(grad, tex.rgb * _Color.rgb, lerp(0.42, 0.16, _Warmth));
 
-                // Warm haze band hugging the horizon.
-                half haze = 1.0 / (1.0 + abs(y) * 10.0);
-                col = lerp(col, lerp(half3(0.95, 0.88, 0.78), half3(1.05, 0.72, 0.46), _Warmth), haze * lerp(0.42, 0.62, _Warmth));
+                // Golden haze band hugging the horizon (wider and
+                // stronger than before).
+                half haze = 1.0 / (1.0 + abs(y) * 7.5);
+                col = lerp(col, lerp(half3(1.02, 0.86, 0.62), half3(1.05, 0.72, 0.46), _Warmth), haze * lerp(0.50, 0.62, _Warmth));
 
                 // Sun halo + disc in the fixed sun direction
                 // (multiplies only, no pow()).
@@ -93,19 +110,22 @@ Shader "NZone/Sky"
                 half s4 = s2 * s2;
                 half s8 = s4 * s4;
                 half s16 = s8 * s8;
-                half s64 = s16 * s16;
-                s64 = s64 * s64;
-                // One coherent sun: wide warm halo, tighter glow,
-                // small bright disc (all multiplies, no pow()).
-                col += half3(1.0, 0.82, 0.55)
-                     * (s4 * lerp(0.10, 0.30, _Warmth)
-                      + s16 * lerp(0.34, 0.80, _Warmth));
-                col += half3(1.05, 0.88, 0.62)
-                     * s64 * lerp(1.15, 1.6, _Warmth);
+                half s32 = s16 * s16;
+                half s64 = s32 * s32;
+                // One coherent sun: wide warm halo, mid glow,
+                // tighter glow, then a larger bright disc (pow32
+                // shoulder + pow64 core). All multiplies, no pow().
+                col += half3(1.05, 0.80, 0.48)
+                     * (s4 * lerp(0.16, 0.34, _Warmth)
+                      + s8 * lerp(0.22, 0.45, _Warmth)
+                      + s16 * lerp(0.52, 0.90, _Warmth));
+                col += half3(1.10, 0.90, 0.60)
+                     * (s32 * lerp(0.55, 0.80, _Warmth)
+                      + s64 * lerp(1.35, 1.70, _Warmth));
 
-                // Slight saturation to match the graded world.
+                // Saturation to match the graded world.
                 half lum = dot(col, half3(0.299, 0.587, 0.114));
-                col = lerp(half3(lum, lum, lum), col, 1.08);
+                col = lerp(half3(lum, lum, lum), col, 1.14);
 
                 float2 sp = i.pos.xy / _ScreenParams.xy - 0.5;
                 sp.x *= _ScreenParams.x / _ScreenParams.y;

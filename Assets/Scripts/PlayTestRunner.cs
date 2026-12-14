@@ -423,6 +423,242 @@ public class PlayTestRunner : MonoBehaviour
             }
             Check(lobbyIcons,
                 "lobby buttons have real rendered icon sprites");
+            // ---- v1.10.0 BUTTON AUDIT (Lyly: check every button) ----
+            // Actually press each button's onClick and assert the
+            // expected state change. Logs "BUTTON AUDIT: name -> OK"
+            // per button. State is restored after each group.
+            if (menu != null)
+            {
+                bool Press(string name)
+                {
+                    var go = GameObject.Find(name);
+                    var b = go != null ? go.GetComponent<Button>() : null;
+                    if (b == null || !b.interactable) return false;
+                    b.onClick.Invoke();
+                    return true;
+                }
+                void Audit(string name, bool ok, string what)
+                {
+                    Debug.Log($"BUTTON AUDIT: {name} -> " +
+                        $"{(ok ? "OK" : "FAIL")} {what}");
+                    Check(ok, $"button audit {name}: {what}");
+                }
+                menu.CloseLobbyPanels();
+                // Lobby top/bottom entries open their panels.
+                Audit("ProfileButton", Press("ProfileButton") &&
+                    menu.OpenLobbyPanelName == "profile", "opens profile");
+                Audit("CloseButton(profile)", Press("CloseButton") &&
+                    menu.OpenLobbyPanelName.Length == 0, "closes profile");
+                Audit("CoinsButton", Press("CoinsButton") &&
+                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                menu.CloseLobbyPanels();
+                Audit("GemsButton", Press("GemsButton") &&
+                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                menu.CloseLobbyPanels();
+                Audit("ShopButton", Press("ShopButton") &&
+                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                menu.CloseLobbyPanels();
+                Audit("SettingsButton", Press("SettingsButton") &&
+                    menu.OpenLobbyPanelName == "settings", "opens setting");
+                menu.CloseLobbyPanels();
+                Audit("FriendsButton", Press("FriendsButton") &&
+                    menu.OpenLobbyPanelName == "invite", "opens invite");
+                menu.CloseLobbyPanels();
+                Audit("MailButton", Press("MailButton") &&
+                    menu.OpenLobbyPanelName == "invite", "opens invite");
+                menu.CloseLobbyPanels();
+                Audit("InviteFriendsButton",
+                    Press("InviteFriendsButton") &&
+                    menu.OpenLobbyPanelName == "invite", "opens invite");
+                menu.CloseLobbyPanels();
+                Audit("WardrobeButton", Press("WardrobeButton") &&
+                    menu.OpenLobbyPanelName == "shop", "opens shop clothes");
+                menu.CloseLobbyPanels();
+                Audit("PresetButton", Press("PresetButton") &&
+                    menu.OpenLobbyPanelName == "settings",
+                    "opens setting");
+                menu.CloseLobbyPanels();
+                Audit("EventBanner", Press("EventBanner") &&
+                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                menu.CloseLobbyPanels();
+                Audit("MissionsCard", Press("MissionsCard") &&
+                    menu.OpenLobbyPanelName == "profile",
+                    "opens profile");
+                menu.CloseLobbyPanels();
+                // Hero cycle next/prev returns to the same hero.
+                string heroBefore = menu.SelectedCharacterName;
+                bool cycNext = Press("CharNext") &&
+                    menu.SelectedCharacterName != heroBefore;
+                bool cycPrev = Press("CharPrev") &&
+                    menu.SelectedCharacterName == heroBefore;
+                Audit("CharNext/CharPrev", cycNext && cycPrev,
+                    "cycles hero and back");
+                // Difficulty buttons.
+                Audit("DiffEasy", Press("DiffEasy") &&
+                    menu.SelectedDifficulty == Difficulty.Easy, "easy");
+                Audit("DiffHard", Press("DiffHard") &&
+                    menu.SelectedDifficulty == Difficulty.Hard, "hard");
+                Audit("DiffNormal", Press("DiffNormal") &&
+                    menu.SelectedDifficulty == Difficulty.Normal,
+                    "normal restored");
+                // Language toggle there and back.
+                var langBefore = Localization.Current;
+                bool langFlip = Press("LangButton") &&
+                    Localization.Current != langBefore;
+                bool langBack = Press("LangButton") &&
+                    Localization.Current == langBefore;
+                Audit("LangButton", langFlip && langBack,
+                    "toggles language and back");
+                // Setting panel controls.
+                Press("SettingsButton");
+                bool sndBefore = NZoneAudio.IsMuted;
+                bool sndFlip = Press("SettingSoundButton") &&
+                    NZoneAudio.IsMuted != sndBefore;
+                bool sndBack = Press("SettingSoundButton") &&
+                    NZoneAudio.IsMuted == sndBefore;
+                Audit("SettingSoundButton", sndFlip && sndBack,
+                    "sound on/off");
+                bool vibBefore = NZoneHaptics.IsEnabled;
+                bool vibFlip = Press("SettingVibrateButton") &&
+                    NZoneHaptics.IsEnabled != vibBefore;
+                bool vibBack = Press("SettingVibrateButton") &&
+                    NZoneHaptics.IsEnabled == vibBefore;
+                Audit("SettingVibrateButton", vibFlip && vibBack,
+                    "vibration on/off");
+                bool fpsBefore = MenuUI.FpsDisplayOn;
+                bool fpsFlip = Press("SettingFpsButton") &&
+                    MenuUI.FpsDisplayOn != fpsBefore;
+                bool fpsBack = Press("SettingFpsButton") &&
+                    MenuUI.FpsDisplayOn == fpsBefore;
+                Audit("SettingFpsButton", fpsFlip && fpsBack,
+                    "FPS display on/off");
+                int qBefore = PlayerPrefs.GetInt("nzone_quality", 0);
+                bool qLow = Press("QualityLowButton") &&
+                    PlayerPrefs.GetInt("nzone_quality", -1) == 0;
+                bool qMed = Press("QualityMediumButton") &&
+                    PlayerPrefs.GetInt("nzone_quality", -1) == 1;
+                Press(qBefore == 1 ? "QualityMediumButton"
+                                   : "QualityLowButton");
+                Audit("QualityLow/MediumButton", qLow && qMed,
+                    "quality switches + persists");
+                bool sLangFlip = Press("SettingLangButton") &&
+                    Localization.Current != langBefore;
+                bool sLangBack = Press("SettingLangButton") &&
+                    Localization.Current == langBefore;
+                Audit("SettingLangButton", sLangFlip && sLangBack,
+                    "language toggles and back");
+                // Sliders actually drive their values.
+                var sndSlider = GameObject.Find("SoundVolumeSlider")
+                    ?.GetComponent<Slider>();
+                float volB = NZoneAudio.Volume;
+                if (sndSlider != null) sndSlider.value = 0.42f;
+                bool sndSliderOk = sndSlider != null &&
+                    Mathf.Abs(NZoneAudio.Volume - 0.42f) < 0.02f;
+                NZoneAudio.SetVolume(volB);
+                Audit("SoundVolumeSlider", sndSliderOk, "sets volume");
+                var musSlider = GameObject.Find("MusicVolumeSlider")
+                    ?.GetComponent<Slider>();
+                float musB = NZoneAudio.MusicVolume;
+                if (musSlider != null) musSlider.value = 0.43f;
+                bool musSliderOk = musSlider != null &&
+                    Mathf.Abs(NZoneAudio.MusicVolume - 0.43f) < 0.02f;
+                NZoneAudio.SetMusicVolume(musB);
+                Audit("MusicVolumeSlider", musSliderOk,
+                    "sets music volume");
+                var sensSlider = GameObject.Find("SensitivitySlider")
+                    ?.GetComponent<Slider>();
+                float sensB = PlayerController.AimSensitivity;
+                if (sensSlider != null) sensSlider.value = 1.3f;
+                bool sensSliderOk = sensSlider != null &&
+                    Mathf.Abs(PlayerController.AimSensitivity - 1.3f)
+                        < 0.02f;
+                PlayerController.AimSensitivity = sensB;
+                Audit("SensitivitySlider", sensSliderOk,
+                    "sets aim sensitivity");
+                // Control Buttons editor entry + its buttons.
+                Audit("ControlButtonsButton",
+                    Press("ControlButtonsButton") &&
+                    menu.OpenLobbyPanelName == "controls",
+                    "opens HUD editor");
+                menu.HudEditorSelect("fire");
+                var fireDef = menu.HudLayoutOf("fire");
+                bool plusOk = Press("HudEditorPlus");
+                bool minusOk = Press("HudEditorMinus");
+                Audit("HudEditorPlus/Minus", plusOk && minusOk,
+                    "resize step buttons respond");
+                var sizeSlider = GameObject.Find("HudEditorSizeSlider")
+                    ?.GetComponent<Slider>();
+                if (sizeSlider != null) sizeSlider.value = 1.2f;
+                Audit("HudEditorSizeSlider", sizeSlider != null,
+                    "size slider responds");
+                Audit("HudEditorSave", Press("HudEditorSave") &&
+                    Mathf.Abs(PlayerPrefs.GetFloat("nz_hud_fire_s", 0f)
+                        - 1.2f) < 0.02f, "saves layout");
+                // Save returned to Setting; reopen editor for Reset.
+                Press("ControlButtonsButton");
+                menu.HudEditorSelect("fire");
+                Audit("HudEditorReset", Press("HudEditorReset") &&
+                    !PlayerPrefs.HasKey("nz_hud_fire_s") &&
+                    Mathf.Abs(menu.HudLayoutOf("fire").scale - 1f)
+                        < 0.01f, "reset restores defaults");
+                Audit("HudEditorBack", Press("HudEditorBack") &&
+                    menu.OpenLobbyPanelName == "settings",
+                    "back to setting");
+                menu.CloseLobbyPanels();
+                // Shop: tabs, card select, action, watch-ad buttons.
+                Press("ShopButton");
+                foreach (string tab in new[] { "coins", "gems",
+                         "clothes", "shoes", "free" })
+                    Audit("ShopTab_" + tab,
+                        Press("ShopTab_" + tab) &&
+                        menu.ShopCurrentTab == tab, "tab switches");
+                Press("ShopTab_coins");
+                Audit("ShopCard_pack_coins_100",
+                    Press("ShopCard_pack_coins_100") &&
+                    menu.ShopSelectedId == "pack_coins_100",
+                    "card selects + preview");
+                int coinsB2 = PlayerProfile.Coins;
+                Audit("ShopActionButton(buy pack)",
+                    Press("ShopActionButton") &&
+                    menu.ShopNoticeKey == "shop_notice" &&
+                    PlayerProfile.Coins == coinsB2,
+                    "coming-soon, no fake purchase");
+                Press("ShopTab_free");
+                Audit("WatchAdCoinsButton",
+                    Press("WatchAdCoinsButton") &&
+                    menu.ShopNoticeKey == "shop_notice",
+                    "coming-soon notice");
+                Audit("WatchAdGemsButton",
+                    Press("WatchAdGemsButton") &&
+                    menu.ShopNoticeKey == "shop_notice",
+                    "coming-soon notice");
+                Audit("CloseButton(shop)", Press("CloseButton") &&
+                    menu.OpenLobbyPanelName.Length == 0, "closes shop");
+                // Invite: per-friend, copy, join, create.
+                Press("InviteFriendsButton");
+                Audit("InviteFriend_Maly", Press("InviteFriend_Maly") &&
+                    menu.InviteNoticeKey == "invite_notice",
+                    "coming-soon notice");
+                Audit("CopyCodeButton", Press("CopyCodeButton") &&
+                    menu.InviteNoticeKey == "copied", "copies room code");
+                Audit("JoinRoomButton", Press("JoinRoomButton") &&
+                    menu.InviteNoticeKey == "invite_notice",
+                    "coming-soon notice");
+                Audit("CreateRoomButton", Press("CreateRoomButton") &&
+                    menu.InviteNoticeKey == "invite_notice",
+                    "coming-soon notice");
+                Audit("CloseButton(invite)", Press("CloseButton") &&
+                    menu.OpenLobbyPanelName.Length == 0,
+                    "closes invite");
+                // PLAY exists + interactable (pressed later by the
+                // match-start phase, which proves it starts a match).
+                var playGo = GameObject.Find("PlayButton");
+                var playBtn = playGo != null
+                    ? playGo.GetComponent<Button>() : null;
+                Audit("PlayButton", playBtn != null &&
+                    playBtn.interactable,
+                    "present; match phase presses it");
+            }
             if (hasGraphics)
             {
                 CaptureTo("/tmp/nzone-lobby.png");

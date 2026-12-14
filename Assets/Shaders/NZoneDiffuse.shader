@@ -32,6 +32,13 @@
 // cutout/transparent/sky shaders (start 48 m, range 240 m, one fog
 // colour family); saturation grade eased so grass/foliage stop
 // reading neon.
+// Colour-grade upgrade (map beauty round): scenery gets a clearly
+// richer grade — golden sun, deep sky-blue hemisphere, exposure
+// 1.16, saturation 1.22, S-curve 0.36, stronger split tone, richer
+// blue fog with stronger sun inscatter, stronger macro patchiness.
+// Hero/skin materials are gated back toward the old gentle grade
+// (via _Fill/_Surface.y/_HairAniso) so people don't go toy/neon,
+// and _Warmth damps the extra grade so the lobby look is kept.
 Shader "NZone/Diffuse"
 {
     Properties
@@ -136,6 +143,18 @@ Shader "NZone/Diffuse"
                 half fres = 1.0 - ndv;
                 fres = fres * fres * fres;
 
+                // Hero/skin mask for the colour grade below: hero
+                // atlases carry _Fill > 0, skin/lips/eyes carry
+                // _Surface.y (SSS), hair carries _HairAniso.
+                // Scenery is ~0 (diffuse leaves only 0.08 SSS), so
+                // scenery takes the full rich grade while people
+                // stay near the old gentle grade. _Warmth damps
+                // the extra grade so the lobby grade is preserved.
+                half hero = saturate(max(_Fill * 5.0,
+                    _Surface.y * 2.6 + _HairAniso * 0.6));
+                half grade = (1.0 - hero * 0.85)
+                           * (1.0 - _Warmth * 0.35);
+
                 // Macro variation: ~37 m + ~9 m world-space patches
                 // of dry-warm vs lush-cool ground, up-facing only.
                 if (_Macro > 0.001)
@@ -143,13 +162,13 @@ Shader "NZone/Diffuse"
                     float m = (NZNoise(i.wp.xz * 0.027) * 0.65
                              + NZNoise(i.wp.xz * 0.11 + 13.7) * 0.35
                              - 0.5) * _Macro * saturate(n.y);
-                    albedo *= 1.0 + m * 0.34;
+                    albedo *= 1.0 + m * 0.45;
                     albedo = lerp(albedo,
-                                  albedo * half3(1.09, 1.02, 0.80),
-                                  saturate(m * 1.5));
+                                  albedo * half3(1.12, 1.02, 0.76),
+                                  saturate(m * 1.7));
                     albedo = lerp(albedo,
-                                  albedo * half3(0.87, 1.03, 0.93),
-                                  saturate(-m * 1.5));
+                                  albedo * half3(0.84, 1.05, 0.90),
+                                  saturate(-m * 1.7));
                 }
 
                 // Hemisphere ambient: sky blue above, warm bounce
@@ -157,8 +176,14 @@ Shader "NZone/Diffuse"
                 // still a floor — never black. AO darkens ambient
                 // more than direct sun (contact shadow).
                 half hemiT = n.y * 0.5 + 0.5;
-                half3 ambient = lerp(half3(0.33, 0.28, 0.20),
-                                     half3(0.32, 0.42, 0.55), hemiT);
+                // Richer sky-blue hemisphere + warmer ground bounce
+                // for scenery; heroes keep the old ambient so skin
+                // shadow sides don't go blue.
+                half3 ambGround = lerp(half3(0.36, 0.28, 0.18),
+                                       half3(0.33, 0.28, 0.20), hero);
+                half3 ambSky = lerp(half3(0.28, 0.42, 0.60),
+                                    half3(0.32, 0.42, 0.55), hero);
+                half3 ambient = lerp(ambGround, ambSky, hemiT);
                 // Golden-hour lobby grade (uniform, 0 in gameplay):
                 // teal dusk sky ambient + warm ground bounce.
                 ambient = lerp(ambient, lerp(half3(0.40, 0.24, 0.15),
@@ -171,7 +196,11 @@ Shader "NZone/Diffuse"
                 half3 wrapRGB = _WrapRGB.rgb;
                 half3 diffRGB = saturate((ndl + wrapRGB) / (1.0 + wrapRGB));
                 diffRGB = diffRGB * diffRGB * (3.0 - 2.0 * diffRGB);
-                half3 sunCol = lerp(half3(1.14, 1.00, 0.80), half3(1.30, 0.74, 0.44), _Warmth);
+                // Warmer golden sun for scenery; heroes keep the
+                // old sun colour so skin doesn't go orange.
+                half3 sunCol = lerp(half3(1.22, 1.02, 0.72),
+                                    half3(1.14, 1.00, 0.80), hero);
+                sunCol = lerp(sunCol, half3(1.30, 0.74, 0.44), _Warmth);
                 half3 col = albedo * (ambient * ao
                             + sunCol * diffRGB * (0.72 * (0.55 + 0.45 * ao)));
 
@@ -248,7 +277,7 @@ Shader "NZone/Diffuse"
                 // Fresnel sky reflection / rim, scaled per material
                 // (strong on eyes/metal/water, weak on skin/cloth);
                 // warmed on skin so rims don't go blue-grey.
-                half3 fresCol = lerp(half3(0.45, 0.62, 0.82),
+                half3 fresCol = lerp(half3(0.38, 0.58, 0.88),
                                      half3(0.72, 0.55, 0.42),
                                      saturate(_Surface.y * 1.6));
                 col += fresCol * fres * (0.05 + 0.30 * _Specular)
@@ -256,17 +285,25 @@ Shader "NZone/Diffuse"
                 // Golden rim light in the lobby grade.
                 col += half3(1.0, 0.62, 0.34) * fres * fres * 0.14 * _Warmth;
 
-                // Gentle photographic grade (softened: the old
-                // exposure/saturation pushed skin and jackets to
-                // toy colours).
-                col *= 1.09; // exposure
+                // Photographic grade, gated by `grade` above:
+                // scenery (grade 1) gets exposure 1.16, saturation
+                // 1.22, S-curve 0.36 and a stronger split tone;
+                // heroes (grade ~0.15-0.4) stay close to the old
+                // gentle 1.09 / 1.05 / 0.24 so skin and jackets
+                // don't go toy/neon.
+                col *= lerp(1.09, 1.16, grade); // exposure
                 half gLum = dot(col, half3(0.299, 0.587, 0.114));
-                // Split tone: slightly cool shadows, warm highlights.
-                col *= lerp(half3(0.985, 1.0, 1.03), half3(1.04, 1.0, 0.94),
-                            saturate(gLum));
-                col = lerp(half3(gLum, gLum, gLum), col, 1.05); // saturation
+                // Split tone: cool blue shadows, warm highlights.
+                half3 shadowTint = lerp(half3(0.985, 1.0, 1.03),
+                                        half3(0.96, 0.99, 1.07), grade);
+                half3 highTint = lerp(half3(1.04, 1.0, 0.94),
+                                      half3(1.07, 1.0, 0.90), grade);
+                col *= lerp(shadowTint, highTint, saturate(gLum));
+                col = lerp(half3(gLum, gLum, gLum), col,
+                           lerp(1.05, 1.22, grade)); // saturation
                 half3 sc = saturate(col);
-                col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.24); // S-curve
+                col = lerp(col, sc * sc * (3.0 - 2.0 * sc),
+                           lerp(0.24, 0.36, grade)); // S-curve
 
                 // Height-aware fog with sun inscatter: denser near the
                 // ground, warm glow when looking toward the sun, capped
@@ -277,10 +314,11 @@ Shader "NZone/Diffuse"
                 half sv = saturate(dot(-v, sun));
                 half sv2 = sv * sv;
                 half inscatter = sv2 * sv2 * sv2; // pow6, no pow()
-                half3 fogCol = lerp(half3(0.70, 0.82, 0.90),
-                                    half3(1.0, 0.79, 0.52), inscatter * 0.62);
+                // Richer blue fog, stronger warm sun inscatter.
+                half3 fogCol = lerp(half3(0.62, 0.78, 0.92),
+                                    half3(1.05, 0.80, 0.48), inscatter * 0.78);
                 fogCol = lerp(fogCol, half3(0.98, 0.70, 0.50), _Warmth * 0.85);
-                fogCol = lerp(fogCol, half3(0.62, 0.76, 0.90),
+                fogCol = lerp(fogCol, half3(0.52, 0.72, 0.94),
                               saturate(i.wp.y / 80.0) * 0.35);
                 col = lerp(col, fogCol, min(fogF * 0.88, 0.88));
 

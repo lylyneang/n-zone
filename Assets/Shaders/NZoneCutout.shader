@@ -15,6 +15,11 @@
 // MSAA is off on the Vivo Y21 (GameBootstrap), where it would be a
 // no-op at best. _Macro adds the same world-space patchiness as
 // NZone/Diffuse so canopies vary across the map.
+// Colour-grade upgrade: sun/ambient/grade/fog matched to the new
+// richer NZone/Diffuse scenery grade (golden sun, deep sky-blue
+// hemisphere, exposure 1.16, saturation 1.19, S-curve 0.36) so
+// foliage sits in the same light as the ground; backlit leaf
+// translucency strengthened (wide + tight lobe).
 Shader "NZone/Cutout"
 {
     Properties
@@ -99,13 +104,13 @@ Shader "NZone/Cutout"
                 {
                     float m = (NZNoise(i.wp.xz * 0.045) - 0.5)
                             * _Macro;
-                    albedo *= 1.0 + m * 0.30;
+                    albedo *= 1.0 + m * 0.42;
                     albedo = lerp(albedo,
-                                  albedo * half3(1.08, 1.02, 0.82),
-                                  saturate(m * 1.4));
+                                  albedo * half3(1.11, 1.02, 0.78),
+                                  saturate(m * 1.6));
                     albedo = lerp(albedo,
-                                  albedo * half3(0.88, 1.02, 0.94),
-                                  saturate(-m * 1.4));
+                                  albedo * half3(0.85, 1.04, 0.91),
+                                  saturate(-m * 1.6));
                 }
 
                 float3 viewVec = _WorldSpaceCameraPos - i.wp;
@@ -117,15 +122,18 @@ Shader "NZone/Cutout"
                 float3 sun = normalize(lerp(float3(0.458, 0.814, 0.356), float3(-0.52, 0.34, 0.78), _Warmth));
 
                 half hemiT = n.y * 0.5 + 0.5;
-                half3 ambient = lerp(half3(0.36, 0.31, 0.24),
-                                     half3(0.40, 0.50, 0.64), hemiT);
+                // Same rich hemisphere family as NZone/Diffuse,
+                // lifted a touch so canopies don't go muddy.
+                half3 ambient = lerp(half3(0.38, 0.30, 0.19),
+                                     half3(0.34, 0.47, 0.68), hemiT);
                 ambient = lerp(ambient, lerp(half3(0.42, 0.26, 0.16),
                                              half3(0.22, 0.36, 0.48), hemiT),
                                _Warmth);
                 half ndl = dot(n, sun);
                 half wrap = saturate((ndl + 0.4) / 1.4);
                 half diff = wrap * wrap * (3.0 - 2.0 * wrap);
-                half3 sunCol = lerp(half3(1.08, 0.99, 0.84), half3(1.32, 0.76, 0.46), _Warmth);
+                // Golden sun matched to NZone/Diffuse scenery.
+                half3 sunCol = lerp(half3(1.20, 1.01, 0.74), half3(1.32, 0.76, 0.46), _Warmth);
                 half3 col = albedo * (ambient + sunCol * (diff * 0.68));
 
                 // Waxy leaf sheen (weaker than water/metal via _Specular).
@@ -139,32 +147,44 @@ Shader "NZone/Cutout"
                 half ndv = saturate(dot(n, v));
                 half fres = 1.0 - ndv;
                 fres = fres * fres * fres;
-                col += half3(0.45, 0.62, 0.82) * fres * (0.06 + 0.30 * _Specular);
+                col += half3(0.38, 0.58, 0.88) * fres * (0.06 + 0.30 * _Specular);
 
                 // Backlit translucency: sun shining through the leaf
-                // toward the camera glows warm green.
+                // toward the camera glows warm green. Wide soft lobe
+                // (pow2) for the through-canopy feel plus the tight
+                // pow4 core; both cheap multiplies, no pow().
                 half sv = saturate(dot(-v, sun));
                 half sv2 = sv * sv;
-                col += albedo * half3(1.0, 0.85, 0.55)
-                     * (sv2 * sv2) * saturate(0.35 - ndl) * 0.55;
+                col += albedo * half3(1.05, 0.88, 0.50)
+                     * (sv2 * 0.16 + sv2 * sv2 * 0.70)
+                     * saturate(0.45 - ndl);
 
-                // Same gentle grade as NZone/Diffuse.
-                col *= 1.14;
+                // Same rich scenery grade as NZone/Diffuse
+                // (saturation a touch lower: foliage goes neon
+                // first). _Warmth damps the extra grade so the
+                // lobby foliage keeps its golden-hour look.
+                half grade = 1.0 - _Warmth * 0.35;
+                col *= lerp(1.09, 1.16, grade);
                 half gLum = dot(col, half3(0.299, 0.587, 0.114));
-                col *= lerp(half3(0.97, 1.0, 1.05), half3(1.05, 1.0, 0.93),
+                col *= lerp(lerp(half3(0.985, 1.0, 1.03),
+                                 half3(0.96, 0.99, 1.07), grade),
+                            lerp(half3(1.04, 1.0, 0.94),
+                                 half3(1.07, 1.0, 0.90), grade),
                             saturate(gLum));
-                col = lerp(half3(gLum, gLum, gLum), col, 1.06);
+                col = lerp(half3(gLum, gLum, gLum), col,
+                           lerp(1.05, 1.19, grade));
                 half3 sc = saturate(col);
-                col = lerp(col, sc * sc * (3.0 - 2.0 * sc), 0.30);
+                col = lerp(col, sc * sc * (3.0 - 2.0 * sc),
+                           lerp(0.24, 0.36, grade));
 
                 // Same height fog + sun inscatter as NZone/Diffuse.
                 half fogF = saturate((dist - lerp(48.0, 13.0, _Warmth)) / lerp(240.0, 78.0, _Warmth));
                 fogF = fogF * fogF * (3.0 - 2.0 * fogF);
                 fogF *= lerp(1.08, 0.55, saturate(i.wp.y / 50.0));
                 half inscatter = sv2 * sv2 * sv2;
-                half3 fogCol = lerp(half3(0.70, 0.82, 0.90),
-                                    half3(1.0, 0.79, 0.52), inscatter * 0.62);
-                fogCol = lerp(fogCol, half3(0.62, 0.76, 0.90),
+                half3 fogCol = lerp(half3(0.62, 0.78, 0.92),
+                                    half3(1.05, 0.80, 0.48), inscatter * 0.78);
+                fogCol = lerp(fogCol, half3(0.52, 0.72, 0.94),
                               saturate(i.wp.y / 80.0) * 0.35);
                 fogCol = lerp(fogCol, half3(0.98, 0.70, 0.50), _Warmth * 0.85);
                 col = lerp(col, fogCol, min(fogF * 0.88, 0.88));
