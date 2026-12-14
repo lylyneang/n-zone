@@ -830,6 +830,97 @@ public class MenuUI : MonoBehaviour
         return go;
     }
 
+
+    // Original drawn pictogram (Lyly: buttons must have real
+    // pictures). Built from raycast-off shapes so it can never
+    // steal a touch from its button — only FIRE shoots.
+    GameObject MakePictogram(GameObject parent, string kind,
+                             Vector2 pos, float scale = 1f)
+    {
+        var root = new GameObject("Icon_" + kind);
+        root.transform.SetParent(parent.transform, false);
+        Rect(root, new Vector2(0.5f, 0.5f), pos, Vector2.one);
+        Color w = Color.white;
+        Color gold = AccentGold;
+        Color dark = new Color(0.05f, 0.10f, 0.12f, 1f);
+        void Part(string n, Color c, float x, float y, float sx,
+                  float sy, float rot = 0f, bool circle = false) =>
+            MakeIconPart(root, n, c,
+                new Vector2(x * scale, y * scale),
+                new Vector2(sx * scale, sy * scale), rot, circle);
+        switch (kind)
+        {
+            case "fire": // rifle + muzzle flash + bullet
+                Part("Stock", w, -24, 2, 20, 9, -12);
+                Part("Receiver", w, -4, 6, 34, 11);
+                Part("Barrel", w, 24, 8, 24, 6);
+                Part("Sight", gold, 2, 16, 14, 6);
+                Part("Grip", w, -10, -7, 8, 18, 18);
+                Part("Magazine", gold, 8, -8, 9, 20, -14);
+                Part("Flash", gold, 42, 8, 13, 13, 45);
+                Part("Bullet", gold, 54, 8, 14, 6);
+                break;
+            case "reload": // magazine + circular arrow
+                Part("Magazine", w, -4, -2, 17, 38, -14);
+                Part("MagTop", gold, 1, 18, 20, 8, -14);
+                Part("Bullet1", gold, -12, 24, 6, 13, -14);
+                Part("Bullet2", gold, -2, 26, 6, 13, -14);
+                Part("ArcTop", gold, 14, 20, 22, 6, -28);
+                Part("ArcRight", gold, 25, 2, 6, 24, 12);
+                Part("ArrowHead", gold, 20, -14, 13, 13, 45);
+                break;
+            case "settings": // gear: teeth + ring + hub
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * 45f * Mathf.Deg2Rad;
+                    Part("GearTooth", w, Mathf.Cos(a) * 17f,
+                        Mathf.Sin(a) * 17f, 10, 10, i * 45f);
+                }
+                Part("GearRing", w, 0, 0, 34, 34, 0, true);
+                Part("GearHole", dark, 0, 0, 17, 17, 0, true);
+                Part("GearHub", gold, 0, 0, 8, 8, 0, true);
+                break;
+            case "shop": // shopping bag + handle + coin
+                Part("Bag", w, 0, -6, 34, 32);
+                Part("BagStripe", gold, 0, 4, 34, 7);
+                Part("HandleL", w, -9, 15, 5, 15);
+                Part("HandleR", w, 9, 15, 5, 15);
+                Part("HandleTop", w, 0, 22, 23, 5);
+                Part("Coin", gold, 0, -10, 15, 15, 0, true);
+                break;
+            case "invite": // two people + plus
+            case "friends":
+                Part("HeadA", w, -11, 12, 17, 17, 0, true);
+                Part("BodyA", w, -11, -9, 27, 22, 0, true);
+                Part("HeadB", gold, 13, 9, 14, 14, 0, true);
+                Part("BodyB", gold, 13, -10, 22, 19, 0, true);
+                Part("PlusV", w, 27, 20, 5, 16);
+                Part("PlusH", w, 27, 20, 16, 5);
+                break;
+            case "mail": // envelope + flap
+                Part("Envelope", w, 0, 0, 42, 29);
+                Part("FlapL", gold, -11, 7, 25, 5, -28);
+                Part("FlapR", gold, 11, 7, 25, 5, 28);
+                break;
+            case "wardrobe": // shirt
+                Part("ShirtBody", w, 0, -5, 30, 34);
+                Part("SleeveL", w, -20, 8, 17, 12, 32);
+                Part("SleeveR", w, 20, 8, 17, 12, -32);
+                Part("Collar", gold, 0, 13, 17, 17, 0, true);
+                Part("Stripe", gold, 0, -8, 30, 6);
+                break;
+            case "preset": // adjustment sliders
+                Part("Slider1", w, 0, 15, 42, 5);
+                Part("Slider2", w, 0, 0, 42, 5);
+                Part("Slider3", w, 0, -15, 42, 5);
+                Part("Knob1", gold, -10, 15, 13, 13, 0, true);
+                Part("Knob2", gold, 12, 0, 13, 13, 0, true);
+                Part("Knob3", gold, -3, -15, 13, 13, 0, true);
+                break;
+        }
+        return root;
+    }
+
     // ---------- main menu ----------
 
     // Lobby layout (Lyly reference style language, original
@@ -1035,19 +1126,22 @@ public class MenuUI : MonoBehaviour
         StyleRounded(wardrobeBtn,
             new Color(0.42f, 0.26f, 0.62f, 0.96f),
             new Color(0.22f, 0.12f, 0.38f, 0.96f), GoldTrim);
+        MakePictogram(wardrobeBtn.gameObject, "wardrobe",
+            new Vector2(-54f, 0f), 0.58f);
         var presetBtn = MakeLocalizedButton(menuCanvas, "PresetButton",
             "preset", 21, ButtonDark, new Vector2(0f, 0f),
             new Vector2(254f, 118f), new Vector2(156f, 56f),
             () => OpenLobbyPanel("settings"), 34f);
         StyleRounded(presetBtn, TealTop, TealBottom, SoftTrim);
+        MakePictogram(presetBtn.gameObject, "preset",
+            new Vector2(-54f, 0f), 0.58f);
         inviteButton = MakeLocalizedButton(menuCanvas, "InviteFriendsButton",
             "invite_friends", 25, InviteBottom,
             new Vector2(0f, 0f), new Vector2(164f, 48f),
             new Vector2(312f, 72f), () => OpenLobbyPanel("invite"), 42f);
         StyleRounded(inviteButton, InviteTop, InviteBottom, GoldTrim);
-        MakeText(inviteButton.gameObject, "InviteIcon", "+", 38, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(30f, 2f),
-            new Vector2(46f, 56f));
+        MakePictogram(inviteButton.gameObject, "invite",
+            new Vector2(-122f, 0f), 0.74f);
 
         // BOTTOM-RIGHT stack: missions card, mode card, big PLAY.
         var missions = MakePanelButton(menuCanvas, "MissionsCard",
@@ -1156,9 +1250,8 @@ public class MenuUI : MonoBehaviour
         var btn = MakePanelButton(menuCanvas, name, ButtonDark,
             new Vector2(1f, 1f), new Vector2(xFromRight, -42f),
             new Vector2(76f, 64f), onClick);
-        MakeText(btn.gameObject, "Icon", icon, 25, Color.white,
-            new Vector2(0.5f, 1f), new Vector2(0f, -18f),
-            new Vector2(64f, 32f));
+        MakePictogram(btn.gameObject, key, new Vector2(0f, 13f),
+            0.72f);
         MakeLocalizedLabel(btn.gameObject, "Label", key, 14, Color.white,
             new Vector2(0.5f, 0f), new Vector2(0f, 13f),
             new Vector2(74f, 24f), 19f);
@@ -2301,9 +2394,8 @@ public class MenuUI : MonoBehaviour
             new Color(0.98f, 0.72f, 0.25f, 0.9f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64f, 64f),
             true);
-        MakeText(settingsGO, "HudSettingsGear", "⚙", 34, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 8f),
-            new Vector2(64f, 44f));
+        MakePictogram(settingsGO, "settings",
+            new Vector2(0f, 9f), 0.78f);
         MakeLocalizedLabel(settingsGO, "HudSettingsLabel", "settings",
             13, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -21f), new Vector2(62f, 22f), 16f);
@@ -2683,9 +2775,8 @@ public class MenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), Vector2.zero,
             new Vector2(164f, 164f), true)
             .GetComponent<Image>().raycastTarget = false;
-        MakeText(fireGO, "FireIcon", "◎", 50, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 26f),
-            new Vector2(112f, 64f));
+        MakePictogram(fireGO, "fire", new Vector2(-8f, 27f),
+            1.18f);
         MakeLocalizedLabel(fireGO, "Label", "fire", 28, Color.white,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -35f),
             new Vector2(140f, 50f), 38f);
@@ -2698,9 +2789,8 @@ public class MenuUI : MonoBehaviour
         var reloadGO = MakeCircle(hudCanvas, "ReloadButton", ButtonDark,
             new Vector2(1f, 0f), new Vector2(-272f, 218f),
             new Vector2(82f, 82f));
-        MakeText(reloadGO, "ReloadIcon", "↻", 38, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 9f),
-            new Vector2(82f, 50f));
+        MakePictogram(reloadGO, "reload",
+            new Vector2(0f, 10f), 0.82f);
         MakeLocalizedLabel(reloadGO, "ReloadLabel", "reload", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -26f), new Vector2(80f, 26f), 19f);
@@ -2711,15 +2801,15 @@ public class MenuUI : MonoBehaviour
             new Vector2(1f, 0f), new Vector2(-292f, 102f),
             new Vector2(82f, 82f));
         // Drawn brick-wall pictogram (clearer than a font glyph).
-        MakeIconPart(wallGO, "WallBrick", Color.white,
+        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
             new Vector2(-13f, 22f), new Vector2(22f, 10f));
-        MakeIconPart(wallGO, "WallBrick", Color.white,
+        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
             new Vector2(13f, 22f), new Vector2(22f, 10f));
-        MakeIconPart(wallGO, "WallBrick", Color.white,
+        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
             new Vector2(0f, 9f), new Vector2(24f, 10f));
-        MakeIconPart(wallGO, "WallBrick", Color.white,
+        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
             new Vector2(-13f, -4f), new Vector2(22f, 10f));
-        MakeIconPart(wallGO, "WallBrick", Color.white,
+        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
             new Vector2(13f, -4f), new Vector2(22f, 10f));
         MakeLocalizedLabel(wallGO, "WallLabel", "wall", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
@@ -2736,15 +2826,15 @@ public class MenuUI : MonoBehaviour
             new Color(0.08f, 0.48f, 0.50f, 0.94f),
             new Vector2(0f, 0f), new Vector2(282f, 100f),
             new Vector2(84f, 84f));
-        MakeIconPart(crouchGO, "CrouchHead", Color.white,
+        MakeIconPart(crouchGO, "Icon_CrouchHead", Color.white,
             new Vector2(-15f, 27f), new Vector2(13f, 13f), 0f, true);
-        MakeIconPart(crouchGO, "CrouchBack", Color.white,
+        MakeIconPart(crouchGO, "Icon_CrouchBack", Color.white,
             new Vector2(-5f, 13f), new Vector2(8f, 30f), -38f);
-        MakeIconPart(crouchGO, "CrouchThigh", Color.white,
+        MakeIconPart(crouchGO, "Icon_CrouchThigh", Color.white,
             new Vector2(7f, 0f), new Vector2(32f, 8f));
-        MakeIconPart(crouchGO, "CrouchShin", Color.white,
+        MakeIconPart(crouchGO, "Icon_CrouchShin", Color.white,
             new Vector2(20f, -9f), new Vector2(8f, 20f));
-        MakeIconPart(crouchGO, "CrouchFoot", Color.white,
+        MakeIconPart(crouchGO, "Icon_CrouchFoot", Color.white,
             new Vector2(24f, -18f), new Vector2(18f, 5f));
         MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 15,
             Color.white, new Vector2(0.5f, 0.5f),
@@ -2757,15 +2847,15 @@ public class MenuUI : MonoBehaviour
             new Color(0.38f, 0.30f, 0.72f, 0.94f),
             new Vector2(0f, 0f), new Vector2(282f, 202f),
             new Vector2(84f, 84f));
-        MakeIconPart(proneGO, "ProneHead", Color.white,
+        MakeIconPart(proneGO, "Icon_ProneHead", Color.white,
             new Vector2(-26f, 18f), new Vector2(13f, 13f), 0f, true);
-        MakeIconPart(proneGO, "ProneBody", Color.white,
+        MakeIconPart(proneGO, "Icon_ProneBody", Color.white,
             new Vector2(2f, 12f), new Vector2(48f, 9f), -4f);
-        MakeIconPart(proneGO, "ProneLegs", Color.white,
+        MakeIconPart(proneGO, "Icon_ProneLegs", Color.white,
             new Vector2(28f, 4f), new Vector2(30f, 8f), 12f);
-        MakeIconPart(proneGO, "ProneArm", Color.white,
+        MakeIconPart(proneGO, "Icon_ProneArm", Color.white,
             new Vector2(-14f, -2f), new Vector2(8f, 24f), 25f);
-        MakeIconPart(proneGO, "ProneGround",
+        MakeIconPart(proneGO, "Icon_ProneGround",
             new Color(1f, 1f, 1f, 0.55f),
             new Vector2(0f, -16f), new Vector2(62f, 4f));
         MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 15,
@@ -2785,15 +2875,15 @@ public class MenuUI : MonoBehaviour
             new Vector2(88f, 88f), true)
             .GetComponent<Image>().raycastTarget = false;
         // Scope pictogram: ring + cross lines + centre dot.
-        MakeCircle(snapGO, "SnapScopeRing", Color.white,
+        MakeCircle(snapGO, "Icon_SnapScopeRing", Color.white,
             new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
             new Vector2(40f, 40f), true)
             .GetComponent<Image>().raycastTarget = false;
-        MakeIconPart(snapGO, "SnapCrossH", Color.white,
+        MakeIconPart(snapGO, "Icon_SnapCrossH", Color.white,
             new Vector2(0f, 12f), new Vector2(48f, 4f));
-        MakeIconPart(snapGO, "SnapCrossV", Color.white,
+        MakeIconPart(snapGO, "Icon_SnapCrossV", Color.white,
             new Vector2(0f, 12f), new Vector2(4f, 48f));
-        MakeIconPart(snapGO, "SnapDot",
+        MakeIconPart(snapGO, "Icon_SnapDot",
             new Color(0.96f, 0.16f, 0.10f, 1f),
             new Vector2(0f, 12f), new Vector2(8f, 8f), 0f, true);
         MakeLocalizedLabel(snapGO, "SnapLabel", "snap", 15,
@@ -3001,16 +3091,25 @@ public class MenuUI : MonoBehaviour
         else StyleRounded(b, SlateTop, SlateBottom, SoftTrim);
     }
 
+    // Hold buttons pass the pointer id through, so only the
+    // finger that pressed FIRE/snap can release it; sliding off
+    // the button also releases (no stuck firing).
     static void AddSnapHoldButton(GameObject go, MobileControls mobile)
     {
         if (mobile == null) return;
         var trigger = go.AddComponent<EventTrigger>();
         var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-        down.callback.AddListener(_ => mobile.OnSnapDown());
+        down.callback.AddListener(e =>
+            mobile.OnSnapDown(((PointerEventData)e).pointerId));
         trigger.triggers.Add(down);
         var up = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
-        up.callback.AddListener(_ => mobile.OnSnapUp());
+        up.callback.AddListener(e =>
+            mobile.OnSnapUp(((PointerEventData)e).pointerId));
         trigger.triggers.Add(up);
+        var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        exit.callback.AddListener(e =>
+            mobile.OnSnapUp(((PointerEventData)e).pointerId));
+        trigger.triggers.Add(exit);
     }
 
     static void AddHoldButton(GameObject go, MobileControls mobile)
@@ -3018,10 +3117,16 @@ public class MenuUI : MonoBehaviour
         if (mobile == null) return;
         var trigger = go.AddComponent<EventTrigger>();
         var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-        down.callback.AddListener(_ => mobile.OnFireDown());
+        down.callback.AddListener(e =>
+            mobile.OnFireDown(((PointerEventData)e).pointerId));
         trigger.triggers.Add(down);
         var up = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
-        up.callback.AddListener(_ => mobile.OnFireUp());
+        up.callback.AddListener(e =>
+            mobile.OnFireUp(((PointerEventData)e).pointerId));
         trigger.triggers.Add(up);
+        var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        exit.callback.AddListener(e =>
+            mobile.OnFireUp(((PointerEventData)e).pointerId));
+        trigger.triggers.Add(exit);
     }
 }

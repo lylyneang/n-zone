@@ -23,6 +23,13 @@ public class MobileControls : MonoBehaviour
     public static Vector2 LookDelta { get; private set; }
     public static bool FireHeld { get; private set; }
     public static bool SnapHeld { get; private set; }
+    // True once real/simulated touch input is in use. PlayerController
+    // uses this (plus Application.isMobilePlatform) to disable ALL
+    // legacy desktop mouse/keyboard polling on touch devices: Unity
+    // emulates mouse button 0 from touches, and the default Fire1
+    // axis is mouse 0, so polling it on Android made EVERY tap —
+    // joystick, look drag, stance buttons — shoot (Lyly, v1.5.0).
+    public static bool TouchControlsActive { get; private set; }
     public static bool WallPressed { get; private set; }
     public static float StickMagnitude => MoveStick.magnitude;
     // Hysteresis state: enters run at RunThreshold, leaves only
@@ -40,8 +47,11 @@ public class MobileControls : MonoBehaviour
     public Image runRing;
     public GameObject runLabel;
 
+    const int NoTouchId = -1000000;
     int moveTouchId = -1;
     int lookTouchId = -1;
+    int fireTouchId = NoTouchId;
+    int snapTouchId = NoTouchId;
     Vector2 lookLastPos;
     PlayerController cachedPlayer;
     Vector2 targetStick;          // processed stick the thumb asks for
@@ -51,6 +61,16 @@ public class MobileControls : MonoBehaviour
     Vector2 lastKnobPos = new Vector2(9999f, 9999f);
     float lastRingAlpha = -1f;
     bool lastRunLabel;
+
+    void Awake()
+    {
+        // Never let touches masquerade as mouse input. UI buttons
+        // receive real touch pointer events from the EventSystem;
+        // legacy mouse axes/buttons are desktop-only (see above).
+        Input.simulateMouseWithTouches = false;
+        if (Application.isMobilePlatform)
+            TouchControlsActive = true;
+    }
 
     void Update()
     {
@@ -62,42 +82,105 @@ public class MobileControls : MonoBehaviour
         for (int i = 0; i < Input.touchCount; i++)
         {
             var t = Input.GetTouch(i);
-            if (t.phase == TouchPhase.Began)
-            {
-                if (moveTouchId < 0 && IsJoystickArea(t.position))
-                {
-                    moveTouchId = t.fingerId;
-                    BeginStick(t.position);
-                }
-                else if (lookTouchId < 0)
-                {
-                    lookTouchId = t.fingerId;
-                    lookLastPos = t.position;
-                }
-            }
-            else if (t.fingerId == moveTouchId)
-            {
-                if (t.phase == TouchPhase.Moved ||
-                    t.phase == TouchPhase.Stationary)
-                    UpdateStick(t.position);
-                else if (t.phase == TouchPhase.Ended ||
-                         t.phase == TouchPhase.Canceled)
-                    EndStick();
-            }
-            else if (t.fingerId == lookTouchId)
-            {
-                if (t.phase == TouchPhase.Moved)
-                {
-                    LookDelta = (t.position - lookLastPos) * 0.05f;
-                    lookLastPos = t.position;
-                }
-                else if (t.phase == TouchPhase.Ended ||
-                         t.phase == TouchPhase.Canceled)
-                    lookTouchId = -1;
-            }
+            HandleTouch(t.fingerId, t.phase, t.position);
         }
         SmoothStick();
         if (moveTouchId < 0) ReturnBaseHome();
+    }
+
+    // Single touch router (also driven by the play test with
+    // simulated touches). A finger is claimed by exactly one
+    // control: interactive UI first (FIRE/snap/stance/reload/wall/
+    // settings buttons own their touches via the EventSystem and
+    // are never claimed here), then the joystick, then look-drag.
+    // Returns true when this router claimed/continued the finger.
+    public bool HandleTouch(int fingerId, TouchPhase phase,
+                            Vector2 position)
+    {
+        TouchControlsActive = true;
+        if (phase == TouchPhase.Began)
+        {
+            if (IsPointerOverInteractiveUI(position))
+                return false;
+            if (moveTouchId < 0 && IsJoystickArea(position))
+            {
+                moveTouchId = fingerId;
+                BeginStick(position);
+                return true;
+            }
+            if (lookTouchId < 0)
+            {
+                lookTouchId = fingerId;
+                lookLastPos = position;
+                return true;
+            }
+            return false;
+        }
+        if (fingerId == moveTouchId)
+        {
+            if (phase == TouchPhase.Moved ||
+                phase == TouchPhase.Stationary)
+                UpdateStick(position);
+            else if (phase == TouchPhase.Ended ||
+                     phase == TouchPhase.Canceled)
+                EndStick();
+            return true;
+        }
+        if (fingerId == lookTouchId)
+        {
+            if (phase == TouchPhase.Moved)
+            {
+                LookDelta = (position - lookLastPos) * 0.05f;
+                lookLastPos = position;
+            }
+            else if (phase == TouchPhase.Stationary)
+                lookLastPos = position;
+            else if (phase == TouchPhase.Ended ||
+                     phase == TouchPhase.Canceled)
+                lookTouchId = -1;
+            return true;
+        }
+        return false;
+    }
+
+    // True when the touch starts on an interactive HUD element.
+    // Buttons/EventTriggers own those fingers; the joystick/look
+    // router must not also claim them (that double-claim plus
+    // legacy Fire1 polling made button taps shoot + drag).
+    public bool IsPointerOverInteractiveUI(Vector2 screenPos)
+    {
+        foreach (var b in FindObjectsOfType<Button>())
+        {
+            if (!b.isActiveAndEnabled) continue;
+            var rt = b.transform as RectTransform;
+            if (rt != null && RectTransformUtility
+                    .RectangleContainsScreenPoint(rt, screenPos, null))
+                return true;
+        }
+        foreach (var et in FindObjectsOfType<EventTrigger>())
+        {
+            if (!et.isActiveAndEnabled) continue;
+            var rt = et.transform as RectTransform;
+            if (rt != null && RectTransformUtility
+                    .RectangleContainsScreenPoint(rt, screenPos, null))
+                return true;
+        }
+        return false;
+    }
+
+    // Screen-space centre of a named HUD control (play test /
+    // diagnostics): where a real finger would land on it.
+    public static bool TryGetControlScreenCentre(string objectName,
+                                                 out Vector2 centre)
+    {
+        centre = Vector2.zero;
+        var go = GameObject.Find(objectName);
+        var rt = go != null ? go.transform as RectTransform : null;
+        if (rt == null) return false;
+        Vector3[] corners = new Vector3[4];
+        rt.GetWorldCorners(corners);
+        centre = (corners[0] + corners[2]) * 0.5f;
+        return true;
     }
 
     float CanvasScale() => joystickBase != null
@@ -235,6 +318,7 @@ public class MobileControls : MonoBehaviour
     // zero/mid = not running.
     public void SetStick(Vector2 stick)
     {
+        TouchControlsActive = true;
         targetStick = ProcessStick(stick);
         ApplyStick(targetStick);
     }
@@ -274,6 +358,8 @@ public class MobileControls : MonoBehaviour
         // Never leave a stuck stick/fire/snap behind a disabled HUD.
         moveTouchId = -1;
         lookTouchId = -1;
+        fireTouchId = NoTouchId;
+        snapTouchId = NoTouchId;
         targetStick = Vector2.zero;
         MoveStick = Vector2.zero;
         IsRunning = false;
@@ -289,13 +375,56 @@ public class MobileControls : MonoBehaviour
         RefreshRunVisual();
     }
 
-    // Wired to UI Buttons in the Phnom scene.
-    public void OnFireDown() => FireHeld = true;
-    public void OnFireUp() => FireHeld = false;
-    public void OnWallButton() => WallPressed = true;
-    public void OnSnapDown() => SnapHeld = true;
-    public void OnSnapUp() => SnapHeld = false;
-    public void OnCrouchButton() => Player()?.ToggleCrouch();
-    public void OnProneButton() => Player()?.ToggleProne();
-    public void OnReloadButton() => Player()?.weapon?.StartReload();
+    // Wired to HUD buttons (MenuUI passes the pointer id, so the
+    // exact finger that pressed FIRE/snap is the one that must
+    // release it — another finger ending can never stop or stick
+    // the shot, and no other control can start it).
+    public void OnFireDown(int pointerId = NoTouchId)
+    {
+        TouchControlsActive = true;
+        if (FireHeld && fireTouchId != pointerId) return;
+        fireTouchId = pointerId;
+        FireHeld = true;
+    }
+    public void OnFireUp(int pointerId = NoTouchId)
+    {
+        if (pointerId != NoTouchId && fireTouchId != pointerId)
+            return;
+        fireTouchId = NoTouchId;
+        FireHeld = false;
+    }
+    public void OnWallButton()
+    {
+        TouchControlsActive = true;
+        WallPressed = true;
+    }
+    public void OnSnapDown(int pointerId = NoTouchId)
+    {
+        TouchControlsActive = true;
+        if (SnapHeld && snapTouchId != pointerId) return;
+        snapTouchId = pointerId;
+        SnapHeld = true;
+    }
+    public void OnSnapUp(int pointerId = NoTouchId)
+    {
+        if (pointerId != NoTouchId && snapTouchId != pointerId)
+            return;
+        snapTouchId = NoTouchId;
+        SnapHeld = false;
+    }
+    public void OnCrouchButton()
+    {
+        TouchControlsActive = true;
+        Player()?.ToggleCrouch();
+    }
+    public void OnProneButton()
+    {
+        TouchControlsActive = true;
+        Player()?.ToggleProne();
+    }
+    public void OnReloadButton()
+    {
+        TouchControlsActive = true;
+        Player()?.weapon?.StartReload();
+    }
 }

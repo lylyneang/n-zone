@@ -64,6 +64,9 @@ public class PlayTestRunner : MonoBehaviour
     int killShots, killsBefore, aliveBefore, boxesBeforeKill;
     float killHpStart;
     bool killTestSetup;
+    // v1.6.0 touch-routing test state.
+    int touchStep;
+    int touchAmmo, touchTracers, touchAmmoAfterRelease;
 
     void Start()
     {
@@ -214,6 +217,22 @@ public class PlayTestRunner : MonoBehaviour
                 menu.CloseLobbyPanels();
             }
             Check(shopInside, "shop panel cards fully inside panel");
+            bool lobbyIcons = true;
+            foreach (var pair in new[] {
+                ("ShopButton", "Icon_shop"),
+                ("SettingsButton", "Icon_settings"),
+                ("FriendsButton", "Icon_friends"),
+                ("MailButton", "Icon_mail"),
+                ("WardrobeButton", "Icon_wardrobe"),
+                ("PresetButton", "Icon_preset"),
+                ("InviteFriendsButton", "Icon_invite") })
+            {
+                var btn = GameObject.Find(pair.Item1);
+                lobbyIcons &= btn != null &&
+                    FindDeep(btn.transform, pair.Item2) != null;
+            }
+            Check(lobbyIcons,
+                "lobby buttons have drawn pictogram icons");
             if (hasGraphics)
             {
                 CaptureTo("/tmp/nzone-lobby.png");
@@ -1458,8 +1477,164 @@ public class PlayTestRunner : MonoBehaviour
             Check(crouchOk && pcS != null &&
                   pcS.Stance == PlayerStance.Stand,
                 "crouch toggle on/off back to stand");
-            phase = 36;
+            phase = 39;
+            touchStep = 0;
             phaseT = 0f;
+        }
+        else if (phase == 39 && phaseT > 0.25f)
+        {
+            // v1.6.0 Lyly bug: tapping EVERYWHERE shot bullets.
+            // Simulated fingers prove only FIRE shoots: joystick,
+            // look drag and stance/reload buttons never fire;
+            // simultaneous joystick + FIRE works; release stops.
+            phaseT = 0f;
+            var playerT = GameObject.Find("Player");
+            var pcT = playerT != null
+                ? playerT.GetComponent<PlayerController>() : null;
+            var weaponT = playerT != null
+                ? playerT.GetComponent<WeaponSystem>() : null;
+            var mobileT = FindObjectOfType<MobileControls>();
+            Vector2 joyC = Vector2.zero, proneC = Vector2.zero,
+                crouchC = Vector2.zero, reloadC = Vector2.zero;
+            bool centres =
+                MobileControls.TryGetControlScreenCentre(
+                    "JoystickBase", out joyC) &&
+                MobileControls.TryGetControlScreenCentre(
+                    "ProneButton", out proneC) &&
+                MobileControls.TryGetControlScreenCentre(
+                    "CrouchButton", out crouchC) &&
+                MobileControls.TryGetControlScreenCentre(
+                    "ReloadButton", out reloadC);
+            if (touchStep == 0)
+            {
+                pcT?.SetStance(PlayerStance.Stand);
+                mobileT?.OnSnapUp();
+                mobileT?.OnFireUp();
+                mobileT?.SetStick(Vector2.zero);
+                weaponT?.Equip(WeaponType.AR);
+                touchAmmo = weaponT != null ? weaponT.AmmoInMag : -1;
+                bool claimed = mobileT != null && centres &&
+                    mobileT.HandleTouch(41, TouchPhase.Began, joyC);
+                mobileT?.HandleTouch(41, TouchPhase.Moved,
+                    joyC + new Vector2(0f, 90f));
+                Check(claimed && !MobileControls.FireHeld,
+                    "touch router: joystick finger claimed, not firing");
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-hud-icons.png");
+            }
+            else if (touchStep == 1)
+            {
+                Check(MobileControls.StickMagnitude > 0.2f &&
+                      !MobileControls.FireHeld && weaponT != null &&
+                      weaponT.AmmoInMag == touchAmmo,
+                    $"joystick touch moves, does NOT shoot (ammo {touchAmmo})");
+                mobileT?.HandleTouch(41, TouchPhase.Ended,
+                    joyC + new Vector2(0f, 90f));
+                mobileT?.SetStick(Vector2.zero);
+                Vector2 lookPos = new Vector2(
+                    Screen.width * 0.5f, Screen.height * 0.55f);
+                bool lookClaimed = mobileT != null &&
+                    mobileT.HandleTouch(43, TouchPhase.Began, lookPos);
+                mobileT?.HandleTouch(43, TouchPhase.Moved,
+                    lookPos + new Vector2(70f, 0f));
+                Check(lookClaimed &&
+                      MobileControls.LookDelta.magnitude > 0.1f &&
+                      !MobileControls.FireHeld && weaponT != null &&
+                      weaponT.AmmoInMag == touchAmmo,
+                    "look drag rotates only, does NOT shoot");
+                mobileT?.HandleTouch(43, TouchPhase.Ended,
+                    lookPos + new Vector2(70f, 0f));
+            }
+            else if (touchStep == 2)
+            {
+                bool proneRouted = mobileT != null && centres &&
+                    !mobileT.HandleTouch(44, TouchPhase.Began, proneC);
+                GameObject.Find("ProneButton")?
+                    .GetComponent<Button>()?.onClick.Invoke();
+                bool proneOk = pcT != null &&
+                    pcT.Stance == PlayerStance.Prone &&
+                    !MobileControls.FireHeld && weaponT != null &&
+                    weaponT.AmmoInMag == touchAmmo;
+                bool crouchRouted = mobileT != null && centres &&
+                    !mobileT.HandleTouch(45, TouchPhase.Began, crouchC);
+                GameObject.Find("CrouchButton")?
+                    .GetComponent<Button>()?.onClick.Invoke();
+                bool crouchOk = pcT != null &&
+                    pcT.Stance == PlayerStance.Crouch &&
+                    !MobileControls.FireHeld && weaponT != null &&
+                    weaponT.AmmoInMag == touchAmmo;
+                bool reloadRouted = mobileT != null && centres &&
+                    !mobileT.HandleTouch(46, TouchPhase.Began, reloadC);
+                GameObject.Find("ReloadButton")?
+                    .GetComponent<Button>()?.onClick.Invoke();
+                Check(proneRouted && proneOk && crouchRouted &&
+                      crouchOk && reloadRouted &&
+                      !MobileControls.FireHeld && weaponT != null &&
+                      weaponT.AmmoInMag == touchAmmo,
+                    "prone/crouch/reload taps do their own action, never shoot");
+                GameObject.Find("CrouchButton")?
+                    .GetComponent<Button>()?.onClick.Invoke();
+            }
+            else if (touchStep == 3)
+            {
+                weaponT?.Equip(WeaponType.AR);
+                touchAmmo = weaponT != null ? weaponT.AmmoInMag : -1;
+                touchTracers = WeaponFx.PlayerTracersSpawned;
+                mobileT?.HandleTouch(41, TouchPhase.Began, joyC);
+                mobileT?.HandleTouch(41, TouchPhase.Moved,
+                    joyC + new Vector2(0f, 90f));
+                mobileT?.OnFireDown(42);
+                Check(MobileControls.FireHeld &&
+                      MobileControls.TouchControlsActive,
+                    "simultaneous joystick + FIRE fingers both held");
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-hud-fire.png");
+            }
+            else if (touchStep == 4)
+            {
+                bool shot = weaponT != null &&
+                    weaponT.AmmoInMag < touchAmmo &&
+                    WeaponFx.PlayerTracersSpawned > touchTracers;
+                Check(shot && MobileControls.StickMagnitude > 0.2f,
+                    $"FIRE button shoots while joystick held (ammo {touchAmmo} -> {(weaponT != null ? weaponT.AmmoInMag : -1)}, tracer spawned)");
+                mobileT?.OnFireUp(999); // wrong finger: must not stop
+                bool wrongReleaseIgnored = MobileControls.FireHeld;
+                mobileT?.OnFireUp(42);  // owning finger releases
+                touchAmmoAfterRelease = weaponT != null
+                    ? weaponT.AmmoInMag : -1;
+                mobileT?.HandleTouch(41, TouchPhase.Ended,
+                    joyC + new Vector2(0f, 90f));
+                mobileT?.SetStick(Vector2.zero);
+                Check(wrongReleaseIgnored &&
+                      !MobileControls.FireHeld,
+                    "FIRE release by owning finger stops shooting");
+            }
+            else if (touchStep == 5)
+            {
+                Check(!MobileControls.FireHeld && weaponT != null &&
+                      weaponT.AmmoInMag == touchAmmoAfterRelease,
+                    "no stuck firing after FIRE release");
+                bool icons = true;
+                foreach (var pair in new[] {
+                    ("FireButton", "Icon_fire"),
+                    ("ReloadButton", "Icon_reload"),
+                    ("WallButton", "Icon_WallBrick"),
+                    ("CrouchButton", "Icon_CrouchHead"),
+                    ("ProneButton", "Icon_ProneHead"),
+                    ("SnapButton", "Icon_SnapScopeRing"),
+                    ("HudSettingsButton", "Icon_settings") })
+                {
+                    var btn = GameObject.Find(pair.Item1);
+                    icons &= btn != null &&
+                        FindDeep(btn.transform, pair.Item2) != null;
+                }
+                Check(icons,
+                    "in-game buttons have drawn pictogram icons");
+                phase = 36;
+            }
+            touchStep++;
         }
         else if (phase == 36 && !killTestSetup)
         {

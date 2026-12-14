@@ -108,10 +108,20 @@ public class PlayerController : MonoBehaviour
     {
         if (GameManager.Instance != null && GameManager.Instance.State != MatchState.Playing) return;
 
+        // Touch devices: ONLY MobileControls/HUD buttons drive
+        // the player. Legacy desktop polling must stay off there:
+        // Unity emulates mouse 0 from touches and Fire1 = mouse 0,
+        // so Input.GetButton("Fire1") made every tap shoot
+        // (Lyly, v1.5.0). Desktop keeps WASD/mouse as before.
+        bool desktopInput = !Application.isMobilePlatform &&
+                            !MobileControls.TouchControlsActive;
         // Stance keys (desktop) + snap aim (RMB / SNAP button).
-        if (Input.GetKeyDown(KeyCode.C)) ToggleCrouch();
-        if (Input.GetKeyDown(KeyCode.Z)) ToggleProne();
-        IsSnapping = Input.GetMouseButton(1) || MobileControls.SnapHeld;
+        if (desktopInput && Input.GetKeyDown(KeyCode.C))
+            ToggleCrouch();
+        if (desktopInput && Input.GetKeyDown(KeyCode.Z))
+            ToggleProne();
+        IsSnapping = (desktopInput && Input.GetMouseButton(1)) ||
+                     MobileControls.SnapHeld;
         if (IsSnapping && !wasSnapping) SnapToEnemy();
         wasSnapping = IsSnapping;
         // Smooth stance blend (research §4.2 timings: crouch
@@ -169,8 +179,10 @@ public class PlayerController : MonoBehaviour
         // Look: mouse on desktop, drag-to-look from MobileControls on phone.
         float sens = mouseSensitivity *
                      Mathf.Lerp(1f, 0.45f, AdsAmount);
-        float lookX = Input.GetAxis("Mouse X") + MobileControls.LookDelta.x;
-        float lookY = Input.GetAxis("Mouse Y") + MobileControls.LookDelta.y;
+        float lookX = (desktopInput ? Input.GetAxis("Mouse X") : 0f) +
+                      MobileControls.LookDelta.x;
+        float lookY = (desktopInput ? Input.GetAxis("Mouse Y") : 0f) +
+                      MobileControls.LookDelta.y;
         pitch = Mathf.Clamp(pitch - lookY * sens, -80f, 80f);
         transform.Rotate(0f, lookX * sens, 0f);
         if (cam != null)
@@ -219,15 +231,19 @@ public class PlayerController : MonoBehaviour
         // so run speed never triggered and the backpedal cap never
         // applied; the RUN ring showed while only walking).
         Vector2 stick = MobileControls.MoveStick;
-        Vector3 input = new Vector3(Input.GetAxis("Horizontal") + stick.x, 0f,
-                                     Input.GetAxis("Vertical") + stick.y);
+        Vector3 input = new Vector3(
+            (desktopInput ? Input.GetAxis("Horizontal") : 0f) + stick.x,
+            0f,
+            (desktopInput ? Input.GetAxis("Vertical") : 0f) + stick.y);
         input = Vector3.ClampMagnitude(input, 1f);
         float mag = input.magnitude;
         MoveInputMagnitude = mag;
         float forwardness = mag > 0.001f ? input.z / mag : 0f;
-        bool shiftHeld = Input.GetKey(KeyCode.LeftShift) ||
-                         Input.GetKey(KeyCode.RightShift);
-        bool firingHeld = Input.GetButton("Fire1") ||
+        bool shiftHeld = desktopInput &&
+            (Input.GetKey(KeyCode.LeftShift) ||
+             Input.GetKey(KeyCode.RightShift));
+        bool firingHeld = (desktopInput &&
+                           Input.GetButton("Fire1")) ||
                           MobileControls.FireHeld;
         // Run intent: joystick outer ring (same threshold as the
         // RUN ring/label) or Shift. Hysteresis on the ring so the
@@ -339,7 +355,8 @@ public class PlayerController : MonoBehaviour
         if (controller.isGrounded && velocity.y < 0f)
             velocity.y = -Mathf.Min(2f + CurrentSpeed * 0.3f, 4.5f);
         velocity.y -= 20f * Time.deltaTime;
-        if (controller.isGrounded && Input.GetButtonDown("Jump") &&
+        if (controller.isGrounded && desktopInput &&
+            Input.GetButtonDown("Jump") &&
             Stance == PlayerStance.Stand) velocity.y = jumpForce;
         Vector3 preMovePos = transform.position;
         // Substep at low frame rates (Y21 at 30 fps: sprint step
@@ -390,15 +407,18 @@ public class PlayerController : MonoBehaviour
             velocity.y = 0f;
         }
 
-        // Fire / reload / wall.
-        if ((Input.GetButton("Fire1") || MobileControls.FireHeld) && weapon != null)
+        // Fire / reload / wall. On touch, MobileControls.FireHeld
+        // (the FIRE button's own finger) is the ONLY way to shoot.
+        if (firingHeld && weapon != null)
         {
             Vector3 origin = cam != null ? cam.transform.position : transform.position + Vector3.up * 1.6f;
             Vector3 dir = cam != null ? cam.transform.forward : transform.forward;
             weapon.TryFire(origin, dir);
         }
-        if (Input.GetKeyDown(KeyCode.R)) weapon?.StartReload();
-        if (Input.GetKeyDown(KeyCode.Q) || MobileControls.WallPressed) DeployWall();
+        if (desktopInput && Input.GetKeyDown(KeyCode.R))
+            weapon?.StartReload();
+        if ((desktopInput && Input.GetKeyDown(KeyCode.Q)) ||
+            MobileControls.WallPressed) DeployWall();
     }
 
     // Snap-aim: on entering snap, rotate toward a visible enemy
