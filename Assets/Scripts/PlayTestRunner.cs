@@ -228,11 +228,15 @@ public class PlayTestRunner : MonoBehaviour
                 ("InviteFriendsButton", "Icon_invite") })
             {
                 var btn = GameObject.Find(pair.Item1);
-                lobbyIcons &= btn != null &&
-                    FindDeep(btn.transform, pair.Item2) != null;
+                var iconT = btn != null
+                    ? FindDeep(btn.transform, pair.Item2) : null;
+                var iconImg = iconT != null
+                    ? iconT.GetComponent<Image>() : null;
+                lobbyIcons &= iconImg != null &&
+                    iconImg.sprite != null && !iconImg.raycastTarget;
             }
             Check(lobbyIcons,
-                "lobby buttons have drawn pictogram icons");
+                "lobby buttons have real rendered icon sprites");
             if (hasGraphics)
             {
                 CaptureTo("/tmp/nzone-lobby.png");
@@ -1620,18 +1624,23 @@ public class PlayTestRunner : MonoBehaviour
                 foreach (var pair in new[] {
                     ("FireButton", "Icon_fire"),
                     ("ReloadButton", "Icon_reload"),
-                    ("WallButton", "Icon_WallBrick"),
-                    ("CrouchButton", "Icon_CrouchHead"),
-                    ("ProneButton", "Icon_ProneHead"),
-                    ("SnapButton", "Icon_SnapScopeRing"),
+                    ("WallButton", "Icon_wall"),
+                    ("CrouchButton", "Icon_crouch"),
+                    ("ProneButton", "Icon_prone"),
+                    ("SnapButton", "Icon_snap"),
                     ("HudSettingsButton", "Icon_settings") })
                 {
                     var btn = GameObject.Find(pair.Item1);
-                    icons &= btn != null &&
-                        FindDeep(btn.transform, pair.Item2) != null;
+                    var iconT = btn != null
+                        ? FindDeep(btn.transform, pair.Item2) : null;
+                    var iconImg = iconT != null
+                        ? iconT.GetComponent<Image>() : null;
+                    icons &= iconImg != null &&
+                        iconImg.sprite != null &&
+                        !iconImg.raycastTarget;
                 }
                 Check(icons,
-                    "in-game buttons have drawn pictogram icons");
+                    "in-game buttons have real rendered icon sprites");
                 phase = 36;
             }
             touchStep++;

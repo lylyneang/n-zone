@@ -921,6 +921,47 @@ public class MenuUI : MonoBehaviour
         return root;
     }
 
+
+    // Real rendered button picture (v1.7.0): Lyly rejected the
+    // flat drawn pictograms ("ប៊ូតុង មិនដូចពិតសោះ" — buttons
+    // don't look real at all). Icons are now renders of the
+    // actual game subjects (heroes in prone/crouch stance, the
+    // detailed rifle, built 3D props) baked to sprites under
+    // Resources/ButtonIcons by IconRenderRunner +
+    // Tools/finish_button_icons.py. Raycast off, so a picture
+    // can never steal a touch — only FIRE shoots. Falls back
+    // to the drawn pictogram if a sprite is ever missing.
+    static readonly System.Collections.Generic.Dictionary<string, Sprite>
+        buttonIconCache =
+            new System.Collections.Generic.Dictionary<string, Sprite>();
+
+    GameObject MakeRealIcon(GameObject parent, string kind,
+                            Vector2 pos, float size)
+    {
+        if (!buttonIconCache.TryGetValue(kind, out var sprite))
+        {
+            var tex = Resources.Load<Texture2D>(
+                "ButtonIcons/icon_" + kind);
+            sprite = tex != null
+                ? Sprite.Create(tex,
+                    new Rect(0, 0, tex.width, tex.height),
+                    new Vector2(0.5f, 0.5f), 100f)
+                : null;
+            buttonIconCache[kind] = sprite;
+        }
+        if (sprite == null)
+            return MakePictogram(parent, kind, pos, size / 72f);
+        var go = new GameObject("Icon_" + kind);
+        go.transform.SetParent(parent.transform, false);
+        Rect(go, new Vector2(0.5f, 0.5f), pos,
+             new Vector2(size, size));
+        var img = go.AddComponent<Image>();
+        img.sprite = sprite;
+        img.preserveAspect = true;
+        img.raycastTarget = false;
+        return go;
+    }
+
     // ---------- main menu ----------
 
     // Lobby layout (Lyly reference style language, original
@@ -1126,22 +1167,22 @@ public class MenuUI : MonoBehaviour
         StyleRounded(wardrobeBtn,
             new Color(0.42f, 0.26f, 0.62f, 0.96f),
             new Color(0.22f, 0.12f, 0.38f, 0.96f), GoldTrim);
-        MakePictogram(wardrobeBtn.gameObject, "wardrobe",
-            new Vector2(-54f, 0f), 0.58f);
+        MakeRealIcon(wardrobeBtn.gameObject, "wardrobe",
+            new Vector2(-56f, 0f), 48f);
         var presetBtn = MakeLocalizedButton(menuCanvas, "PresetButton",
             "preset", 21, ButtonDark, new Vector2(0f, 0f),
             new Vector2(254f, 118f), new Vector2(156f, 56f),
             () => OpenLobbyPanel("settings"), 34f);
         StyleRounded(presetBtn, TealTop, TealBottom, SoftTrim);
-        MakePictogram(presetBtn.gameObject, "preset",
-            new Vector2(-54f, 0f), 0.58f);
+        MakeRealIcon(presetBtn.gameObject, "preset",
+            new Vector2(-56f, 0f), 48f);
         inviteButton = MakeLocalizedButton(menuCanvas, "InviteFriendsButton",
             "invite_friends", 25, InviteBottom,
             new Vector2(0f, 0f), new Vector2(164f, 48f),
             new Vector2(312f, 72f), () => OpenLobbyPanel("invite"), 42f);
         StyleRounded(inviteButton, InviteTop, InviteBottom, GoldTrim);
-        MakePictogram(inviteButton.gameObject, "invite",
-            new Vector2(-122f, 0f), 0.74f);
+        MakeRealIcon(inviteButton.gameObject, "invite",
+            new Vector2(-126f, 0f), 62f);
 
         // BOTTOM-RIGHT stack: missions card, mode card, big PLAY.
         var missions = MakePanelButton(menuCanvas, "MissionsCard",
@@ -1250,8 +1291,8 @@ public class MenuUI : MonoBehaviour
         var btn = MakePanelButton(menuCanvas, name, ButtonDark,
             new Vector2(1f, 1f), new Vector2(xFromRight, -42f),
             new Vector2(76f, 64f), onClick);
-        MakePictogram(btn.gameObject, key, new Vector2(0f, 13f),
-            0.72f);
+        MakeRealIcon(btn.gameObject, key, new Vector2(0f, 11f),
+            54f);
         MakeLocalizedLabel(btn.gameObject, "Label", key, 14, Color.white,
             new Vector2(0.5f, 0f), new Vector2(0f, 13f),
             new Vector2(74f, 24f), 19f);
@@ -2394,8 +2435,8 @@ public class MenuUI : MonoBehaviour
             new Color(0.98f, 0.72f, 0.25f, 0.9f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64f, 64f),
             true);
-        MakePictogram(settingsGO, "settings",
-            new Vector2(0f, 9f), 0.78f);
+        MakeRealIcon(settingsGO, "settings",
+            new Vector2(0f, 8f), 46f);
         MakeLocalizedLabel(settingsGO, "HudSettingsLabel", "settings",
             13, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -21f), new Vector2(62f, 22f), 16f);
@@ -2775,8 +2816,8 @@ public class MenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), Vector2.zero,
             new Vector2(164f, 164f), true)
             .GetComponent<Image>().raycastTarget = false;
-        MakePictogram(fireGO, "fire", new Vector2(-8f, 27f),
-            1.18f);
+        MakeRealIcon(fireGO, "fire", new Vector2(0f, 24f),
+            152f);
         MakeLocalizedLabel(fireGO, "Label", "fire", 28, Color.white,
             new Vector2(0.5f, 0.5f), new Vector2(0f, -35f),
             new Vector2(140f, 50f), 38f);
@@ -2789,8 +2830,8 @@ public class MenuUI : MonoBehaviour
         var reloadGO = MakeCircle(hudCanvas, "ReloadButton", ButtonDark,
             new Vector2(1f, 0f), new Vector2(-272f, 218f),
             new Vector2(82f, 82f));
-        MakePictogram(reloadGO, "reload",
-            new Vector2(0f, 10f), 0.82f);
+        MakeRealIcon(reloadGO, "reload",
+            new Vector2(0f, 9f), 74f);
         MakeLocalizedLabel(reloadGO, "ReloadLabel", "reload", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -26f), new Vector2(80f, 26f), 19f);
@@ -2800,17 +2841,7 @@ public class MenuUI : MonoBehaviour
         var wallGO = MakeCircle(hudCanvas, "WallButton", ButtonDark,
             new Vector2(1f, 0f), new Vector2(-292f, 102f),
             new Vector2(82f, 82f));
-        // Drawn brick-wall pictogram (clearer than a font glyph).
-        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
-            new Vector2(-13f, 22f), new Vector2(22f, 10f));
-        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
-            new Vector2(13f, 22f), new Vector2(22f, 10f));
-        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
-            new Vector2(0f, 9f), new Vector2(24f, 10f));
-        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
-            new Vector2(-13f, -4f), new Vector2(22f, 10f));
-        MakeIconPart(wallGO, "Icon_WallBrick", Color.white,
-            new Vector2(13f, -4f), new Vector2(22f, 10f));
+        MakeRealIcon(wallGO, "wall", new Vector2(0f, 9f), 66f);
         MakeLocalizedLabel(wallGO, "WallLabel", "wall", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -26f), new Vector2(80f, 26f), 19f);
@@ -2826,16 +2857,7 @@ public class MenuUI : MonoBehaviour
             new Color(0.08f, 0.48f, 0.50f, 0.94f),
             new Vector2(0f, 0f), new Vector2(282f, 100f),
             new Vector2(84f, 84f));
-        MakeIconPart(crouchGO, "Icon_CrouchHead", Color.white,
-            new Vector2(-15f, 27f), new Vector2(13f, 13f), 0f, true);
-        MakeIconPart(crouchGO, "Icon_CrouchBack", Color.white,
-            new Vector2(-5f, 13f), new Vector2(8f, 30f), -38f);
-        MakeIconPart(crouchGO, "Icon_CrouchThigh", Color.white,
-            new Vector2(7f, 0f), new Vector2(32f, 8f));
-        MakeIconPart(crouchGO, "Icon_CrouchShin", Color.white,
-            new Vector2(20f, -9f), new Vector2(8f, 20f));
-        MakeIconPart(crouchGO, "Icon_CrouchFoot", Color.white,
-            new Vector2(24f, -18f), new Vector2(18f, 5f));
+        MakeRealIcon(crouchGO, "crouch", new Vector2(0f, 8f), 74f);
         MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 15,
             Color.white, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -31f), new Vector2(82f, 24f), 18f);
@@ -2847,17 +2869,7 @@ public class MenuUI : MonoBehaviour
             new Color(0.38f, 0.30f, 0.72f, 0.94f),
             new Vector2(0f, 0f), new Vector2(282f, 202f),
             new Vector2(84f, 84f));
-        MakeIconPart(proneGO, "Icon_ProneHead", Color.white,
-            new Vector2(-26f, 18f), new Vector2(13f, 13f), 0f, true);
-        MakeIconPart(proneGO, "Icon_ProneBody", Color.white,
-            new Vector2(2f, 12f), new Vector2(48f, 9f), -4f);
-        MakeIconPart(proneGO, "Icon_ProneLegs", Color.white,
-            new Vector2(28f, 4f), new Vector2(30f, 8f), 12f);
-        MakeIconPart(proneGO, "Icon_ProneArm", Color.white,
-            new Vector2(-14f, -2f), new Vector2(8f, 24f), 25f);
-        MakeIconPart(proneGO, "Icon_ProneGround",
-            new Color(1f, 1f, 1f, 0.55f),
-            new Vector2(0f, -16f), new Vector2(62f, 4f));
+        MakeRealIcon(proneGO, "prone", new Vector2(0f, 8f), 80f);
         MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 15,
             Color.white, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -31f), new Vector2(82f, 24f), 18f);
@@ -2874,18 +2886,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), Vector2.zero,
             new Vector2(88f, 88f), true)
             .GetComponent<Image>().raycastTarget = false;
-        // Scope pictogram: ring + cross lines + centre dot.
-        MakeCircle(snapGO, "Icon_SnapScopeRing", Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 12f),
-            new Vector2(40f, 40f), true)
-            .GetComponent<Image>().raycastTarget = false;
-        MakeIconPart(snapGO, "Icon_SnapCrossH", Color.white,
-            new Vector2(0f, 12f), new Vector2(48f, 4f));
-        MakeIconPart(snapGO, "Icon_SnapCrossV", Color.white,
-            new Vector2(0f, 12f), new Vector2(4f, 48f));
-        MakeIconPart(snapGO, "Icon_SnapDot",
-            new Color(0.96f, 0.16f, 0.10f, 1f),
-            new Vector2(0f, 12f), new Vector2(8f, 8f), 0f, true);
+        MakeRealIcon(snapGO, "snap", new Vector2(0f, 10f), 68f);
         MakeLocalizedLabel(snapGO, "SnapLabel", "snap", 15,
             Color.white, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -31f), new Vector2(86f, 24f), 18f);
