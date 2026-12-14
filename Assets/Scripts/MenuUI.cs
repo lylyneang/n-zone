@@ -1539,6 +1539,18 @@ public class MenuUI : MonoBehaviour
                      "PresetButton", "InviteFriendsButton",
                      "FriendsButton", "SettingsButton" })
             Refit(n);
+        // Inventory (complete-lobby pass): 5th left-column
+        // button, same uniform size, opens the shop/items panel.
+        var inventoryBtn = MakeLocalizedButton(menuCanvas,
+            "InventoryButton", "inventory", 21, ButtonDark,
+            new Vector2(0f, 0.5f), new Vector2(138f, -144f),
+            colSize, () => OpenLobbyPanel("shop"), 34f);
+        StyleRounded(inventoryBtn,
+            new Color(0.10f, 0.42f, 0.48f, 0.96f),
+            new Color(0.04f, 0.20f, 0.26f, 0.96f), GoldTrim);
+        MakeRealIcon(inventoryBtn.gameObject, "wardrobe",
+            new Vector2(-88f, 0f), 48f);
+        Refit("InventoryButton");
         // Event banner contents into 252x64.
         var bannerT = menuCanvas.transform.Find("EventBanner");
         if (bannerT != null)
@@ -1629,18 +1641,18 @@ public class MenuUI : MonoBehaviour
         heroPortraits.Clear();
         heroPictures.Clear();
         heroSelectedMarks.Clear();
-        string[] heroNames = { "Lyfa", "Roby", "Tongfa" };
+        string[] heroNames = { "Lyfa", "Roby", "Tongfa", "Bot20" };
         string[] heroKeys = { "char_lyfa", "char_roby",
-            "char_tongfa" };
+            "char_tongfa", "char_bot20" };
         string[] heroPics = { "hero_lyfa", "hero_roby",
-            "hero_tongfa" };
-        for (int i = 0; i < 3; i++)
+            "hero_tongfa", "hero_bot20" };
+        for (int i = 0; i < 4; i++)
         {
             int idx = i;
             var btn = MakePanelButton(menuCanvas,
                 "HeroPortrait" + i, ButtonDark,
                 new Vector2(0.5f, 0f),
-                new Vector2(60f + (i - 1) * 156f, 66f),
+                new Vector2(60f + (i - 1.5f) * 156f, 66f),
                 new Vector2(140f, 116f), () => SelectHero(idx));
             StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
             heroPortraits.Add(btn.GetComponent<Image>());
@@ -4176,7 +4188,9 @@ public class MenuUI : MonoBehaviour
     {
         if (lobbyStage == null || characterSelect == null ||
             characterSelect.Selected == null) return;
-        if (lobbyHero != null) Destroy(lobbyHero);
+        // Immediate: deferred Destroy left the previous hero
+        // visible for a frame in front of the Bot20 picture.
+        if (lobbyHero != null) DestroyImmediate(lobbyHero);
         var data = characterSelect.Selected;
         lobbyHero = HeroFactory.Build(data, "LobbyHero_" + data.characterName, true);
         lobbyHero.transform.SetParent(lobbyStage.transform, false);
@@ -4208,6 +4222,39 @@ public class MenuUI : MonoBehaviour
                 mats[i] = clone;
             }
             rend.sharedMaterials = mats;
+        }
+        // TRIAL: Bot 20 realistic full-body picture centre-stage
+        // in the lobby (3D body hidden here only; gameplay model
+        // unchanged). Other heroes keep their 3D lobby model.
+        var oldPic = lobbyStage.transform.Find("Bot20LobbyPicture");
+        if (oldPic != null) DestroyImmediate(oldPic.gameObject);
+        if (data.characterName == "Bot20")
+        {
+            // Fully deactivate: renderer.enabled=false alone left
+            // the 3D model visible in front of the picture.
+            lobbyHero.SetActive(false);
+            var picTex = Resources.Load<Texture2D>("hero_bot20_full");
+            if (picTex != null)
+            {
+                var quad = new GameObject("Bot20LobbyPicture");
+                quad.transform.SetParent(lobbyStage.transform, false);
+                quad.transform.localPosition = new Vector3(0f, 1.06f, 3.10f);
+                quad.transform.localRotation = Quaternion.identity;
+                quad.AddComponent<MeshFilter>().sharedMesh =
+                    MeshGen.Quad(0.96f, 2.12f); // 580x1280 cutout aspect
+                var qr = quad.AddComponent<MeshRenderer>();
+                var template = Resources.Load<Material>("NZoneTransparent");
+                if (template != null)
+                {
+                    var mat = new Material(template)
+                        { name = "Bot20LobbyPictureMat", color = Color.white };
+                    mat.mainTexture = picTex;
+                    qr.sharedMaterial = mat;
+                }
+                qr.shadowCastingMode =
+                    UnityEngine.Rendering.ShadowCastingMode.Off;
+                qr.receiveShadows = false;
+            }
         }
         LobbyHeroName = data.characterName;
         lobbyHeroDriver = lobbyHero.GetComponent<HeroAnimatorDriver>();

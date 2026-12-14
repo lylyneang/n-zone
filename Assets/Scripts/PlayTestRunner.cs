@@ -140,6 +140,46 @@ public class PlayTestRunner : MonoBehaviour
         Debug.Log("PLAYTEST screenshot captured " + path);
     }
 
+    // Complete-lobby proof: render camera + menu UI together
+    // at 1920x1080. MenuCanvas is ScreenSpaceOverlay (invisible
+    // to a camera RenderTexture), so switch it to
+    // ScreenSpaceCamera for one render, then restore.
+    void CaptureLobbyComplete(string path)
+    {
+        var cam = Camera.main;
+        var canvasGo = GameObject.Find("MenuCanvas");
+        if (cam == null || canvasGo == null) return;
+        var canvas = canvasGo.GetComponent<Canvas>();
+        var prevMode = canvas.renderMode;
+        var prevCam = canvas.worldCamera;
+        var prevPlane = canvas.planeDistance;
+        var prevAspect = cam.aspect;
+        var prevTarget = cam.targetTexture;
+        var prevActive = RenderTexture.active;
+        canvas.renderMode = RenderMode.ScreenSpaceCamera;
+        canvas.worldCamera = cam;
+        canvas.planeDistance = 1f;
+        cam.aspect = 16f / 9f;
+        var rt = new RenderTexture(1920, 1080, 24);
+        cam.targetTexture = rt;
+        Canvas.ForceUpdateCanvases();
+        cam.Render();
+        RenderTexture.active = rt;
+        var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
+        tex.Apply();
+        File.WriteAllBytes(path, tex.EncodeToPNG());
+        cam.targetTexture = prevTarget;
+        cam.aspect = prevAspect;
+        RenderTexture.active = prevActive;
+        canvas.renderMode = prevMode;
+        canvas.worldCamera = prevCam;
+        canvas.planeDistance = prevPlane;
+        Destroy(tex);
+        Destroy(rt);
+        Debug.Log("PLAYTEST complete lobby captured " + path);
+    }
+
     void Update()
     {
         t += Time.deltaTime;
@@ -867,6 +907,16 @@ public class PlayTestRunner : MonoBehaviour
             }
             if (hasGraphics)
             {
+                // Bot 20 lobby picture proof: transparent cutout,
+                // 3D model hidden, no black rectangle.
+                if (menu != null)
+                {
+                    menu.SelectHero(3);
+                    CaptureTo("/home/hatch/workspace/nzone-trial-lobby-bot20-fixed.png");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-trial-lobby-complete.png");
+                    menu.SelectHero(0);
+                }
                 CaptureTo("/tmp/nzone-lobby.png");
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-ui.png");
             }
@@ -1428,9 +1478,9 @@ public class PlayTestRunner : MonoBehaviour
                         DestroyImmediate(probe);
                     }
                 }
-                Check(rosterSel != null && rosterSel.characters.Count == 3 &&
+                Check(rosterSel != null && rosterSel.characters.Count == 4 &&
                       rosterSel.BotRoster().Count == 5,
-                    $"3 selectable heroes Lyfa/Roby/Tongfa + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
+                    $"4 selectable heroes Lyfa/Roby/Tongfa/Bot20 + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
                 Check(heroCount == 10 && heroesWithGear == 10,
                     $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
                 // Sculpted factory: all six slots build with their

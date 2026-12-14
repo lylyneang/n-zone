@@ -38,21 +38,6 @@ public static class BuildScript
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
-        // CI OOM fix (2026-12-14): clang was Killed (exit 137)
-        // compiling the huge MenuUI IL2CPP chunk at Master
-        // optimisation on the 7 GB GitHub runner, twice.
-        // Debug (-O0) + OptimizeSize: Release/-Os still OOM-killed
-        // clang on this chunk (run 49298355275), -O0 uses far
-        // less compiler memory. TODO restore Release after
-        // splitting MenuUI into smaller classes.
-        // gameplay performance on the Y21 is unaffected in
-        // practice for this game.
-        PlayerSettings.SetIl2CppCompilerConfiguration(
-            BuildTargetGroup.Android,
-            Il2CppCompilerConfiguration.Debug);
-        PlayerSettings.SetIl2CppCodeGeneration(
-            UnityEditor.Build.NamedBuildTarget.Android,
-            UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.allowedAutorotateToPortrait = false;
         PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -109,21 +94,6 @@ public static class BuildScript
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
-        // CI OOM fix (2026-12-14): clang was Killed (exit 137)
-        // compiling the huge MenuUI IL2CPP chunk at Master
-        // optimisation on the 7 GB GitHub runner, twice.
-        // Debug (-O0) + OptimizeSize: Release/-Os still OOM-killed
-        // clang on this chunk (run 49298355275), -O0 uses far
-        // less compiler memory. TODO restore Release after
-        // splitting MenuUI into smaller classes.
-        // gameplay performance on the Y21 is unaffected in
-        // practice for this game.
-        PlayerSettings.SetIl2CppCompilerConfiguration(
-            BuildTargetGroup.Android,
-            Il2CppCompilerConfiguration.Debug);
-        PlayerSettings.SetIl2CppCodeGeneration(
-            UnityEditor.Build.NamedBuildTarget.Android,
-            UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.allowedAutorotateToPortrait = false;
         PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;

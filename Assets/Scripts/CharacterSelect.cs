@@ -59,6 +59,17 @@ public class CharacterSelect : MonoBehaviour
             vest: new Color(0.32f, 0.38f, 0.22f), boot: new Color(0.13f, 0.12f, 0.10f),
             headgear: Headgear.Cap, jacket: new Color(0.32f, 0.38f, 0.22f), scarf: new Color(0.62f, 0.22f, 0.20f),
             heroAsset: "Dara", defaultOutfit: "olive_military"));
+        // TRIAL (separate copy only): Bot 20 realistic human —
+        // older bearded man, grey tactical jacket, black cargo.
+        // Portrait/full-body pictures in Resources/hero_bot20*;
+        // 3D gameplay body reuses the Rith male model tinted
+        // grey/black so movement/animation stay unchanged.
+        characters.Add(Make("Bot20", Gender.Male, new Color(0.663f, 0.463f, 0.337f), HairStyle.Buzz, new Color(0.16f, 0.16f, 0.16f), new Color(0.10f, 0.10f, 0.10f), new Color(0.08f, 0.08f, 0.09f), "face_m2", 0.58f, 0.50f, 1.76f,
+            build: 0.66f, jaw: 0.82f, hairVol: 0.18f,
+            accent: new Color(0.30f, 0.32f, 0.30f), backpack: new Color(0.12f, 0.12f, 0.12f),
+            vest: new Color(0.26f, 0.28f, 0.26f), boot: new Color(0.10f, 0.10f, 0.10f),
+            headgear: Headgear.None, jacket: new Color(0.28f, 0.30f, 0.28f), scarf: new Color(0.20f, 0.20f, 0.20f),
+            heroAsset: "Rith", defaultOutfit: ""));
         // Bots: 5 distinct old people (Kosal neon is a bot now).
         botCharacters.Add(Make("Sokha", Gender.Female, new Color(0.788f, 0.553f, 0.392f), HairStyle.Ponytail, new Color(0.16f, 0.11f, 0.08f), new Color(0.52f, 0.56f, 0.60f), new Color(0.27f, 0.34f, 0.46f), "face_f1", 0.45f, 0.4f, 1.68f,
             build: 0.38f, jaw: 0.30f, hairVol: 0.75f,
@@ -139,8 +150,11 @@ public class CharacterSelect : MonoBehaviour
         if (previewAnchor != null)
         {
             foreach (Transform c in previewAnchor) Destroy(c.gameObject);
-            HeroFactory.Build(Selected, "Preview_" + Selected.characterName)
-                .transform.SetParent(previewAnchor, false);
+            // Bot20 lobby shows his realistic picture instead of a
+            // 3D preview model (MenuUI.BuildLobbyHero).
+            if (Selected.characterName != "Bot20")
+                HeroFactory.Build(Selected, "Preview_" + Selected.characterName)
+                    .transform.SetParent(previewAnchor, false);
         }
     }
 

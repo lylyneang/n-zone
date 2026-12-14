@@ -8,7 +8,7 @@
 //   Unity -batchmode -nographics -quit -projectPath <project>
 //         -executeMethod BuildLinuxTestPlayer.Build -logFile /tmp/linux-build.log
 // Then run the player:
-//   /tmp/nzone-test/NZoneTest -batchmode -nographics -logFile /tmp/player-test.log
+//   /home/hatch/workspace/nzone-test/NZoneTest -batchmode -nographics -logFile /tmp/player-test.log
 // and grep the log for "PLAYTEST PASS" / "PLAYTEST FAIL".
 using UnityEditor;
 using UnityEditor.Build.Reporting;
@@ -26,7 +26,7 @@ public static class BuildLinuxTestPlayer
         var options = new BuildPlayerOptions
         {
             scenes = new[] { "Assets/Scenes/Phnom.unity" },
-            locationPathName = "/tmp/nzone-test/NZoneTest",
+            locationPathName = "/home/hatch/workspace/nzone-test/NZoneTest",
             target = BuildTarget.StandaloneLinux64,
             options = BuildOptions.None
         };
