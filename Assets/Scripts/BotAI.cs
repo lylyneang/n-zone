@@ -352,6 +352,10 @@ public class BotAI : MonoBehaviour
     bool strafePausing;
     HeroAnimatorDriver driver;
     float botCrouch, botProne, crouchTarget, proneTarget;
+    // For the overhead name/HP label: it must sit above the
+    // lowered body when crouching/prone (Lyly v1.8.0).
+    public float CrouchAmount => botCrouch;
+    public float ProneAmount => botProne;
     float speedVariation = 1f;
     static BotAI[] allBots;
     float speedScale = 1f; // arrival slowdown

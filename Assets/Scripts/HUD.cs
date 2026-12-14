@@ -53,6 +53,8 @@ public class HUD : MonoBehaviour
         new List<RectTransform>();
     public readonly List<Text> enemyMarkerDistances =
         new List<Text>();
+    public readonly List<Text> enemyMarkerNames =
+        new List<Text>();
     public readonly List<RectTransform> enemyMarkerHpFills =
         new List<RectTransform>();
     public readonly List<Image> enemyMarkerHpImages =
@@ -128,6 +130,8 @@ public class HUD : MonoBehaviour
     readonly Transform[] botTransforms = new Transform[11];
     readonly Health[] botHealth = new Health[11];
     readonly WeaponSystem[] botWeapons = new WeaponSystem[11];
+    readonly BotAI[] botAIs = new BotAI[11];
+    readonly string[] botNames = new string[11];
     Canvas markerCanvas;
     float nextCacheResolve;
     readonly int[] lastMarkerDistance = new int[11];
@@ -542,6 +546,12 @@ public class HUD : MonoBehaviour
             botTransforms[i] = bot.transform;
             botHealth[i] = bot.GetComponent<Health>();
             botWeapons[i] = bot.GetComponent<WeaponSystem>();
+            botAIs[i] = bot.GetComponent<BotAI>();
+            // Overhead label name from the model child
+            // ("BotModel_Maly" -> "Maly").
+            foreach (Transform child in bot.transform)
+                if (child.name.StartsWith("BotModel_"))
+                    botNames[i] = child.name.Substring(9);
         }
     }
 
@@ -669,9 +679,20 @@ public class HUD : MonoBehaviour
             Vector3 botPos = alive ? bot.position : Vector3.zero;
             float distSqr = alive
                 ? (botPos - playerPos).sqrMagnitude : 99999f;
+            // Overhead anchor well above the head with a clear
+            // gap (Lyly: "above the bot, a bit farther up").
+            // Root y=1 is capsule centre, head top ~+0.85:
+            // stand +1.75, crouch +1.35, prone +0.85 — name/HP
+            // float above the body, never touching/in front.
+            float overhead = 1.75f;
+            var botAi = botAIs[i];
+            if (botAi != null)
+                overhead -= 0.40f * botAi.CrouchAmount +
+                            0.90f * botAi.ProneAmount;
+            if (overhead < 0.85f) overhead = 0.85f;
             Vector3 screen = alive
                 ? cachedCam.WorldToScreenPoint(
-                    botPos + Vector3.up * 2.08f)
+                    botPos + Vector3.up * overhead)
                 : Vector3.zero;
             bool onScreen = alive && screen.z > 0f &&
                 screen.x > 30f && screen.x < Screen.width - 30f &&
@@ -745,6 +766,18 @@ public class HUD : MonoBehaviour
                             ? DamageStrings[distInt] + "m"
                             : distInt + "m";
                     }
+                    // Model child may appear after first cache;
+                    // keep resolving the name until found.
+                    if (botNames[i] == null && bot != null)
+                        foreach (Transform child in bot)
+                            if (child.name.StartsWith("BotModel_"))
+                                botNames[i] =
+                                    child.name.Substring(9);
+                    if (i < enemyMarkerNames.Count &&
+                        enemyMarkerNames[i] != null &&
+                        botNames[i] != null &&
+                        enemyMarkerNames[i].text != botNames[i])
+                        enemyMarkerNames[i].text = botNames[i];
                     UpdateMarkerHp(i, health);
                 }
             }
@@ -810,9 +843,9 @@ public class HUD : MonoBehaviour
         {
             float frac = health.maxHealth > 0
                 ? Mathf.Clamp01((float)hp / health.maxHealth) : 0f;
-            float w = 42f * frac;
-            fill.sizeDelta = new Vector2(w, 5f);
-            fill.anchoredPosition = new Vector2((w - 42f) * 0.5f, 0f);
+            float w = 60f * frac;
+            fill.sizeDelta = new Vector2(w, 6f);
+            fill.anchoredPosition = new Vector2((w - 60f) * 0.5f, 0f);
         }
         if (i < enemyMarkerHpImages.Count &&
             enemyMarkerHpImages[i] != null)

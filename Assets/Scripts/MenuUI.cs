@@ -2606,6 +2606,7 @@ public class MenuUI : MonoBehaviour
             hud.hitMarkerText = hitText;
             hud.enemyMarkers.Clear();
             hud.enemyMarkerDistances.Clear();
+            hud.enemyMarkerNames.Clear();
             hud.enemyMarkerHpFills.Clear();
             hud.enemyMarkerHpImages.Clear();
             hud.edgeIndicators.Clear();
@@ -2613,46 +2614,61 @@ public class MenuUI : MonoBehaviour
             {
                 var marker = new GameObject("EnemyMarker" + (i + 1));
                 marker.transform.SetParent(markerLayer.transform, false);
+                // Anchor = point just above the bot's head (HUD
+                // projects it, stance-aware). EVERY child sits at
+                // y >= 0 so name/HP/red dot are above the head,
+                // never in front of the body/face (Lyly v1.8.0).
                 Rect(marker, new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(52f, 80f));
+                    new Vector2(140f, 110f));
                 MakeCircle(marker, "EnemyMarkerRing",
                     new Color(1f, 1f, 1f, 0.95f), new Vector2(0.5f, 0.5f),
-                    new Vector2(0f, 18f), new Vector2(28f, 28f), true)
+                    new Vector2(0f, 16f), new Vector2(28f, 28f), true)
                     .GetComponent<Image>().raycastTarget = false;
                 MakeCircle(marker, "EnemyRedDot",
                     new Color(0.96f, 0.10f, 0.08f, 1f),
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, 18f),
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, 16f),
                     new Vector2(19f, 19f))
                     .GetComponent<Image>().raycastTarget = false;
-                MakeText(marker, "EnemyMarkerArrow", "▼", 18,
+                MakeText(marker, "EnemyMarkerArrow", "▼", 16,
                     new Color(0.96f, 0.10f, 0.08f, 1f),
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, -2f),
-                    new Vector2(28f, 24f));
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, 2f),
+                    new Vector2(24f, 18f));
                 var distText = MakeText(marker, "EnemyMarkerDistance",
                     "", 15, Color.white, new Vector2(0.5f, 0.5f),
-                    new Vector2(0f, -20f), new Vector2(56f, 22f));
+                    new Vector2(38f, 16f), new Vector2(52f, 22f),
+                    TextAnchor.MiddleLeft);
                 distText.fontStyle = FontStyle.Bold;
                 var distOutline = distText.gameObject
                     .AddComponent<Outline>();
                 distOutline.effectColor =
                     new Color(0f, 0f, 0f, 0.85f);
                 distOutline.effectDistance = new Vector2(1.5f, -1.5f);
-                // Small HP bar under the red dot (HUD fills/flashes
-                // it from bot Health when damage lands).
+                // HP bar above the red dot (HUD fills/flashes it).
                 var hpBg = MakePanel(marker, "EnemyHpBackground",
                     new Color(0f, 0f, 0f, 0.72f),
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, -34f),
-                    new Vector2(46f, 7f));
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, 38f),
+                    new Vector2(64f, 9f));
                 hpBg.GetComponent<Image>().raycastTarget = false;
                 var hpFill = MakePanel(hpBg, "EnemyHpFill",
                     new Color(0.30f, 0.88f, 0.38f, 1f),
                     new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(42f, 5f));
+                    new Vector2(60f, 6f));
                 hpFill.GetComponent<Image>().raycastTarget = false;
+                // Bot name on top, readable against sky/ground.
+                var nameText = MakeText(marker, "EnemyMarkerName",
+                    "", 21, Color.white, new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, 60f), new Vector2(140f, 28f));
+                nameText.fontStyle = FontStyle.Bold;
+                var nameOutline = nameText.gameObject
+                    .AddComponent<Outline>();
+                nameOutline.effectColor =
+                    new Color(0f, 0f, 0f, 0.90f);
+                nameOutline.effectDistance = new Vector2(2f, -2f);
                 marker.SetActive(false);
                 hud.enemyMarkers.Add(
                     marker.GetComponent<RectTransform>());
                 hud.enemyMarkerDistances.Add(distText);
+                hud.enemyMarkerNames.Add(nameText);
                 hud.enemyMarkerHpFills.Add(
                     hpFill.GetComponent<RectTransform>());
                 hud.enemyMarkerHpImages.Add(
@@ -2895,28 +2911,29 @@ public class MenuUI : MonoBehaviour
         // right of the joystick, snap above FIRE. Round, colourful,
         // active state recolours gold (see Update). Icons are drawn
         // pictograms — font glyphs read as crude letters.
-        // Lyly: ONLY prone + crouch big ("only two big") —
-        // 140 units (+67%), person icons fill the buttons.
+        // Lyly: ONLY prone + crouch bigger, and just a bit
+        // ("only two big", "a bit bigger is enough") — 112
+        // units (+33%), person icons fill the buttons.
         var crouchGO = MakeCircle(hudCanvas, "CrouchButton",
             new Color(0.08f, 0.48f, 0.50f, 0.94f),
-            new Vector2(0f, 0f), new Vector2(330f, 100f),
-            new Vector2(140f, 140f));
-        MakeRealIcon(crouchGO, "crouch", new Vector2(0f, 12f), 124f);
-        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 20,
+            new Vector2(0f, 0f), new Vector2(315f, 95f),
+            new Vector2(112f, 112f));
+        MakeRealIcon(crouchGO, "crouch", new Vector2(0f, 10f), 100f);
+        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 18,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -48f), new Vector2(130f, 32f), 26f);
+            new Vector2(0f, -40f), new Vector2(106f, 28f), 23f);
         hudCrouchImage = crouchGO.GetComponent<Image>();
         var crouchBtn = crouchGO.AddComponent<Button>();
         crouchBtn.targetGraphic = hudCrouchImage;
         crouchBtn.onClick.AddListener(() => mobile?.OnCrouchButton());
         var proneGO = MakeCircle(hudCanvas, "ProneButton",
             new Color(0.38f, 0.30f, 0.72f, 0.94f),
-            new Vector2(0f, 0f), new Vector2(330f, 255f),
-            new Vector2(140f, 140f));
-        MakeRealIcon(proneGO, "prone", new Vector2(0f, 12f), 132f);
-        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 20,
+            new Vector2(0f, 0f), new Vector2(315f, 225f),
+            new Vector2(112f, 112f));
+        MakeRealIcon(proneGO, "prone", new Vector2(0f, 10f), 106f);
+        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 18,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -48f), new Vector2(130f, 32f), 26f);
+            new Vector2(0f, -40f), new Vector2(106f, 28f), 23f);
         hudProneImage = proneGO.GetComponent<Image>();
         var proneBtn = proneGO.AddComponent<Button>();
         proneBtn.targetGraphic = hudProneImage;

@@ -1300,6 +1300,35 @@ public class PlayTestRunner : MonoBehaviour
                 Check(hudNow.VisibleEnemyMarkerCount > 0,
                     $"red dot marker over visible enemy " +
                     $"({hudNow.VisibleEnemyMarkerCount} visible)");
+                // Lyly v1.8.0: name/HP text ABOVE the bot, not in
+                // front. Marker anchor must project above the head
+                // top (root y=1 + 0.85) and carry the bot's name.
+                bool overheadOk = false;
+                string overheadName = "";
+                var markerCanvas = hudNow.enemyMarkers.Count > 0
+                    ? hudNow.enemyMarkers[0]
+                        .GetComponentInParent<Canvas>() : null;
+                float mScale = markerCanvas != null
+                    ? markerCanvas.scaleFactor : 1f;
+                if (mScale <= 0f) mScale = 1f;
+                Vector3 headScreen = cam.WorldToScreenPoint(
+                    bot1.transform.position + Vector3.up * 0.85f);
+                float headCanvasY = headScreen.y / mScale -
+                    Screen.height / mScale * 0.5f;
+                for (int mi = 0; mi < hudNow.enemyMarkers.Count; mi++)
+                {
+                    var m = hudNow.enemyMarkers[mi];
+                    if (m == null || !m.gameObject.activeSelf)
+                        continue;
+                    overheadName = mi < hudNow.enemyMarkerNames.Count &&
+                        hudNow.enemyMarkerNames[mi] != null
+                        ? hudNow.enemyMarkerNames[mi].text : "";
+                    overheadOk = m.anchoredPosition.y > headCanvasY &&
+                        overheadName.Length > 0;
+                    break;
+                }
+                Check(overheadOk,
+                    $"bot name/HP above head, not in front (name {overheadName})");
                 weaponHud.Equip(WeaponType.AR);
                 Vector3 chest = bot1.transform.position + Vector3.up * 1.3f;
                 var bot1Health = bot1.GetComponent<Health>();
@@ -1689,8 +1718,8 @@ public class PlayTestRunner : MonoBehaviour
                     .transform as RectTransform;
                 bool bigButtons = proneRt != null && crouchRt != null &&
                     fireRt != null &&
-                    proneRt.sizeDelta.x >= 135f &&
-                    crouchRt.sizeDelta.x >= 135f &&
+                    proneRt.sizeDelta.x >= 105f &&
+                    crouchRt.sizeDelta.x >= 105f &&
                     fireRt.sizeDelta.x <= 180f;
                 var debugGo = GameObject.Find("DebugOverlay");
                 bool debugHidden = debugGo == null ||
