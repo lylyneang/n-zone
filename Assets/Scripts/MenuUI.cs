@@ -161,6 +161,7 @@ public class MenuUI : MonoBehaviour
     Text lobbyNameText;
     Image lobbyXpFill;
     readonly List<Image> heroDots = new List<Image>();
+    readonly List<Image> heroPortraits = new List<Image>();
     Text missionProgressText;
     Image missionFillImage;
     // Profile
@@ -291,27 +292,25 @@ public class MenuUI : MonoBehaviour
             "LegacyRuntime.ttf"));
     // Deep teal-slate panels + gold accent (v1.3.0 beauty pass);
     // translucent so the Phnom scenery glows through the menu.
-    static readonly Color PanelDark = new Color(0.02f, 0.09f, 0.11f, 0.62f);
-    static readonly Color ButtonDark = new Color(0.08f, 0.16f, 0.20f, 0.92f);
-    static readonly Color ButtonGreen = new Color(0.10f, 0.62f, 0.30f, 1f);
-    static readonly Color ButtonRed = new Color(0.85f, 0.28f, 0.12f, 0.92f);
-    static readonly Color AccentGold = new Color(0.98f, 0.72f, 0.25f, 1f);
-    // Button colour system (Lyly: "ពណ៌ប៊ូតុង" + rounded corners):
-    // PLAY gold hero button, teal primary, deep slate + gold trim
-    // secondary, warm coral invite, red FIRE. Gradients are baked
-    // into rounded-corner sprites (see RoundedGradient).
-    static readonly Color PlayTop = new Color(1.00f, 0.80f, 0.30f, 1f);
-    static readonly Color PlayBottom = new Color(0.92f, 0.52f, 0.10f, 1f);
-    static readonly Color TealTop = new Color(0.10f, 0.62f, 0.58f, 1f);
-    static readonly Color TealBottom = new Color(0.04f, 0.38f, 0.42f, 1f);
-    static readonly Color SlateTop = new Color(0.13f, 0.24f, 0.30f, 0.96f);
-    static readonly Color SlateBottom = new Color(0.04f, 0.10f, 0.14f, 0.96f);
-    static readonly Color InviteTop = new Color(0.98f, 0.52f, 0.28f, 1f);
-    static readonly Color InviteBottom = new Color(0.82f, 0.28f, 0.22f, 1f);
-    static readonly Color ShopTop = new Color(0.95f, 0.62f, 0.20f, 1f);
-    static readonly Color ShopBottom = new Color(0.72f, 0.36f, 0.10f, 1f);
-    static readonly Color GoldTrim = new Color(1.00f, 0.80f, 0.42f, 0.95f);
-    static readonly Color SoftTrim = new Color(0.75f, 0.90f, 0.94f, 0.35f);
+    // Neon lobby theme (Lyly): deep navy/purple + cyan/violet/
+    // magenta on EVERY panel/screen. Single source: NZoneTheme.
+    static readonly Color PanelDark = NZoneTheme.Navy;
+    static readonly Color ButtonDark = new Color(0.07f, 0.08f, 0.28f, 0.94f);
+    static readonly Color ButtonGreen = NZoneTheme.CyanDeep;
+    static readonly Color ButtonRed = new Color(0.72f, 0.16f, 0.42f, 0.94f);
+    static readonly Color AccentGold = NZoneTheme.Cyan;
+    static readonly Color PlayTop = new Color(0.35f, 0.25f, 0.95f, 1f);
+    static readonly Color PlayBottom = new Color(0.10f, 0.55f, 0.85f, 1f);
+    static readonly Color TealTop = new Color(0.05f, 0.62f, 0.72f, 1f);
+    static readonly Color TealBottom = new Color(0.03f, 0.28f, 0.48f, 1f);
+    static readonly Color SlateTop = new Color(0.13f, 0.12f, 0.42f, 0.96f);
+    static readonly Color SlateBottom = new Color(0.04f, 0.04f, 0.20f, 0.96f);
+    static readonly Color InviteTop = new Color(0.78f, 0.30f, 0.92f, 1f);
+    static readonly Color InviteBottom = new Color(0.42f, 0.12f, 0.72f, 1f);
+    static readonly Color ShopTop = new Color(0.48f, 0.25f, 0.95f, 1f);
+    static readonly Color ShopBottom = new Color(0.16f, 0.08f, 0.52f, 1f);
+    static readonly Color GoldTrim = new Color(0.20f, 0.92f, 0.98f, 0.95f);
+    static readonly Color SoftTrim = new Color(0.72f, 0.55f, 1.00f, 0.45f);
 
     // A label that is either English Text or a pre-shaped Khmer
     // sprite, depending on the current language.
@@ -1452,7 +1451,97 @@ public class MenuUI : MonoBehaviour
             playLabel.Text.color = new Color(0.20f, 0.10f, 0.02f);
         if (playLabel.Image != null)
             playLabel.Image.color = new Color(0.20f, 0.10f, 0.02f);
+        // Lyly lobby layout reference: profile top-left, balances
+        // top-right, tool columns left/right, hero portraits +
+        // PLAY bottom bar. Existing buttons moved, none dead.
+        void Move(string name, Vector2 anchor, Vector2 pos,
+                  Vector2 size)
+        {
+            var t = menuCanvas.transform.Find(name);
+            if (t == null) return;
+            var rt = t.GetComponent<RectTransform>();
+            rt.anchorMin = anchor; rt.anchorMax = anchor;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+        }
+        Move("CoinsButton", new Vector2(1f, 1f),
+            new Vector2(-430f, -42f), new Vector2(144f, 52f));
+        Move("GemsButton", new Vector2(1f, 1f),
+            new Vector2(-282f, -42f), new Vector2(132f, 52f));
+        // Left column: Wardrobe, Mode, Shop, Season banner.
+        Move("WardrobeButton", new Vector2(0f, 0.5f),
+            new Vector2(118f, 150f), new Vector2(220f, 62f));
+        Move("ModeCard", new Vector2(0f, 0.5f),
+            new Vector2(168f, 48f), new Vector2(320f, 120f));
+        Move("ShopButton", new Vector2(0f, 0.5f),
+            new Vector2(118f, -62f), new Vector2(220f, 62f));
+        Move("EventBanner", new Vector2(0f, 0.5f),
+            new Vector2(132f, -158f), new Vector2(248f, 92f));
+        // Right column: Invite, Friends, Missions, Settings.
+        Move("InviteFriendsButton", new Vector2(1f, 0.5f),
+            new Vector2(-140f, 150f), new Vector2(264f, 62f));
+        Move("FriendsButton", new Vector2(1f, 0.5f),
+            new Vector2(-118f, 74f), new Vector2(220f, 62f));
+        Move("MailButton", new Vector2(1f, 0.5f),
+            new Vector2(-118f, 74f), new Vector2(220f, 62f));
+        // Mail overlaps friends slot visually; offset mail left
+        // as the social pair.
+        Move("MailButton", new Vector2(1f, 0.5f),
+            new Vector2(-352f, 74f), new Vector2(76f, 62f));
+        Move("MissionsCard", new Vector2(1f, 0.5f),
+            new Vector2(-158f, -32f), new Vector2(300f, 84f));
+        Move("SettingsButton", new Vector2(1f, 0.5f),
+            new Vector2(-118f, -128f), new Vector2(220f, 62f));
+        Move("PresetButton", new Vector2(1f, 0.5f),
+            new Vector2(-118f, -202f), new Vector2(220f, 56f));
+        // Bottom bar: 3 hero portraits centre, PLAY bottom-right.
+        heroPortraits.Clear();
+        string[] heroNames = { "Lyfa", "Roby", "Tongfa" };
+        string[] heroKeys = { "char_lyfa", "char_roby",
+            "char_tongfa" };
+        for (int i = 0; i < 3; i++)
+        {
+            int idx = i;
+            var btn = MakePanelButton(menuCanvas,
+                "HeroPortrait" + i, ButtonDark,
+                new Vector2(0.5f, 0f),
+                new Vector2((i - 1) * 150f, 52f),
+                new Vector2(132f, 80f), () => SelectHero(idx));
+            StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
+            heroPortraits.Add(btn.GetComponent<Image>());
+            MakeCircle(btn.gameObject, "PortraitFace",
+                i == 0 ? new Color(0.18f, 0.38f, 0.62f)
+                : i == 1 ? new Color(0.92f, 0.42f, 0.08f)
+                : new Color(0.32f, 0.42f, 0.22f),
+                new Vector2(0.5f, 1f), new Vector2(0f, -26f),
+                new Vector2(44f, 44f))
+                .GetComponent<Image>().raycastTarget = false;
+            MakeText(btn.gameObject, "PortraitLetter",
+                heroNames[i].Substring(0, 1), 24, Color.white,
+                new Vector2(0.5f, 1f), new Vector2(0f, -26f),
+                new Vector2(44f, 44f));
+            MakeLocalizedLabel(btn.gameObject, "PortraitName",
+                heroKeys[i], 19, Color.white,
+                new Vector2(0.5f, 0f), new Vector2(0f, 16f),
+                new Vector2(124f, 30f), 26f);
+        }
         RefreshProfile();
+    }
+
+    public void SelectHero(int index)
+    {
+        if (characterSelect == null ||
+            characterSelect.characters.Count == 0) return;
+        selectedCharIndex = Mathf.Clamp(index, 0,
+            characterSelect.characters.Count - 1);
+        characterSelect.Select(selectedCharIndex);
+        PlayerPrefs.SetString("nzone_selected_hero",
+            characterSelect.Selected.characterName);
+        PlayerPrefs.Save();
+        bootstrap?.RebuildPlayerModel();
+        if (MenuVisible && lobbyStage != null) BuildLobbyHero();
+        RefreshCharName();
     }
 
     Button MakePanelButton(GameObject parent, string name, Color color,
@@ -1514,8 +1603,20 @@ public class MenuUI : MonoBehaviour
     GameObject MakeLobbyPanel(string name, string titleKey)
     {
         var dim = MakePanel(menuCanvas, name + "Dim",
-            new Color(0f, 0f, 0f, 0.58f), new Vector2(0.5f, 0.5f),
+            new Color(0.10f, 0.06f, 0.30f, 0.82f),
+            new Vector2(0.5f, 0.5f),
             Vector2.zero, new Vector2(2000f, 1200f));
+        // Lyly neon city background, dimmed, behind every panel.
+        var bgTex = Resources.Load<Texture2D>("lobby_bg");
+        if (bgTex != null)
+        {
+            var dimImg = dim.GetComponent<Image>();
+            dimImg.sprite = Sprite.Create(bgTex,
+                new Rect(0f, 0f, bgTex.width, bgTex.height),
+                new Vector2(0.5f, 0.5f));
+            dimImg.color = new Color(0.45f, 0.40f, 0.75f, 0.92f);
+            dimImg.preserveAspect = false;
+        }
         var panel = MakePanel(dim, name,
             new Color(0.025f, 0.10f, 0.13f, 0.98f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1120f, 620f));
@@ -1526,17 +1627,17 @@ public class MenuUI : MonoBehaviour
         switch (name)
         {
             case "shop":
-                pTop = new Color(0.36f, 0.21f, 0.06f, 0.98f);
-                pBottom = new Color(0.17f, 0.09f, 0.03f, 0.98f); break;
+                pTop = new Color(0.20f, 0.08f, 0.44f, 0.98f);
+                pBottom = new Color(0.05f, 0.03f, 0.20f, 0.98f); break;
             case "settings":
-                pTop = new Color(0.23f, 0.16f, 0.40f, 0.98f);
-                pBottom = new Color(0.10f, 0.07f, 0.21f, 0.98f); break;
+                pTop = new Color(0.10f, 0.10f, 0.42f, 0.98f);
+                pBottom = new Color(0.03f, 0.03f, 0.18f, 0.98f); break;
             case "invite":
-                pTop = new Color(0.40f, 0.17f, 0.12f, 0.98f);
-                pBottom = new Color(0.19f, 0.07f, 0.06f, 0.98f); break;
-            default: // profile teal
-                pTop = new Color(0.06f, 0.31f, 0.35f, 0.98f);
-                pBottom = new Color(0.02f, 0.14f, 0.18f, 0.98f); break;
+                pTop = new Color(0.34f, 0.10f, 0.48f, 0.98f);
+                pBottom = new Color(0.10f, 0.04f, 0.26f, 0.98f); break;
+            default: // profile navy/cyan
+                pTop = new Color(0.05f, 0.16f, 0.40f, 0.98f);
+                pBottom = new Color(0.02f, 0.04f, 0.18f, 0.98f); break;
         }
         StyleRounded(panel.GetComponent<Image>(), pTop, pBottom, GoldTrim);
         // Accent header band under the title.
@@ -3924,13 +4025,13 @@ public class MenuUI : MonoBehaviour
             // frame, vista and sunset layered behind.
             cam.transform.localPosition = new Vector3(0f, 0.30f, -0.18f);
             cam.transform.localRotation = Quaternion.Euler(5f, 0f, 0f);
-            cam.backgroundColor = new Color(0.98f, 0.70f, 0.50f, 1f);
+            cam.backgroundColor = new Color(0.03f, 0.04f, 0.16f, 1f);
         }
         BuildLobbyHero();
         yield return null;
         BuildLobbyBackdropA();
         yield return null;
-        BuildLobbyBackdropB();
+        // Neon city picture replaces old vista backdrop B.
         LobbyReady = true;
     }
 
@@ -3999,27 +4100,67 @@ public class MenuUI : MonoBehaviour
         // Golden-hour Phnom vista: sunset sky + sun glow, layered
         // fogged ridges, village silhouettes, warm plaza stage.
         // Everything carries the lobby _Warmth grade (see shaders).
+        // Lyly's neon city stage picture as lobby backdrop:
+        // hero stands on its glowing ring (quad behind hero,
+        // ring centre aligned under hero feet).
+        var bgTex = Resources.Load<Texture2D>("lobby_bg");
+        if (bgTex != null)
+        {
+            var quad = new GameObject("LobbyBgImage");
+            quad.transform.SetParent(lobbyStage.transform, false);
+            quad.transform.localPosition = new Vector3(0f, 4.4f, 13f);
+            quad.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            quad.AddComponent<MeshFilter>().sharedMesh =
+                MeshGen.Quad(27f, 15.2f);
+            var qr = quad.AddComponent<MeshRenderer>();
+            qr.sharedMaterial = NZoneMaterials.ForTexture(
+                bgTex, Color.white, "lobby_bg");
+            qr.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            qr.receiveShadows = false;
+        }
         LobbyPart("LobbySky", MeshGen.Sphere(150f, 24, 12),
-            new Vector3(0f, 0f, 30f), Vector3.one, "sky", Color.white,
-            NZMatKind.Sky);
+            new Vector3(0f, 0f, 30f), Vector3.one, "sky",
+            new Color(0.10f, 0.10f, 0.38f), NZMatKind.Sky);
+        // Neon city silhouette (original procedural towers):
+        // dark navy slabs with cyan/magenta edge light strips.
+        for (int i = 0; i < 14; i++)
+        {
+            float tx = -34f + i * 5.2f + (i % 3) * 1.1f;
+            float th = 9f + (i * 37 % 13);
+            float tz = 42f + (i % 4) * 6f;
+            LobbyPart("NeonTower", MeshGen.Box(3.2f, th, 3.2f),
+                new Vector3(tx, th * 0.5f, tz), Vector3.one,
+                "stone", new Color(0.05f, 0.06f, 0.20f));
+            LobbyPart("NeonTowerEdge", MeshGen.Box(0.14f, th, 0.14f),
+                new Vector3(tx - 1.6f, th * 0.5f, tz - 1.6f),
+                Vector3.one, "fabric",
+                i % 2 == 0 ? new Color(0.2f, 1.6f, 1.8f)
+                           : new Color(1.5f, 0.4f, 1.9f));
+            LobbyPart("NeonTowerEdge", MeshGen.Box(0.14f, th * 0.7f, 0.14f),
+                new Vector3(tx + 1.6f, th * 0.35f, tz - 1.6f),
+                Vector3.one, "fabric",
+                i % 2 == 0 ? new Color(1.5f, 0.4f, 1.9f)
+                           : new Color(0.2f, 1.6f, 1.8f));
+        }
         // Big low sun glow left of the hero + warm core.
         LobbyPart("LobbySun", MeshGen.Quad(70f, 70f),
             new Vector3(-38f, 13f, 105f), Vector3.one, "sunGlow",
-            new Color(1f, 0.72f, 0.42f, 0.95f), NZMatKind.Transparent,
+            new Color(0.75f, 0.35f, 1f, 0.80f), NZMatKind.Transparent,
             Quaternion.Euler(0f, 180f, 0f));
         LobbyPart("LobbySunCore", MeshGen.Quad(26f, 26f),
             new Vector3(-38f, 13f, 104f), Vector3.one, "sunGlow",
-            new Color(1f, 0.88f, 0.62f, 1f), NZMatKind.Transparent,
+            new Color(0.35f, 0.85f, 1f, 0.90f), NZMatKind.Transparent,
             Quaternion.Euler(0f, 180f, 0f));
         // Ground: warm meadow rolling to the horizon.
         LobbyPart("LobbyGround", MeshGen.Quad(160f, 110f),
             new Vector3(0f, -0.02f, 34f), Vector3.one, "grass",
-            new Color(0.84f, 0.96f, 0.68f), NZMatKind.Diffuse,
+            new Color(0.08f, 0.10f, 0.30f), NZMatKind.Diffuse,
             Quaternion.Euler(-90f, 0f, 0f), new Vector2(30f, 22f));
         // Dirt path from camera to the plaza, worn centre.
         LobbyPart("LobbyPath", MeshGen.Quad(2.6f, 26f),
             new Vector3(0f, 0.015f, 8f), Vector3.one, "dirt",
-            new Color(1.05f, 0.92f, 0.76f), NZMatKind.Diffuse,
+            new Color(0.14f, 0.12f, 0.40f), NZMatKind.Diffuse,
             Quaternion.Euler(-90f, 0f, 0f), new Vector2(1f, 9f));
         // Reflective-look arena floor (fake gloss, no real-time
         // reflection): deep slate-violet plaza discs so the arch
@@ -4032,14 +4173,14 @@ public class MenuUI : MonoBehaviour
             null, new Vector2(4.5f, 4.5f));
         LobbyPart("LobbyPlazaRing", MeshGen.Torus(3.80f, 0.040f),
             new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
-            "fabric", new Color(1.20f, 0.78f, 0.36f));
+            "fabric", new Color(0.2f, 1.5f, 1.7f));
         LobbyPart("LobbyPlazaInner", MeshGen.Disc(1.85f, 36),
             new Vector3(0f, 0.04f, 2.05f), Vector3.one, "stone",
             new Color(0.42f, 0.42f, 0.58f), NZMatKind.Diffuse,
             null, new Vector2(2.2f, 2.2f));
         LobbyPart("LobbyPlazaRingInner", MeshGen.Torus(1.80f, 0.028f),
             new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
-            "fabric", new Color(1.15f, 0.70f, 0.40f));
+            "fabric", new Color(1.3f, 0.4f, 1.8f));
         LobbyPart("LobbyGlow", MeshGen.Quad(4.6f, 4.6f),
             new Vector3(0f, 0.045f, 2.05f), Vector3.one, "sunGlow",
             new Color(1f, 0.74f, 0.44f, 0.30f), NZMatKind.Transparent,
@@ -4504,6 +4645,11 @@ public class MenuUI : MonoBehaviour
             profileCoinsText.text = PlayerProfile.Coins.ToString();
         if (profileGemsText != null)
             profileGemsText.text = PlayerProfile.Gems.ToString();
+        for (int i = 0; i < heroPortraits.Count; i++)
+            if (heroPortraits[i] != null)
+                heroPortraits[i].color = i == selectedCharIndex
+                    ? new Color(0.10f, 0.55f, 0.72f, 0.98f)
+                    : new Color(0.07f, 0.08f, 0.28f, 0.94f);
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
                 heroDots[i].color = i == selectedCharIndex

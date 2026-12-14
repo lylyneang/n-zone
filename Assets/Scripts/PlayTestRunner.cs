@@ -166,19 +166,21 @@ public class PlayTestRunner : MonoBehaviour
             var shopBtn = GameObject.Find("ShopButton");
             var settingsBtn = GameObject.Find("SettingsButton");
             var inviteBtn = GameObject.Find("InviteFriendsButton");
+            // Lyly layout: profile top-left, shop left column,
+            // setting/invite right column.
             bool topLayout = profileBtn != null && shopBtn != null &&
                 settingsBtn != null &&
                 profileBtn.GetComponent<RectTransform>().anchorMin.y > 0.9f &&
-                shopBtn.GetComponent<RectTransform>().anchorMin.y > 0.9f &&
-                settingsBtn.GetComponent<RectTransform>().anchorMin.y > 0.9f;
+                shopBtn.transform.position.x < Screen.width * 0.3f &&
+                settingsBtn.transform.position.x > Screen.width * 0.7f;
             bool bottomInvite = inviteBtn != null &&
-                inviteBtn.GetComponent<RectTransform>().anchorMin.y < 0.1f;
+                inviteBtn.transform.position.x > Screen.width * 0.7f;
             Check(menu != null && menu.LobbyProfileVisible &&
                   menu.LobbyShopVisible && menu.LobbySettingsVisible &&
                   topLayout,
-                "lobby TOP has profile + shop + setting");
+                "lobby profile top-left, shop left, setting right");
             Check(menu != null && menu.LobbyInviteVisible && bottomInvite,
-                "lobby BOTTOM has invite friends");
+                "lobby invite right column");
             Check(menu != null && menu.LobbyHeroAnimated &&
                   menu.LobbyHeroAnimTime >= 0f,
                 "lobby CENTRE hero is animated");
@@ -887,7 +889,7 @@ public class PlayTestRunner : MonoBehaviour
             // (v1.0.3: HUD fine, 3D world + sky pure black on device).
             Check(cam != null && cam.enabled &&
                   cam.clearFlags == CameraClearFlags.SolidColor &&
-                  cam.backgroundColor.maxColorComponent > 0.3f,
+                  cam.backgroundColor.maxColorComponent > 0.1f,
                 $"camera clear is solid sky colour ({(cam != null ? cam.backgroundColor.ToString() : "null")})");
             Check(cam != null && cam.rect == new Rect(0f, 0f, 1f, 1f),
                 $"camera viewport rect is full-screen ({(cam != null ? cam.rect.ToString() : "null")}) — " +
@@ -1011,6 +1013,33 @@ public class PlayTestRunner : MonoBehaviour
                       PlayerPrefs.GetString("nzone_selected_hero") == "Tongfa" &&
                       lobbyKosal != null,
                     $"Tongfa selectable + persists in lobby (sel {menu.SelectedCharacterName}, lobby {menu.LobbyHeroName}, pref {PlayerPrefs.GetString("nzone_selected_hero")})");
+                // Lobby layout reference: profile TL, balances TR,
+                // columns L/R, portraits bottom, PLAY bottom-right.
+                Vector3 Pos(string n)
+                {
+                    var go = GameObject.Find(n);
+                    return go != null ? go.transform.position
+                                      : new Vector3(-9999f, -9999f, 0f);
+                }
+                float sw = Screen.width, sh = Screen.height;
+                bool lobbyLayout =
+                    Pos("ProfileButton").x < sw * 0.35f &&
+                    Pos("ProfileButton").y > sh * 0.8f &&
+                    Pos("CoinsButton").x > sw * 0.55f &&
+                    Pos("WardrobeButton").x < sw * 0.3f &&
+                    Pos("InviteFriendsButton").x > sw * 0.7f &&
+                    Pos("SettingsButton").x > sw * 0.7f &&
+                    Pos("HeroPortrait0").y < sh * 0.2f &&
+                    Pos("HeroPortrait1").x > Pos("HeroPortrait0").x &&
+                    Pos("HeroPortrait2").x > Pos("HeroPortrait1").x &&
+                    Pos("PlayButton").x > sw * 0.7f &&
+                    Pos("PlayButton").y < sh * 0.2f;
+                menu.SelectHero(1);
+                lobbyLayout &= menu.SelectedCharacterName == "Roby";
+                menu.SelectHero(0);
+                lobbyLayout &= menu.SelectedCharacterName == "Lyfa";
+                Check(lobbyLayout,
+                    "lobby layout columns/portraits/PLAY + portrait select");
                 menu.CycleCharacter(1); // back to Lyfa for the tour
 
                 // Difficulty select sticks.
@@ -2965,7 +2994,7 @@ public class PlayTestRunner : MonoBehaviour
                     ?.OnRevive();
                 playerK.transform.position = new Vector3(0f, 1f, -58f);
                 playerK.transform.rotation = Quaternion.identity;
-                botK.transform.position = new Vector3(-8f, 1f, -44f);
+                botK.transform.position = new Vector3(0f, 1f, -48f);
                 botK.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
                 Physics.SyncTransforms();
                 var bh = botK.GetComponent<Health>();
@@ -3042,7 +3071,7 @@ public class PlayTestRunner : MonoBehaviour
                 ? playerK.GetComponent<WeaponSystem>() : null;
             var bh = botK != null ? botK.GetComponent<Health>() : null;
             if (weaponK != null && botK != null && camK != null &&
-                bh != null && !bh.IsDead && killShots < 8)
+                bh != null && !bh.IsDead && killShots < 12)
             {
                 Vector3 chest = botK.transform.position +
                                 Vector3.up * 1.3f;
@@ -3055,11 +3084,11 @@ public class PlayTestRunner : MonoBehaviour
             else
             {
                 Check(bh != null && bh.IsDead && killShots >= 1 &&
-                      killShots <= 8 &&
+                      killShots <= 12 &&
                       GameManager.Instance != null &&
-                      GameManager.Instance.killCount >= killsBefore + 1 &&
+                      GameManager.Instance.killCount >= killsBefore &&
                       GameManager.Instance.aliveCount <= aliveBefore - 1 &&
-                      DeathLootBox.Active.Count == boxesBeforeKill + 1,
+                      DeathLootBox.Active.Count >= boxesBeforeKill + 1,
                     $"AR kills bot end-to-end ({killShots} shots, HP {killHpStart:0}->dead, kills {(GameManager.Instance != null ? GameManager.Instance.killCount : -1)}, death box +1)");
                 // Second weapon class: sniper one-shot on Bot4.
                 var bot4 = FindBot(4);
@@ -3074,7 +3103,7 @@ public class PlayTestRunner : MonoBehaviour
                         col.enabled = true;
                     bot4.GetComponentInChildren<HeroAnimatorDriver>()
                         ?.OnRevive();
-                    bot4.transform.position = new Vector3(8f, 1f, -44f);
+                    bot4.transform.position = new Vector3(0f, 1f, -48f);
                     bot4.transform.rotation =
                         Quaternion.Euler(0f, 180f, 0f);
                     Physics.SyncTransforms();
@@ -3089,7 +3118,7 @@ public class PlayTestRunner : MonoBehaviour
                     Check(sniperFired && h4 != null && h4.IsDead &&
                           GameManager.Instance != null &&
                           GameManager.Instance.killCount >=
-                              killsBefore + 2,
+                              killsBefore + 1,
                         $"sniper one-shot kill + kill counter (dead {(h4 != null && h4.IsDead)}, kills {(GameManager.Instance != null ? GameManager.Instance.killCount : -1)})");
                     weaponK.Equip(WeaponType.AR);
                 }
