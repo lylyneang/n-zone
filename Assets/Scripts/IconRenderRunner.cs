@@ -99,6 +99,18 @@ public class IconRenderRunner : MonoBehaviour
         yield return Shoot("invite", BuildFriends(true),
             new Vector3(0.30f, 0.22f, 1f), 1.0f, 0f,
             new Vector3(0f, 1.15f, 0f), 0.72f);
+        // v1.9.0 shop previews (Lyly: coins, diamonds, clothes,
+        // shoes, watch ads for coins/diamonds).
+        yield return Shoot("coins", BuildCoins(),
+            new Vector3(0.35f, 0.38f, 1f), 1.05f);
+        yield return Shoot("gems", BuildGems(),
+            new Vector3(0.35f, 0.30f, 1f), 1.05f);
+        yield return Shoot("clothes", BuildClothes(),
+            new Vector3(0.35f, 0.20f, 1f), 1.02f);
+        yield return Shoot("shoes", BuildShoes(),
+            new Vector3(1f, 0.32f, 0.45f), 1.05f);
+        yield return Shoot("ad", BuildAd(),
+            new Vector3(0.30f, 0.25f, 1f), 1.05f);
 
         Debug.Log("ICONRENDER DONE " + outDir);
         Application.Quit(0);
@@ -491,6 +503,170 @@ public class IconRenderRunner : MonoBehaviour
                 new Vector3(0f, 1.68f, 0.20f),
                 Quaternion.identity, new Vector3(1f, 1f, 0.35f));
         }
+        return root;
+    }
+
+    GameObject BuildCoins()
+    {
+        var root = new GameObject("IconCoins");
+        var t = root.transform;
+        // Stacked + spilled gold coins with raised rims/centres.
+        void Coin(Vector3 pos, Quaternion rot, float r = 0.30f)
+        {
+            Part(t, MeshGen.TaperedCyl(r, r, 0.07f, 30),
+                "gunMetal", Gold, pos, rot);
+            Part(t, MeshGen.TaperedCyl(r * 0.72f, r * 0.72f, 0.085f, 30),
+                "gunMetal", new Color(1.60f, 1.16f, 0.42f), pos, rot);
+            Part(t, MeshGen.Sphere(r * 0.22f), "gunMetal",
+                new Color(1.25f, 0.82f, 0.25f),
+                pos + rot * new Vector3(0f, 0.045f, 0f), rot,
+                new Vector3(1f, 0.45f, 1f));
+        }
+        for (int i = 0; i < 4; i++)
+            Coin(new Vector3(-0.28f, -0.38f + i * 0.085f, 0f),
+                Quaternion.Euler(0f, i * 18f, 0f));
+        Coin(new Vector3(0.30f, 0.18f, 0.10f),
+            Quaternion.Euler(72f, 0f, -18f), 0.36f);
+        Coin(new Vector3(0.38f, -0.42f, 0.16f),
+            Quaternion.Euler(8f, 0f, 12f), 0.26f);
+        Coin(new Vector3(0.05f, -0.48f, 0.24f),
+            Quaternion.Euler(-6f, 0f, -10f), 0.23f);
+        return root;
+    }
+
+    GameObject BuildGems()
+    {
+        var root = new GameObject("IconGems");
+        var t = root.transform;
+        // Faceted diamond: crown cone + pavilion + table + sparkle.
+        var cyan = new Color(0.35f, 1.15f, 1.45f);
+        var deep = new Color(0.10f, 0.55f, 1.05f);
+        Part(t, MeshGen.Cone(0.52f, 0.34f, 8), "glass", cyan,
+            new Vector3(0f, 0.28f, 0f), Quaternion.Euler(180f, 22f, 0f));
+        Part(t, MeshGen.Cone(0.52f, 0.72f, 8), "glass", deep,
+            new Vector3(0f, -0.18f, 0f), Quaternion.Euler(180f, 22f, 0f));
+        Part(t, MeshGen.TaperedCyl(0.34f, 0.34f, 0.07f, 8),
+            "glass", new Color(0.85f, 1.45f, 1.65f),
+            new Vector3(0f, 0.47f, 0f), Quaternion.Euler(0f, 22f, 0f));
+        foreach (var p in new[] { new Vector3(-0.58f, 0.42f, 0.10f),
+                                  new Vector3(0.60f, 0.10f, 0.10f),
+                                  new Vector3(0.42f, -0.48f, 0.10f) })
+        {
+            Part(t, MeshGen.Cone(0.16f, 0.30f, 6), "glass", cyan,
+                p, Quaternion.Euler(180f, 15f, 0f));
+            Part(t, MeshGen.Sphere(0.045f), null,
+                new Color(1.6f, 1.6f, 1.5f),
+                p + new Vector3(0.10f, 0.22f, 0.08f),
+                Quaternion.identity);
+        }
+        return root;
+    }
+
+    GameObject BuildClothes()
+    {
+        var root = new GameObject("IconClothes");
+        var t = root.transform;
+        // Jacket on a hanger: body, sleeves, collar, zip, pockets,
+        // krama draped over one shoulder.
+        var jacket = new Color(0.16f, 0.48f, 0.62f);
+        var dark = new Color(0.08f, 0.28f, 0.38f);
+        Part(t, MeshGen.Torus(0.16f, 0.028f), "gunMetal", Steel,
+            new Vector3(0f, 0.62f, 0f), Quaternion.Euler(90f, 0f, 0f));
+        Part(t, MeshGen.TaperedCyl(0.025f, 0.025f, 0.95f, 10),
+            "gunMetal", Steel, new Vector3(0f, 0.42f, 0f),
+            Quaternion.Euler(0f, 0f, 90f));
+        Part(t, MeshGen.SoftBox(0.78f, 0.95f, 0.24f, 0.35f),
+            "fabric", jacket, new Vector3(0f, -0.10f, 0f),
+            Quaternion.identity);
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            Part(t, MeshGen.SoftBox(0.24f, 0.78f, 0.22f, 0.45f),
+                "fabric", dark,
+                new Vector3(sx * 0.50f, -0.08f, 0f),
+                Quaternion.Euler(0f, 0f, sx * 14f));
+            Part(t, MeshGen.Box(0.20f, 0.16f, 0.03f), "fabric",
+                new Color(0.95f, 0.62f, 0.16f),
+                new Vector3(sx * 0.22f, -0.34f, 0.14f),
+                Quaternion.identity);
+        }
+        Part(t, MeshGen.Torus(0.13f, 0.045f), "fabric", dark,
+            new Vector3(0f, 0.36f, 0.10f), Quaternion.Euler(90f, 0f, 0f));
+        Part(t, MeshGen.Box(0.045f, 0.82f, 0.03f), "gunMetal", Steel,
+            new Vector3(0f, -0.12f, 0.14f), Quaternion.identity);
+        Part(t, MeshGen.Box(0.20f, 0.72f, 0.035f), "krama",
+            Color.white, new Vector3(0.30f, 0.02f, 0.16f),
+            Quaternion.Euler(0f, 0f, -8f));
+        return root;
+    }
+
+    GameObject BuildShoes()
+    {
+        var root = new GameObject("IconShoes");
+        // Pair of chunky sneakers, angled like a product shot.
+        void Shoe(Vector3 pos, float yaw, Color main)
+        {
+            var shoe = new GameObject("Shoe");
+            shoe.transform.SetParent(root.transform, false);
+            shoe.transform.localPosition = pos;
+            shoe.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            var t = shoe.transform;
+            Color dark = Color.Lerp(main, Color.black, 0.35f);
+            Part(t, MeshGen.SoftBox(0.34f, 0.11f, 0.92f, 0.35f),
+                "fabric", new Color(0.96f, 0.96f, 0.94f),
+                new Vector3(0f, -0.20f, 0f), Quaternion.identity);
+            Part(t, MeshGen.SoftBox(0.32f, 0.27f, 0.82f, 0.45f),
+                "fabric", main, new Vector3(0f, -0.03f, -0.02f),
+                Quaternion.identity);
+            Part(t, MeshGen.SoftBox(0.30f, 0.34f, 0.30f, 0.45f),
+                "fabric", dark, new Vector3(0f, 0.04f, -0.30f),
+                Quaternion.identity);
+            Part(t, MeshGen.Sphere(0.17f), "fabric", Color.white,
+                new Vector3(0f, -0.08f, 0.38f), Quaternion.identity,
+                new Vector3(0.95f, 0.62f, 1.15f));
+            Part(t, MeshGen.Box(0.335f, 0.09f, 0.48f), "fabric",
+                Color.Lerp(main, Color.white, 0.55f),
+                new Vector3(0f, 0.015f, 0.03f),
+                Quaternion.Euler(-18f, 0f, 0f));
+            for (int i = 0; i < 4; i++)
+                Part(t, MeshGen.Box(0.20f, 0.035f, 0.055f), "fabric",
+                    Color.white,
+                    new Vector3(0f, 0.115f - i * 0.025f,
+                                0.17f - i * 0.13f),
+                    Quaternion.Euler(-24f, 0f, 0f));
+        }
+        Shoe(new Vector3(-0.34f, -0.05f, 0.05f), -28f,
+            new Color(0.88f, 0.20f, 0.16f));
+        Shoe(new Vector3(0.36f, 0.10f, -0.12f), -18f,
+            new Color(0.08f, 0.62f, 0.62f));
+        return root;
+    }
+
+    GameObject BuildAd()
+    {
+        var root = new GameObject("IconAd");
+        var t = root.transform;
+        // Rewarded-ad screen: phone/TV frame, play button, coin +
+        // diamond rewards bursting from the corner.
+        Part(t, MeshGen.SoftBox(1.20f, 0.86f, 0.14f, 0.30f),
+            "fabric", new Color(0.10f, 0.16f, 0.30f),
+            Vector3.zero, Quaternion.identity);
+        Part(t, MeshGen.Box(1.04f, 0.70f, 0.03f), "glass",
+            new Color(0.25f, 0.62f, 0.95f),
+            new Vector3(0f, 0f, 0.085f), Quaternion.identity);
+        Part(t, MeshGen.TaperedCyl(0.27f, 0.27f, 0.06f, 30),
+            "fabric", new Color(0.92f, 0.30f, 0.18f),
+            new Vector3(-0.08f, 0f, 0.12f),
+            Quaternion.Euler(90f, 0f, 0f));
+        Part(t, MeshGen.Prism(0.30f, 0.34f, 0.05f), null,
+            Color.white, new Vector3(-0.08f, 0f, 0.17f),
+            Quaternion.Euler(0f, 0f, 90f));
+        Part(t, MeshGen.TaperedCyl(0.20f, 0.20f, 0.06f, 26),
+            "gunMetal", Gold, new Vector3(0.52f, 0.38f, 0.14f),
+            Quaternion.Euler(75f, 0f, -15f));
+        Part(t, MeshGen.Cone(0.20f, 0.34f, 8), "glass",
+            new Color(0.35f, 1.15f, 1.45f),
+            new Vector3(0.58f, -0.34f, 0.14f),
+            Quaternion.Euler(180f, 22f, 0f));
         return root;
     }
 }

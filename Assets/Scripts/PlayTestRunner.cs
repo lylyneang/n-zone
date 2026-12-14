@@ -212,11 +212,197 @@ public class PlayTestRunner : MonoBehaviour
                                 cr.sizeDelta.y * 0.5f <=
                                 pr.sizeDelta.y * 0.5f + 0.5f;
                     }
-                    shopInside &= cards == 5;
+                    shopInside &= cards == 21;
                 }
                 menu.CloseLobbyPanels();
             }
             Check(shopInside, "shop panel cards fully inside panel");
+            // ---- v1.9.0 screens: shop tabs/economy, profile,
+            // settings persistence, invite, HUD layout editor ----
+            if (menu != null)
+            {
+                // Shop: Lyly's tabs (coins/diamonds/clothes/shoes/free).
+                menu.OpenLobbyPanel("shop");
+                var tabCounts = new System.Collections.Generic.
+                    Dictionary<string, int>();
+                foreach (string tab in new[] { "coins", "gems",
+                         "clothes", "shoes", "free" })
+                {
+                    menu.ShopSelectTab(tab);
+                    int visible = 0;
+                    var shopPanel2 = GameObject.Find("shop");
+                    if (shopPanel2 != null)
+                        foreach (Transform child in
+                                 shopPanel2.transform)
+                            if (child.name.StartsWith("ShopCard_") &&
+                                child.gameObject.activeSelf)
+                                visible++;
+                    tabCounts[tab] = visible;
+                }
+                Check(menu.ShopCurrentTab == "free" &&
+                      tabCounts["coins"] == 4 && tabCounts["gems"] == 4 &&
+                      tabCounts["clothes"] == 9 &&
+                      tabCounts["shoes"] == 4,
+                    $"shop tabs coins4/gems4/clothes9/shoes4/free " +
+                    $"({tabCounts["coins"]}/{tabCounts["gems"]}/" +
+                    $"{tabCounts["clothes"]}/{tabCounts["shoes"]})");
+                // Real-money pack: coming-soon, no fake purchase.
+                int coinsBefore = PlayerProfile.Coins;
+                int gemsBefore = PlayerProfile.Gems;
+                menu.ShopSelectTab("coins");
+                menu.ShopSelectItem("pack_coins_100");
+                menu.ShopPressAction();
+                Check(menu.ShopNoticeKey == "shop_notice" &&
+                      PlayerProfile.Coins == coinsBefore &&
+                      PlayerProfile.Gems == gemsBefore,
+                    "buy-coins pack shows coming-soon, balance unchanged");
+                menu.ShopSelectTab("gems");
+                menu.ShopSelectItem("pack_gems_10");
+                menu.ShopPressAction();
+                Check(menu.ShopNoticeKey == "shop_notice" &&
+                      PlayerProfile.Gems == gemsBefore,
+                    "buy-diamonds pack shows coming-soon, no fake gems");
+                // Watch-ad buttons: honest notice, no fake reward.
+                menu.ShopSelectTab("free");
+                int adCoinsBefore = PlayerProfile.AdCoinsToday;
+                int adGemsBefore = PlayerProfile.AdGemsToday;
+                menu.ShopWatchAd("coins");
+                bool adCoinsOk = menu.ShopNoticeKey == "shop_notice" &&
+                    PlayerProfile.Coins == coinsBefore &&
+                    PlayerProfile.AdCoinsToday == adCoinsBefore;
+                menu.ShopWatchAd("gems");
+                Check(adCoinsOk && menu.ShopNoticeKey == "shop_notice" &&
+                      PlayerProfile.Gems == gemsBefore &&
+                      PlayerProfile.AdGemsToday == adGemsBefore,
+                    "watch-ad coins/diamonds: coming-soon, no fake reward");
+                // Insufficient gems for gold shoes (fresh item).
+                PlayerPrefs.DeleteKey("nzone_owned_shoes_gold");
+                int gemsSeed = PlayerProfile.Gems;
+                if (gemsSeed >= 25)
+                    PlayerPrefs.SetInt("nzone_gems", 0);
+                menu.ShopSelectTab("shoes");
+                menu.ShopSelectItem("shoes_gold");
+                menu.ShopPressAction();
+                Check(menu.ShopNoticeKey == "not_enough_gems" &&
+                      !PlayerProfile.Owns("shoes_gold"),
+                    "insufficient gems blocks purchase with notice");
+                PlayerPrefs.SetInt("nzone_gems", gemsSeed);
+                PlayerPrefs.Save();
+                // Coin purchase + auto-equip (clothes), then equip
+                // a second owned item (shoes slot).
+                PlayerPrefs.DeleteKey("nzone_owned_krama_red");
+                PlayerProfile.AddCoins(500);
+                int coinsSeed = PlayerProfile.Coins;
+                menu.ShopSelectTab("clothes");
+                menu.ShopSelectItem("krama_red");
+                menu.ShopPressAction();
+                Check(PlayerProfile.Owns("krama_red") &&
+                      PlayerProfile.Equipped("krama") == "krama_red" &&
+                      PlayerProfile.Coins == coinsSeed - 150,
+                    $"coin purchase deducts + owns + equips " +
+                    $"({coinsSeed} -> {PlayerProfile.Coins})");
+                PlayerProfile.GrantOwned("shoes_teal");
+                menu.ShopSelectTab("shoes");
+                menu.ShopSelectItem("shoes_teal");
+                menu.ShopPressAction();
+                Check(PlayerProfile.Equipped("shoes") == "shoes_teal",
+                    "owned shoes equip into shoes slot");
+                menu.CloseLobbyPanels();
+
+                // Profile: real local stats + editable name.
+                int matchesBefore = PlayerProfile.Matches;
+                PlayerProfile.RecordMatch(true, 3, 1);
+                menu.OpenLobbyPanel("profile");
+                Check(PlayerProfile.Matches == matchesBefore + 1 &&
+                      PlayerProfile.Wins >= 1 &&
+                      PlayerProfile.AchFirstWin &&
+                      PlayerProfile.Level >= 1 &&
+                      PlayerProfile.RoomCode.StartsWith("NZ-"),
+                    $"profile stats record locally (matches " +
+                    $"{PlayerProfile.Matches}, wins " +
+                    $"{PlayerProfile.Wins}, level {PlayerProfile.Level})");
+                string nameBefore = PlayerProfile.PlayerName;
+                menu.SaveProfileName("LylyTest");
+                bool nameOk = PlayerProfile.PlayerName == "LylyTest";
+                menu.SaveProfileName(nameBefore);
+                Check(nameOk && PlayerProfile.PlayerName == nameBefore,
+                    "profile name editable + persisted");
+                menu.CloseLobbyPanels();
+
+                // Settings persistence: volumes, sensitivity, FPS.
+                float volBefore = NZoneAudio.Volume;
+                float musicBefore = NZoneAudio.MusicVolume;
+                float sensBefore = PlayerController.AimSensitivity;
+                NZoneAudio.SetVolume(0.35f);
+                NZoneAudio.SetMusicVolume(0.45f);
+                PlayerController.AimSensitivity = 1.4f;
+                bool settingsOk =
+                    Mathf.Abs(NZoneAudio.Volume - 0.35f) < 0.01f &&
+                    Mathf.Abs(NZoneAudio.MusicVolume - 0.45f) < 0.01f &&
+                    Mathf.Abs(PlayerController.AimSensitivity - 1.4f) <
+                        0.01f &&
+                    Mathf.Abs(PlayerPrefs.GetFloat(
+                        "nz_aim_sensitivity", 0f) - 1.4f) < 0.01f;
+                NZoneAudio.SetVolume(volBefore);
+                NZoneAudio.SetMusicVolume(musicBefore);
+                PlayerController.AimSensitivity = sensBefore;
+                Check(settingsOk,
+                    "settings sound/music/sensitivity persist");
+                menu.OpenLobbyPanel("settings");
+                bool controlEntry =
+                    GameObject.Find("ControlButtonsButton") != null;
+                menu.CloseLobbyPanels();
+                Check(controlEntry,
+                    "setting has Control Buttons (ប៊ូតុងបញ្ជា) entry");
+
+                // Invite: room code + honest notices.
+                menu.OpenLobbyPanel("invite");
+                menu.InviteCopyCode();
+                bool inviteOk = menu.InviteNoticeKey == "copied" &&
+                    PlayerProfile.RoomCode.Length >= 8;
+                menu.InviteCreateRoom();
+                inviteOk &= menu.InviteNoticeKey == "invite_notice";
+                menu.InviteJoin();
+                inviteOk &= menu.InviteNoticeKey == "invite_notice";
+                menu.InviteFriend("Maly");
+                inviteOk &= menu.InviteNoticeKey == "invite_notice" &&
+                    GameObject.Find("FriendRow_Maly") != null;
+                menu.CloseLobbyPanels();
+                Check(inviteOk,
+                    "invite room code copy + honest coming-soon notices");
+
+                // HUD layout editor: open from setting, drag +
+                // resize FIRE, save (persists + applies), reset.
+                menu.OpenLobbyPanel("settings");
+                menu.OpenHudEditor();
+                bool editorOpen = menu.LobbyPanelOpen("controls");
+                menu.HudEditorSelect("fire");
+                var fireDefault = menu.HudLayoutOf("fire");
+                menu.HudEditorDragSelected(new Vector2(-80f, 60f));
+                menu.HudEditorSetSelectedScale(1.25f);
+                menu.HudEditorSave();
+                var fireSaved = menu.HudLayoutOf("fire");
+                bool editorSaved = editorOpen &&
+                    Mathf.Abs(fireSaved.centre.x -
+                        (fireDefault.centre.x - 80f)) < 0.5f &&
+                    Mathf.Abs(fireSaved.centre.y -
+                        (fireDefault.centre.y + 60f)) < 0.5f &&
+                    Mathf.Abs(fireSaved.scale - 1.25f) < 0.01f &&
+                    Mathf.Abs(PlayerPrefs.GetFloat(
+                        "nz_hud_fire_s", 0f) - 1.25f) < 0.01f;
+                Check(editorSaved,
+                    $"HUD editor drag/resize/save persists " +
+                    $"(fire {fireSaved.centre} x{fireSaved.scale:0.00})");
+                menu.OpenHudEditor();
+                menu.HudEditorReset();
+                var fireReset = menu.HudLayoutOf("fire");
+                Check(Mathf.Abs(fireReset.centre.x - 1156f) < 0.5f &&
+                      Mathf.Abs(fireReset.centre.y - 136f) < 0.5f &&
+                      Mathf.Abs(fireReset.scale - 1f) < 0.01f &&
+                      !PlayerPrefs.HasKey("nz_hud_fire_s"),
+                    "HUD editor reset restores Lyly default layout");
+                menu.CloseLobbyPanels();
+            }
             bool lobbyIcons = true;
             foreach (var pair in new[] {
                 ("ShopButton", "Icon_shop"),
@@ -381,7 +567,7 @@ public class PlayTestRunner : MonoBehaviour
         else if (phase == 5 && phaseT > 0.45f)
         {
             var menu = FindObjectOfType<MenuUI>();
-            string[] panelNames = { "profile", "shop", "settings", "invite" };
+            string[] panelNames = { "profile", "shop", "settings", "controls", "invite" };
             if (menu != null && lobbyPanelStep < panelNames.Length)
             {
                 menu.OpenLobbyPanel(panelNames[lobbyPanelStep]);
@@ -390,20 +576,33 @@ public class PlayTestRunner : MonoBehaviour
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length)
+            else if (menu != null && lobbyPanelStep >= panelNames.Length &&
+                     lobbyPanelStep < panelNames.Length + 5)
+            {
+                string[] shopTabs = { "coins", "gems", "clothes",
+                    "shoes", "free" };
+                string tab = shopTabs[lobbyPanelStep - panelNames.Length];
+                menu.OpenLobbyPanel("shop");
+                menu.ShopSelectTab(tab);
+                ScreenCapture.CaptureScreenshot(
+                    "/tmp/nzone-shop-" + tab + ".png");
+                lobbyPanelStep++;
+                phaseT = 0f;
+            }
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 5)
             {
                 menu.CloseLobbyPanels();
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-ui.png");
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 1)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 6)
             {
                 menu.CycleCharacter(1); // Vannak in the lobby
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 2)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 7)
             {
                 // ScreenCapture is async: wait a step before cycling
                 // so each file shows the intended hero.
@@ -411,31 +610,31 @@ public class PlayTestRunner : MonoBehaviour
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 3)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 8)
             {
                 menu.CycleCharacter(1); // Dara in the lobby
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 4)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 9)
             {
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero3.png");
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 5)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 10)
             {
                 menu.CycleCharacter(1); // Rith, fourth selectable hero
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 6)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 11)
             {
                 ScreenCapture.CaptureScreenshot("/tmp/nzone-lobby-hero4.png");
                 lobbyPanelStep++;
                 phaseT = 0f;
             }
-            else if (menu != null && lobbyPanelStep == panelNames.Length + 7)
+            else if (menu != null && lobbyPanelStep == panelNames.Length + 12)
             {
                 menu.CycleCharacter(1); // back to Sokha
                 lobbyPanelStep++;
@@ -655,7 +854,9 @@ public class PlayTestRunner : MonoBehaviour
                     $"v1.2.0 realism textures present ({realismFound}/{realismTextures.Length})");
                 int playerRenderers = player != null
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
-                Check(playerRenderers >= 3 && playerRenderers <= 11,
+                // Base hero <=11; equipped cosmetic shoes add
+                // 3 merged colour-group meshes per shoe (+6).
+                Check(playerRenderers >= 3 && playerRenderers <= 17,
                     $"sculpted character draw calls bounded ({playerRenderers} renderers)");
                 // Hero outfit identity: every selectable character
                 // has distinct headgear + krama scarf + jacket, and

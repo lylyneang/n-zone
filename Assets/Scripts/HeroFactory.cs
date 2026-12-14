@@ -355,6 +355,11 @@ public static class HeroFactory
         var beautyKit = HeroBeautyKit.Build(root, data,
             FindBone(instance.transform, "head", null), chest);
 
+        // v1.9.0 equipped shop shoes: colourful sneaker shells on
+        // the foot bones (the body atlas cannot recolour shoes
+        // alone). Only when a shoe cosmetic is equipped.
+        var shoeRenderers = BuildCosmeticShoes(instance.transform, data);
+
         // --- Driver (before LOD so held-weapon renderers can join
         // every LOD level and the original rifle can leave it) ---
         var driver = root.AddComponent<HeroAnimatorDriver>();
@@ -397,7 +402,9 @@ public static class HeroFactory
         // --- LODGroup: LOD0/1/2 if the FBX has them, else single ---
         SetupLodGroup(root, instance, rifle, blobRenderer, forceLod0,
                       krama, driver.HeldRenderers(),
-                      beautyKit != null ? beautyKit.Renderers() : null,
+                      CombineRenderers(
+                          beautyKit != null ? beautyKit.Renderers() : null,
+                          shoeRenderers),
                       null);
 
         if (loggedAssets.Add(used + "|" + data.characterName))
@@ -497,6 +504,114 @@ public static class HeroFactory
                  new Vector3(8f, 0f, -6f), Vector3.one),
         }, tails.transform);
         return group;
+    }
+
+
+    static Renderer[] CombineRenderers(Renderer[] a, Renderer[] b)
+    {
+        if (a == null || a.Length == 0) return b;
+        if (b == null || b.Length == 0) return a;
+        var all = new List<Renderer>(a);
+        all.AddRange(b);
+        return all.ToArray();
+    }
+
+    // Sneaker shells following the foot bones. Authored in world
+    // space at bind pose (toe direction = forward), then parented
+    // to each foot bone with lossy-scale compensation so FBX unit
+    // scale cannot blow them up. Upper = equipped colour, white
+    // sole + toe cap, accent stripe + laces.
+    static Renderer[] BuildCosmeticShoes(Transform instance,
+                                         CharacterData data)
+    {
+        if (data == null || !data.useCosmeticShoes)
+            return System.Array.Empty<Renderer>();
+        var renderers = new List<Renderer>();
+        foreach (string side in new[] { "l", "r" })
+        {
+            Transform foot = FindBone(instance, "foot", side);
+            if (foot == null) continue;
+            Transform toe = FindBone(instance, "toe", side);
+            Vector3 forward = toe != null
+                ? toe.position - foot.position
+                : instance.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.0001f)
+                forward = instance.forward;
+            forward.Normalize();
+            var shoe = new GameObject("CosmeticShoe_" + side);
+            shoe.transform.position = foot.position +
+                forward * 0.055f + Vector3.down * 0.035f;
+            shoe.transform.rotation =
+                Quaternion.LookRotation(forward, Vector3.up);
+            shoe.transform.SetParent(foot, true);
+            Vector3 ls = foot.lossyScale;
+            shoe.transform.localScale = new Vector3(
+                1f / Mathf.Max(0.0001f, Mathf.Abs(ls.x)),
+                1f / Mathf.Max(0.0001f, Mathf.Abs(ls.y)),
+                1f / Mathf.Max(0.0001f, Mathf.Abs(ls.z)));
+            Color main = data.cosmeticShoeColor;
+            // Parts merged into 3 colour-group meshes per shoe
+            // (white sole/toe/laces, main upper/heel, accent
+            // stripe) so equipped shoes cost 6 draw calls total,
+            // not 16 — Vivo Y21 budget.
+            var parts = new List<(Mesh mesh, int group, Vector3 pos,
+                Vector3 scale, float pitch)>();
+            void Part(Mesh mesh, int group, Vector3 pos,
+                      Vector3 scale = default, float pitch = 0f) =>
+                parts.Add((mesh, group, pos,
+                    scale == default ? Vector3.one : scale, pitch));
+            Part(MeshGen.SoftBox(0.115f, 0.035f, 0.31f, 0.35f), 0,
+                new Vector3(0f, -0.028f, 0.01f));
+            Part(MeshGen.SoftBox(0.105f, 0.085f, 0.27f, 0.45f), 1,
+                new Vector3(0f, 0.018f, -0.005f));
+            Part(MeshGen.SoftBox(0.10f, 0.11f, 0.10f, 0.45f), 1,
+                new Vector3(0f, 0.035f, -0.105f));
+            Part(MeshGen.Sphere(0.058f), 0,
+                new Vector3(0f, 0.005f, 0.125f),
+                new Vector3(0.92f, 0.62f, 1.15f));
+            Part(MeshGen.Box(0.112f, 0.028f, 0.16f), 2,
+                new Vector3(0f, 0.030f, 0.015f), default, -18f);
+            for (int i = 0; i < 3; i++)
+                Part(MeshGen.Box(0.070f, 0.014f, 0.020f), 0,
+                    new Vector3(0f, 0.062f - i * 0.008f,
+                                0.055f - i * 0.045f),
+                    default, -24f);
+            Color[] groupColours =
+            {
+                new Color(0.95f, 0.95f, 0.93f), main,
+                Color.Lerp(main, Color.white, 0.55f),
+            };
+            for (int g = 0; g < 3; g++)
+            {
+                var combines = new List<CombineInstance>();
+                foreach (var part in parts)
+                {
+                    if (part.group != g) continue;
+                    combines.Add(new CombineInstance
+                    {
+                        mesh = part.mesh,
+                        transform = Matrix4x4.TRS(part.pos,
+                            Quaternion.Euler(part.pitch, 0f, 0f),
+                            part.scale),
+                    });
+                }
+                if (combines.Count == 0) continue;
+                var merged = new Mesh { name = "CosmeticShoeMerged" };
+                merged.CombineMeshes(combines.ToArray(), true, true);
+                var go = new GameObject("ShoeGroup" + g);
+                go.transform.SetParent(shoe.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = merged;
+                var rend = go.AddComponent<MeshRenderer>();
+                rend.sharedMaterial = NZoneMaterials.For(
+                    "fabric", groupColours[g] * 1.25f);
+                rend.shadowCastingMode =
+                    UnityEngine.Rendering.ShadowCastingMode.Off;
+                rend.receiveShadows = false;
+                renderers.Add(rend);
+            }
+        }
+        return renderers.ToArray();
     }
 
     static void SetupLodGroup(GameObject root, GameObject instance,

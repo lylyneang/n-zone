@@ -33,6 +33,9 @@ public class GameManager : MonoBehaviour
         aliveCount = totalCombatants;
     }
 
+    bool matchRecorded;
+    bool matchStarted;
+
     public void StartMatch(Difficulty chosen)
     {
         difficulty = chosen;
@@ -40,6 +43,8 @@ public class GameManager : MonoBehaviour
         aliveCount = totalCombatants;
         killCount = 0;
         MatchTime = 0f;
+        matchRecorded = false;
+        matchStarted = true;
         Time.timeScale = 1f;
         if (HUD.Instance != null)
             HUD.Instance.RefreshCounts(aliveCount, killCount);
@@ -66,6 +71,15 @@ public class GameManager : MonoBehaviour
     public void EndMatch(bool victory)
     {
         State = victory ? MatchState.Victory : MatchState.Defeat;
+        // v1.9.0: real stats/XP/coins for the Profile + Shop,
+        // recorded exactly once per finished match.
+        if (!matchRecorded && matchStarted)
+        {
+            matchRecorded = true;
+            matchStarted = false;
+            int placement = victory ? 1 : Mathf.Max(2, aliveCount);
+            PlayerProfile.RecordMatch(victory, killCount, placement);
+        }
         if (HUD.Instance != null) HUD.Instance.ShowEndScreen(victory, killCount, MatchTime);
     }
 

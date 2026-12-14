@@ -57,6 +57,28 @@ public class PlayerController : MonoBehaviour
     public float jumpForce = 5f;
     public float mouseSensitivity = 2f;
 
+    // v1.9.0 Settings: aim sensitivity multiplier (0.5x..2x),
+    // persisted; the Settings slider writes through here so the
+    // change applies immediately in the next match.
+    static float aimSensitivity = -1f;
+    public static float AimSensitivity
+    {
+        get
+        {
+            if (aimSensitivity < 0f)
+                aimSensitivity = Mathf.Clamp(
+                    PlayerPrefs.GetFloat("nz_aim_sensitivity", 1f),
+                    0.5f, 2f);
+            return aimSensitivity;
+        }
+        set
+        {
+            aimSensitivity = Mathf.Clamp(value, 0.5f, 2f);
+            PlayerPrefs.SetFloat("nz_aim_sensitivity", aimSensitivity);
+            PlayerPrefs.Save();
+        }
+    }
+
     [Header("Combat")]
     public WeaponSystem weapon;
     public int armour = 0; // 0-100, absorbs half damage while > 0
@@ -177,7 +199,7 @@ public class PlayerController : MonoBehaviour
                  weapon.Current.type == WeaponType.DMR));
 
         // Look: mouse on desktop, drag-to-look from MobileControls on phone.
-        float sens = mouseSensitivity *
+        float sens = mouseSensitivity * AimSensitivity *
                      Mathf.Lerp(1f, 0.45f, AdsAmount);
         float lookX = (desktopInput ? Input.GetAxis("Mouse X") : 0f) +
                       MobileControls.LookDelta.x;

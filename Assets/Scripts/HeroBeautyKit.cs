@@ -88,6 +88,16 @@ public class HeroBeautyKit : MonoBehaviour
 
     static Palette GetPalette(CharacterData data)
     {
+        // Equipped shop clothes/krama visibly restyle the hero:
+        // primary = jacket, accent = hoodie/krama/headgear trim.
+        if (data.useCosmeticColors)
+            return new Palette {
+                Hair = data.hairColor * 1.15f,
+                Streak = Color.Lerp(data.hairColor, data.cosmeticAccent, 0.35f),
+                Primary = data.cosmeticPrimary,
+                Accent = data.cosmeticAccent,
+                Pop = new Color(0.92f, 0.90f, 0.86f),
+                Iris = new Color(0.30f, 0.18f, 0.10f) };
         // Bot-only Maly/Piseth keep their existing muted look this
         // round (Lyly: selectable four first, bots for later).
         if (!IsFeaturedHero(data.characterName))

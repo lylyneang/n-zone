@@ -20,7 +20,7 @@ from PIL import Image, ImageEnhance, ImageFilter
 
 NAMES = ["fire", "prone", "crouch", "snap", "reload", "wall",
          "settings", "shop", "mail", "wardrobe", "preset",
-         "friends", "invite"]
+         "friends", "invite", "coins", "gems", "clothes", "shoes", "ad"]
 SIZE = 384
 PAD = 18          # px breathing room inside the sprite
 SHADOW_OFF = (0, 10)
@@ -203,7 +203,8 @@ def main():
     if not os.path.exists(folder_meta):
         with open(folder_meta, "w") as f:
             f.write(FOLDER_META.format(guid=guid_for("folder")))
-    for name in NAMES:
+    names = sys.argv[2:] or NAMES
+    for name in names:
         raw = os.path.join(raw_dir, name + ".png")
         icon = finish(raw)
         out = os.path.join(OUT, "icon_" + name + ".png")

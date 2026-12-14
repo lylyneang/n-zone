@@ -49,17 +49,21 @@ public class NZoneAudio : MonoBehaviour
     const int FeedbackSources = 2;    // hit/kill/reload/empty-click
     const string VolumeKey = "nz_audio_volume";
     const string MutedKey = "nz_audio_muted";
+    const string MusicVolumeKey = "nz_music_volume";
     // Below this, a persisted volume is treated as stale/corrupt
-    // (no UI sets volume) and migrated to full unless muted.
+    // ONLY if the player never set it via the Settings slider
+    // (v1.9.0 added a real slider; explicit choices are honoured).
     const float SuspiciousVolume = 0.25f;
     // Runtime floor so the game can never be near-silent unless the
-    // player explicitly muted.
+    // player explicitly muted or set a low slider value.
     const float MinAudibleVolume = 0.35f;
 
     static NZoneAudio instance;
     static bool started;
     static bool prefsLoaded;
     static float volume = 1f;
+    static float musicVolume = 0.6f;
+    static bool volumeExplicit;
     static bool muted;
 
     // ---- test / status API ----
@@ -72,6 +76,13 @@ public class NZoneAudio : MonoBehaviour
     public static string LastPlayedName { get; private set; } = "";
     public static bool IsMuted { get { LoadPrefs(); return muted; } }
     public static float Volume { get { LoadPrefs(); return volume; } }
+    public static float MusicVolume
+    {
+        get { LoadPrefs(); return musicVolume; }
+    }
+    public static bool MusicPlaying =>
+        instance != null && instance.musicSource != null &&
+        instance.musicSource.isPlaying;
 
     // ---- v1.5.0 gunshot diagnostics (routed shots only) ----
     public static int OwnGunshotsPlayed { get; private set; }
@@ -106,11 +117,16 @@ public class NZoneAudio : MonoBehaviour
         try
         {
             volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 1f));
+            musicVolume = Mathf.Clamp01(
+                PlayerPrefs.GetFloat(MusicVolumeKey, 0.6f));
+            volumeExplicit =
+                PlayerPrefs.GetInt("nz_audio_volume_set", 0) == 1;
             muted = PlayerPrefs.GetInt(MutedKey, 0) != 0;
             // Sound defaults ON: a near-zero stored volume with no
-            // explicit mute would silently mute the whole game
-            // (the reported bug's worst case). Migrate it to full.
-            if (!muted && volume < SuspiciousVolume)
+            // explicit mute and no slider choice would silently
+            // mute the whole game (the reported bug's worst case).
+            // Migrate it to full.
+            if (!muted && !volumeExplicit && volume < SuspiciousVolume)
             {
                 volume = 1f;
                 try
@@ -137,9 +153,89 @@ public class NZoneAudio : MonoBehaviour
     {
         LoadPrefs();
         volume = Mathf.Clamp01(value);
-        try { PlayerPrefs.SetFloat(VolumeKey, volume); PlayerPrefs.Save(); }
+        volumeExplicit = true;
+        try
+        {
+            PlayerPrefs.SetFloat(VolumeKey, volume);
+            PlayerPrefs.SetInt("nz_audio_volume_set", 1);
+            PlayerPrefs.Save();
+        }
         catch { /* prefs are best-effort */ }
         ApplyListenerVolume();
+    }
+
+    // v1.9.0: background music volume (Settings slider). The loop
+    // itself is a gentle procedural pentatonic pluck pattern —
+    // original, no licensed music — started with the audio system
+    // and kept under the SFX so gunshots stay clear.
+    public static void SetMusicVolume(float value)
+    {
+        LoadPrefs();
+        musicVolume = Mathf.Clamp01(value);
+        try
+        {
+            PlayerPrefs.SetFloat(MusicVolumeKey, musicVolume);
+            PlayerPrefs.Save();
+        }
+        catch { /* prefs are best-effort */ }
+        if (instance != null) instance.ApplyMusicVolume();
+    }
+
+    AudioSource musicSource;
+    void ApplyMusicVolume()
+    {
+        if (musicSource != null)
+            musicSource.volume = musicVolume * 0.5f;
+    }
+
+    void EnsureMusic()
+    {
+        try
+        {
+            if (musicSource == null)
+            {
+                musicSource = MakeSource("MusicSource", 200, 0f);
+                musicSource.loop = true;
+                musicSource.clip = BuildMusicLoop();
+            }
+            ApplyMusicVolume();
+            if (!musicSource.isPlaying) musicSource.Play();
+        }
+        catch { /* music must never break the game */ }
+    }
+
+    // 16 s seamless loop: soft plucked pentatonic melody over a
+    // warm pad, synthesised sample by sample (no audio assets).
+    AudioClip BuildMusicLoop()
+    {
+        const float dur = 16f;
+        int n = (int)(SampleRate * dur);
+        var data = new float[n];
+        // A minor pentatonic-ish original phrase (Hz), one note
+        // per second with a gentle decay; pad = A2 + E3 sines.
+        float[] notes = { 440f, 523.25f, 659.25f, 587.33f,
+                          523.25f, 440f, 392f, 440f,
+                          440f, 523.25f, 783.99f, 659.25f,
+                          587.33f, 523.25f, 440f, 329.63f };
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            int step = Mathf.Min(notes.Length - 1, (int)t);
+            float lt = t - step;
+            float env = Mathf.Exp(-lt * 2.2f);
+            float f = notes[step];
+            float pluck = Mathf.Sin(2f * Mathf.PI * f * lt) * env +
+                          0.4f * Mathf.Sin(4f * Mathf.PI * f * lt) *
+                              Mathf.Exp(-lt * 4f);
+            float pad = 0.35f * Mathf.Sin(2f * Mathf.PI * 110f * t) +
+                        0.22f * Mathf.Sin(2f * Mathf.PI * 164.81f * t);
+            // Crossfade the loop seam.
+            float seam = Mathf.Min(1f, Mathf.Min(t, dur - t) / 0.25f);
+            data[i] = (pluck * 0.30f + pad * 0.16f) * seam;
+        }
+        var clip = AudioClip.Create("nzone_music", n, 1, SampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
     }
 
     static void ApplyListenerVolume()
@@ -148,6 +244,7 @@ public class NZoneAudio : MonoBehaviour
         {
             AudioListener.volume = muted
                 ? 0f
+                : volumeExplicit ? volume
                 : Mathf.Max(volume, MinAudibleVolume);
         }
         catch { /* no audio device: stay silent, never throw */ }
@@ -172,7 +269,11 @@ public class NZoneAudio : MonoBehaviour
         }
         catch { /* audio must never break match start */ }
         started = instance != null;
-        if (instance != null) instance.EnsureListener();
+        if (instance != null)
+        {
+            instance.EnsureListener();
+            instance.EnsureMusic();
+        }
         ApplyListenerVolume();
     }
 

@@ -157,6 +157,80 @@ public class MenuUI : MonoBehaviour
     float panelAnimT = 1f;
     Button[] qualityButtons;
     int selectedQuality;
+    // v1.9.0 full-screen panels state.
+    Text lobbyNameText;
+    Image lobbyXpFill;
+    readonly List<Image> heroDots = new List<Image>();
+    Text missionProgressText;
+    Image missionFillImage;
+    // Profile
+    InputField profileNameInput;
+    Text profileLevelValueText;
+    Image profileXpFill;
+    Text profileXpText;
+    readonly Dictionary<string, Text> profileStatValues =
+        new Dictionary<string, Text>();
+    LocalizedLabel profileFavHeroLabel;
+    readonly List<(string key, Image badge, LocalizedLabel state)>
+        achievementBadges =
+            new List<(string, Image, LocalizedLabel)>();
+    // Settings
+    Slider soundVolumeSlider;
+    Slider musicVolumeSlider;
+    Slider sensitivitySlider;
+    Text soundVolumeValue;
+    Text musicVolumeValue;
+    Text sensitivityValue;
+    Button fpsToggleButton;
+    LocalizedLabel fpsToggleLabel;
+    LocalizedLabel lobbySoundLabel;
+    LocalizedLabel lobbyVibrateLabel;
+    bool shopNoticeVisible;
+    bool inviteNoticeVisible;
+    // Shop
+    sealed class ShopItem
+    {
+        public string Id, Key, Slot, Icon, Tab;
+        // Currency: "coins" / "gems" = local balance purchase;
+        // "usd" = real-money pack (UI only until store accounts
+        // + IAP SDK exist — button shows coming-soon notice).
+        public string Currency;
+        public int Price;
+        public string PriceText;
+        public int Amount; // pack contents
+        public Color Tint;
+        public string Hero; // outfit target hero ("" = all/none)
+        public Color Jacket, Scarf, Shoes;
+        public string BadgeKey; // featured/popular/best_value/""
+    }
+    readonly List<ShopItem> shopItems = new List<ShopItem>();
+    readonly Dictionary<string, Button> shopCards =
+        new Dictionary<string, Button>();
+    readonly Dictionary<string, LocalizedLabel> shopCardStates =
+        new Dictionary<string, LocalizedLabel>();
+    string shopSelectedId = "";
+    Text shopCoinsText;
+    Text shopGemsText;
+    GameObject shopDetailIcon;
+    LocalizedLabel shopDetailName;
+    Text shopDetailPrice;
+    Button shopActionButton;
+    LocalizedLabel shopActionLabel;
+    LocalizedLabel shopNoticeLabel;
+    string shopTab = "coins";
+    readonly Dictionary<string, Button> shopTabButtons =
+        new Dictionary<string, Button>();
+    GameObject shopFreePanel;
+    Text shopAdCoinsLimitText;
+    Text shopAdGemsLimitText;
+    LocalizedLabel shopDetailBadge;
+    // Invite
+    Text inviteRoomCodeText;
+    InputField inviteJoinInput;
+    LocalizedLabel inviteNoticeLabel;
+    Text fpsText;
+    float fpsEma;
+    float fpsTimer;
     LocalizedLabel stepLabel;
     string lastStepKey = "";
     WeaponSystem playerWeapon;
@@ -273,9 +347,13 @@ public class MenuUI : MonoBehaviour
         }
         // Each section guarded: even if HUD/loading construction hit
         // a problem, the menu itself must still appear.
+        PlayerProfile.EnsureWelcomeGrant();
         try { BuildMenu(); BuildLobbyPanels(); StyleRoundedPass(menuCanvas); }
         catch (Exception e) { Debug.LogException(e); }
-        try { BuildHUD(); if (hudCanvas != null) hudCanvas.SetActive(false); }
+        try { ApplyEquippedCosmetics(false); }
+        catch (Exception e) { Debug.LogException(e); }
+        try { BuildHUD(); ApplyHudLayout();
+              if (hudCanvas != null) hudCanvas.SetActive(false); }
         catch (Exception e) { Debug.LogException(e); }
         try { BuildLoading(); StyleRoundedPass(loadingCanvas);
               if (loadingCanvas != null) loadingCanvas.SetActive(false); }
@@ -290,6 +368,25 @@ public class MenuUI : MonoBehaviour
     {
         UpdatePanelAnimation();
         UpdateDebugOverlay();
+        if (fpsText != null)
+        {
+            bool showFps = FpsDisplayOn && hudCanvas != null &&
+                           hudCanvas.activeSelf;
+            if (fpsText.transform.parent.gameObject.activeSelf != showFps)
+                fpsText.transform.parent.gameObject.SetActive(showFps);
+            if (showFps && Time.unscaledDeltaTime > 0f)
+            {
+                float inst = 1f / Time.unscaledDeltaTime;
+                fpsEma = fpsEma <= 0f ? inst
+                    : Mathf.Lerp(fpsEma, inst, 0.05f);
+                fpsTimer -= Time.unscaledDeltaTime;
+                if (fpsTimer <= 0f)
+                {
+                    fpsTimer = 0.25f;
+                    fpsText.text = "FPS " + Mathf.RoundToInt(fpsEma);
+                }
+            }
+        }
         if (MenuVisible && lobbyHero != null)
         {
             // Slow turntable sway: hero stays mostly facing camera.
@@ -349,7 +446,8 @@ public class MenuUI : MonoBehaviour
             if (hudFireButton != null && hudFireRect != null)
             {
                 bool fireHeld = MobileControls.FireHeld;
-                float target = fireHeld ? 0.92f : 1f;
+                float target = hudFireUserScale *
+                               (fireHeld ? 0.92f : 1f);
                 float cur = hudFireRect.localScale.x;
                 if (Mathf.Abs(cur - target) > 0.001f)
                 {
@@ -1051,7 +1149,8 @@ public class MenuUI : MonoBehaviour
         profileAvatarText = MakeText(avatarFrame, "AvatarLetter", "S", 32,
             Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
             new Vector2(56f, 56f));
-        MakeText(profileButton.gameObject, "ProfileName", "Lyly", 27,
+        lobbyNameText = MakeText(profileButton.gameObject, "ProfileName",
+            PlayerProfile.PlayerName, 27,
             Color.white, new Vector2(0f, 0.5f), new Vector2(132f, 16f),
             new Vector2(104f, 36f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(profileButton.gameObject, "ProfileLabel", "profile",
@@ -1059,7 +1158,16 @@ public class MenuUI : MonoBehaviour
             new Vector2(104f, 30f), 23f);
         profileLevelText = MakeText(profileButton.gameObject, "ProfileLevel",
             "Lv. 1", 20, AccentGold, new Vector2(1f, 0.5f),
-            new Vector2(-40f, 0f), new Vector2(72f, 34f));
+            new Vector2(-40f, 8f), new Vector2(72f, 34f));
+        var lobbyXpBg = MakePanel(profileButton.gameObject, "LobbyXpBar",
+            new Color(0f, 0f, 0f, 0.45f), new Vector2(0.5f, 0f),
+            new Vector2(0f, 7f), new Vector2(252f, 8f));
+        lobbyXpBg.GetComponent<Image>().raycastTarget = false;
+        var lobbyXpGo = MakePanel(profileButton.gameObject, "LobbyXpFill",
+            AccentGold, new Vector2(0f, 0f), new Vector2(16f, 7f),
+            new Vector2(4f, 6f));
+        lobbyXpFill = lobbyXpGo.GetComponent<Image>();
+        lobbyXpFill.raycastTarget = false;
 
         // Currency counters (display values; tap opens the shop).
         var coinsBtn = MakePanelButton(menuCanvas, "CoinsButton",
@@ -1169,6 +1277,15 @@ public class MenuUI : MonoBehaviour
         charLabel = MakeLocalizedLabel(menuCanvas, "CharName", "char_sokha", 28,
             AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 104f),
             new Vector2(330f, 42f), 37f);
+        heroDots.Clear();
+        for (int i = 0; i < 4; i++)
+        {
+            var dot = MakeCircle(menuCanvas, "HeroDot" + i,
+                new Color(1f, 1f, 1f, 0.35f), new Vector2(0.5f, 0f),
+                new Vector2(-54f + i * 36f, 72f), new Vector2(14f, 14f));
+            dot.GetComponent<Image>().raycastTarget = false;
+            heroDots.Add(dot.GetComponent<Image>());
+        }
         var prevBtn = MakeButton(menuCanvas, "CharPrev", "‹", 44, ButtonDark,
             new Vector2(0.5f, 0.5f), new Vector2(-262f, -24f),
             new Vector2(58f, 84f), () => CycleCharacter(-1));
@@ -1185,16 +1302,16 @@ public class MenuUI : MonoBehaviour
         // BOTTOM-LEFT: wardrobe + preset shortcuts above invite.
         var wardrobeBtn = MakeLocalizedButton(menuCanvas, "WardrobeButton",
             "wardrobe", 21, ButtonDark, new Vector2(0f, 0f),
-            new Vector2(86f, 118f), new Vector2(156f, 56f),
+            new Vector2(103f, 118f), new Vector2(190f, 56f),
             () => OpenLobbyPanel("shop"), 34f);
         StyleRounded(wardrobeBtn,
             new Color(0.42f, 0.26f, 0.62f, 0.96f),
             new Color(0.22f, 0.12f, 0.38f, 0.96f), GoldTrim);
         MakeRealIcon(wardrobeBtn.gameObject, "wardrobe",
-            new Vector2(-56f, 0f), 48f);
+            new Vector2(-70f, 0f), 48f);
         var presetBtn = MakeLocalizedButton(menuCanvas, "PresetButton",
             "preset", 21, ButtonDark, new Vector2(0f, 0f),
-            new Vector2(254f, 118f), new Vector2(156f, 56f),
+            new Vector2(288f, 118f), new Vector2(156f, 56f),
             () => OpenLobbyPanel("settings"), 34f);
         StyleRounded(presetBtn, TealTop, TealBottom, SoftTrim);
         MakeRealIcon(presetBtn.gameObject, "preset",
@@ -1227,7 +1344,12 @@ public class MenuUI : MonoBehaviour
         var missionFill = MakePanel(missions.gameObject, "MissionFill",
             AccentGold, new Vector2(0f, 0f), new Vector2(52f, 16f),
             new Vector2(68f, 10f));
-        missionFill.GetComponent<Image>().raycastTarget = false;
+        missionFillImage = missionFill.GetComponent<Image>();
+        missionFillImage.raycastTarget = false;
+        missionProgressText = MakeText(missions.gameObject,
+            "MissionProgress", "0/1", 18, Color.white,
+            new Vector2(0f, 0f), new Vector2(245f, 16f),
+            new Vector2(60f, 28f));
         MakeCircle(missions.gameObject, "MissionReward", AccentGold,
             new Vector2(1f, 0.5f), new Vector2(-38f, 0f),
             new Vector2(44f, 44f)).GetComponent<Image>().raycastTarget = false;
@@ -1330,6 +1452,7 @@ public class MenuUI : MonoBehaviour
         BuildShopPanel();
         BuildSettingsPanel();
         BuildInvitePanel();
+        BuildControlsPanel();
         CloseLobbyPanels();
     }
 
@@ -1340,7 +1463,7 @@ public class MenuUI : MonoBehaviour
             Vector2.zero, new Vector2(2000f, 1200f));
         var panel = MakePanel(dim, name,
             new Color(0.025f, 0.10f, 0.13f, 0.98f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820f, 510f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1120f, 620f));
         // Lyly "មានពណ៌" (colourful): each panel its own harmonious
         // accent hue — profile teal, shop amber, settings violet,
         // invite coral — rounded gradient + gold trim.
@@ -1364,13 +1487,18 @@ public class MenuUI : MonoBehaviour
         // Accent header band under the title.
         var band = MakePanel(panel, "PanelAccentBand", AccentGold,
             new Vector2(0.5f, 1f), new Vector2(0f, -86f),
-            new Vector2(720f, 5f));
+            new Vector2(1010f, 5f));
         StyleRounded(band.GetComponent<Image>(),
             new Color(1f, 0.82f, 0.40f), new Color(0.92f, 0.55f, 0.14f),
             new Color(0f, 0f, 0f, 0f));
         MakeLocalizedLabel(panel, "PanelTitle", titleKey, 36, Color.white,
             new Vector2(0.5f, 1f), new Vector2(-36f, -48f),
             new Vector2(560f, 60f), 47f);
+        // Real rendered icon beside the title (v1.9.0).
+        string titleIcon = name == "shop" ? "shop" :
+            name == "settings" || name == "controls" ? "settings" :
+            name == "invite" ? "invite" : "wardrobe";
+        MakeRealIcon(panel, titleIcon, new Vector2(-492f, 262f), 72f);
         var closeBtn = MakeLocalizedButton(panel, "CloseButton", "close", 22,
             ButtonRed, new Vector2(1f, 1f), new Vector2(-76f, -48f),
             new Vector2(124f, 54f), CloseLobbyPanels, 34f);
@@ -1388,153 +1516,1641 @@ public class MenuUI : MonoBehaviour
         return panel;
     }
 
+    // ---------- shared panel helpers (v1.9.0) ----------
+
+    InputField MakeInputField(GameObject parent, string name,
+        string initial, string placeholder, Vector2 anchor,
+        Vector2 pos, Vector2 size, int fontSize = 26)
+    {
+        var go = MakePanel(parent, name,
+            new Color(0.02f, 0.07f, 0.10f, 0.95f), anchor, pos, size);
+        StyleRounded(go.GetComponent<Image>(),
+            new Color(0.08f, 0.18f, 0.24f, 0.98f),
+            new Color(0.02f, 0.07f, 0.10f, 0.98f), GoldTrim);
+        var text = MakeText(go, "Text", initial, fontSize, Color.white,
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(size.x - 28f, size.y));
+        var ph = MakeText(go, "Placeholder", placeholder, fontSize,
+            new Color(1f, 1f, 1f, 0.38f), new Vector2(0.5f, 0.5f),
+            Vector2.zero, new Vector2(size.x - 28f, size.y));
+        var input = go.AddComponent<InputField>();
+        input.textComponent = text;
+        input.placeholder = ph;
+        input.text = initial;
+        input.characterLimit = 24;
+        return input;
+    }
+
+    Slider MakeSlider(GameObject parent, string name, Vector2 anchor,
+        Vector2 pos, Vector2 size, float min, float max, float value,
+        UnityAction<float> onChanged)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent.transform, false);
+        Rect(go, anchor, pos, size);
+        var bg = MakePanel(go, "Background",
+            new Color(0.02f, 0.06f, 0.09f, 0.95f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(size.x, 18f));
+        StyleRounded(bg.GetComponent<Image>(),
+            new Color(0.10f, 0.20f, 0.28f), new Color(0.03f, 0.08f, 0.12f),
+            SoftTrim);
+        var fillArea = new GameObject("Fill Area");
+        fillArea.transform.SetParent(go.transform, false);
+        var fart = fillArea.AddComponent<RectTransform>();
+        fart.anchorMin = new Vector2(0f, 0.5f);
+        fart.anchorMax = new Vector2(1f, 0.5f);
+        fart.offsetMin = new Vector2(8f, -7f);
+        fart.offsetMax = new Vector2(-8f, 7f);
+        var fill = MakePanel(fillArea, "Fill", AccentGold,
+            new Vector2(0f, 0.5f), Vector2.zero, new Vector2(10f, 14f));
+        var fillRt = fill.GetComponent<RectTransform>();
+        fillRt.anchorMin = Vector2.zero;
+        fillRt.anchorMax = new Vector2(0f, 1f);
+        fillRt.pivot = new Vector2(0f, 0.5f);
+        fillRt.offsetMin = Vector2.zero;
+        fillRt.offsetMax = Vector2.zero;
+        StyleRounded(fill.GetComponent<Image>(),
+            new Color(1f, 0.82f, 0.38f), new Color(0.92f, 0.52f, 0.12f),
+            GoldTrim);
+        fill.GetComponent<Image>().raycastTarget = false;
+        var handleArea = new GameObject("Handle Slide Area");
+        handleArea.transform.SetParent(go.transform, false);
+        var hart = handleArea.AddComponent<RectTransform>();
+        hart.anchorMin = Vector2.zero;
+        hart.anchorMax = Vector2.one;
+        hart.offsetMin = new Vector2(18f, 0f);
+        hart.offsetMax = new Vector2(-18f, 0f);
+        var handle = MakeCircle(handleArea, "Handle", Color.white,
+            new Vector2(0f, 0.5f), Vector2.zero, new Vector2(38f, 38f));
+        var handleImg = handle.GetComponent<Image>();
+        handleImg.color = new Color(1f, 0.88f, 0.55f);
+        var slider = go.AddComponent<Slider>();
+        slider.minValue = min;
+        slider.maxValue = max;
+        slider.value = value;
+        slider.fillRect = fillRt;
+        slider.handleRect = handle.GetComponent<RectTransform>();
+        slider.targetGraphic = handleImg;
+        slider.direction = Slider.Direction.LeftToRight;
+        if (onChanged != null)
+            slider.onValueChanged.AddListener(onChanged);
+        return slider;
+    }
+
+    GameObject MakeRowCard(GameObject parent, string name, Vector2 pos,
+        Vector2 size, Color top, Color bottom)
+    {
+        var card = MakePanel(parent, name, top,
+            new Vector2(0.5f, 0.5f), pos, size);
+        card.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(card.GetComponent<Image>(), top, bottom, SoftTrim);
+        return card;
+    }
+
+    void MakeKramaStrip(GameObject parent, Vector2 anchor, Vector2 pos,
+        Vector2 size)
+    {
+        // Original krama check strip: alternating red/white checks.
+        int cols = Mathf.Max(4, Mathf.RoundToInt(size.x / 18f));
+        float w = size.x / cols;
+        for (int i = 0; i < cols; i++)
+        {
+            var cell = MakePanel(parent, "KramaCheck",
+                i % 2 == 0 ? new Color(0.72f, 0.18f, 0.16f)
+                           : new Color(0.96f, 0.92f, 0.84f),
+                anchor,
+                new Vector2(pos.x - size.x * 0.5f + w * (i + 0.5f), pos.y),
+                new Vector2(w - 1f, size.y));
+            cell.GetComponent<Image>().raycastTarget = false;
+        }
+    }
+
+    (GameObject pill, Text value) MakeBalancePill(GameObject parent,
+        string name, bool gems, Vector2 anchor, Vector2 pos)
+    {
+        var pill = MakePanel(parent, name,
+            new Color(0.03f, 0.10f, 0.14f, 0.96f), anchor, pos,
+            new Vector2(210f, 54f));
+        pill.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(pill.GetComponent<Image>(), SlateTop, SlateBottom,
+            gems ? new Color(0.45f, 0.85f, 1f, 0.95f) : GoldTrim);
+        MakeRealIcon(pill, gems ? "gems" : "coins",
+            new Vector2(-72f, 0f), 52f);
+        var value = MakeText(pill, "Value", "0", 26, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(28f, 0f),
+            new Vector2(120f, 40f), TextAnchor.MiddleLeft);
+        return (pill, value);
+    }
+
+    // ---------- Profile screen ----------
+
     void BuildProfilePanel()
     {
         var panel = MakeLobbyPanel("profile", "profile");
+        // Left identity card.
+        var left = MakeRowCard(panel, "ProfileCard",
+            new Vector2(-375f, -35f), new Vector2(330f, 450f),
+            new Color(0.05f, 0.28f, 0.34f, 0.98f),
+            new Color(0.02f, 0.13f, 0.18f, 0.98f));
+        MakeKramaStrip(panel, new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, 178f), new Vector2(300f, 16f));
         var frame = MakePanel(panel, "ProfileAvatarFrame", AccentGold,
-            new Vector2(0f, 0.5f), new Vector2(132f, 58f),
-            new Vector2(148f, 148f));
+            new Vector2(0.5f, 0.5f), new Vector2(-375f, 92f),
+            new Vector2(150f, 150f));
+        StyleRounded(frame.GetComponent<Image>(),
+            new Color(1f, 0.84f, 0.45f), new Color(0.85f, 0.55f, 0.16f),
+            GoldTrim);
         var avatar = MakePanel(frame, "ProfileAvatar",
             new Color(0.17f, 0.32f, 0.54f, 1f),
             new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(136f, 136f));
         profilePanelAvatar = avatar.GetComponent<Image>();
-        profilePanelAvatarText = MakeText(avatar, "ProfileAvatarLetter", "S", 68, Color.white,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(136f, 136f));
-        MakeText(panel, "ProfileName", "Lyly", 42, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(350f, 112f),
-            new Vector2(250f, 60f), TextAnchor.MiddleLeft);
-        MakeLocalizedLabel(panel, "ProfileLevelLabel", "level", 24,
-            AccentGold, new Vector2(0f, 0.5f), new Vector2(305f, 58f),
-            new Vector2(150f, 42f), 34f);
-        MakeText(panel, "ProfileLevelValue", "1", 30, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(430f, 58f),
-            new Vector2(70f, 48f), TextAnchor.MiddleLeft);
-        MakeLocalizedLabel(panel, "SelectedHeroLabel", "selected_hero", 23,
-            new Color(0.82f, 0.94f, 0.96f),
-            new Vector2(0f, 0.5f), new Vector2(350f, 4f),
-            new Vector2(250f, 42f), 32f);
-        profileHeroLabel = MakeLocalizedLabel(panel, "ProfileHero", "char_sokha",
-            30, AccentGold, new Vector2(0f, 0.5f), new Vector2(350f, -48f),
-            new Vector2(250f, 56f), 42f);
-        MakeStat(panel, "matches", "0", -272f);
-        MakeStat(panel, "wins", "0", 0f);
-        MakeStat(panel, "kills", "0", 272f);
-        MakeLocalizedLabel(panel, "ProfileCoinsLabel", "coins", 24,
-            AccentGold, new Vector2(0.5f, 0f), new Vector2(-70f, 36f),
-            new Vector2(180f, 42f), 34f);
-        MakeText(panel, "ProfileCoinsValue",
-            PlayerPrefs.GetInt("nzone_coins", 0).ToString(), 28, Color.white,
-            new Vector2(0.5f, 0f), new Vector2(70f, 36f),
-            new Vector2(120f, 48f), TextAnchor.MiddleLeft);
-    }
-
-    void MakeStat(GameObject panel, string key, string value, float x)
-    {
-        var stat = MakePanel(panel, "Stat_" + key,
-            new Color(0.06f, 0.17f, 0.21f, 1f),
-            new Vector2(0.5f, 0f), new Vector2(x, 116f),
-            new Vector2(232f, 88f));
-        StyleRounded(stat.GetComponent<Image>(),
-            new Color(0.08f, 0.34f, 0.38f), new Color(0.03f, 0.17f, 0.21f),
-            GoldTrim);
-        MakeText(panel, "StatValue_" + key, value, 36, Color.white,
-            new Vector2(0.5f, 0f), new Vector2(x, 138f),
-            new Vector2(214f, 50f));
-        MakeLocalizedLabel(panel, "StatLabel_" + key, key, 21, AccentGold,
-            new Vector2(0.5f, 0f), new Vector2(x, 94f),
-            new Vector2(214f, 38f), 30f);
-    }
-
-    void BuildShopPanel()
-    {
-        var panel = MakeLobbyPanel("shop", "shop");
-        string[] keys = { "item_sokha_gold", "item_vannak_jungle",
-            "item_dara", "item_coins", "item_remove_ads" };
-        string[] icons = { "S", "V", "D", "500", "AD" };
-        Color[] colours = {
-            new Color(0.78f, 0.52f, 0.12f), new Color(0.24f, 0.46f, 0.24f),
-            new Color(0.42f, 0.28f, 0.58f), new Color(0.82f, 0.62f, 0.14f),
-            new Color(0.16f, 0.42f, 0.58f) };
-        for (int i = 0; i < keys.Length; i++)
+        profilePanelAvatarText = MakeText(avatar, "ProfileAvatarLetter",
+            "S", 68, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(136f, 136f));
+        MakeRealIcon(panel, "wardrobe", new Vector2(-300f, 38f), 62f);
+        MakeLocalizedLabel(panel, "EditNameLabel", "edit_name", 18,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, -2f), new Vector2(260f, 30f), 25f);
+        profileNameInput = MakeInputField(panel, "ProfileNameInput",
+            PlayerProfile.PlayerName, "Lyly", new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, -42f), new Vector2(270f, 52f), 27);
+        profileNameInput.onEndEdit.AddListener(SaveProfileName);
+        MakeLocalizedLabel(panel, "ProfileLevelLabel", "level", 22,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-445f, -88f), new Vector2(120f, 38f), 30f);
+        profileLevelValueText = MakeText(panel, "ProfileLevelValue", "1",
+            30, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(-360f, -88f), new Vector2(60f, 42f),
+            TextAnchor.MiddleLeft);
+        profileXpText = MakeText(panel, "ProfileXpText", "0 / 300 XP",
+            18, new Color(0.85f, 0.94f, 0.96f), new Vector2(0.5f, 0.5f),
+            new Vector2(-285f, -88f), new Vector2(130f, 34f),
+            TextAnchor.MiddleRight);
+        var xpBg = MakePanel(panel, "ProfileXpBar",
+            new Color(0f, 0f, 0f, 0.50f), new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, -118f), new Vector2(270f, 16f));
+        xpBg.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(xpBg.GetComponent<Image>(),
+            new Color(0.08f, 0.16f, 0.20f), new Color(0.03f, 0.08f, 0.11f),
+            SoftTrim);
+        var xpFillGo = MakePanel(panel, "ProfileXpFill", AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(-510f, -118f),
+            new Vector2(4f, 12f));
+        profileXpFill = xpFillGo.GetComponent<Image>();
+        profileXpFill.raycastTarget = false;
+        StyleRounded(profileXpFill, new Color(1f, 0.82f, 0.38f),
+            new Color(0.92f, 0.52f, 0.12f), GoldTrim);
+        MakeLocalizedLabel(panel, "FavouriteHeroLabel", "favourite_hero",
+            20, new Color(0.82f, 0.94f, 0.96f), new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, -152f), new Vector2(290f, 34f), 28f);
+        profileFavHeroLabel = MakeLocalizedLabel(panel, "ProfileFavHero",
+            "char_sokha", 27, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, -188f), new Vector2(290f, 44f), 37f);
+        var coins = MakeBalancePill(panel, "ProfileCoinsPill", false,
+            new Vector2(0.5f, 0.5f), new Vector2(-455f, -238f));
+        var gems = MakeBalancePill(panel, "ProfileGemsPill", true,
+            new Vector2(0.5f, 0.5f), new Vector2(-295f, -238f));
+        foreach (var pill in new[] { coins.pill, gems.pill })
         {
-            float x = -272f + (i % 3) * 272f;
-            float y = i < 3 ? 48f : -128f;
-            if (i >= 3) x = -136f + (i - 3) * 272f;
-            var card = MakePanel(panel, "ShopCard_" + keys[i],
-                new Color(0.06f, 0.17f, 0.21f, 1f),
-                new Vector2(0.5f, 0.5f), new Vector2(x, y),
-                new Vector2(250f, 156f));
-            StyleRounded(card.GetComponent<Image>(),
-                Color.Lerp(colours[i], Color.black, 0.45f),
-                Color.Lerp(colours[i], Color.black, 0.72f),
-                new Color(colours[i].r, colours[i].g, colours[i].b, 0.85f));
-            MakePanel(card, "ShopIcon", colours[i],
-                new Vector2(0.5f, 1f), new Vector2(0f, -38f),
-                new Vector2(84f, 56f));
-            MakeText(card, "ShopIconText", icons[i], icons[i].Length > 1 ? 24 : 36,
-                Color.white, new Vector2(0.5f, 1f), new Vector2(0f, -38f),
-                new Vector2(84f, 56f));
-            MakeLocalizedLabel(card, "ShopItem", keys[i], 22, Color.white,
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -16f),
-                new Vector2(234f, 46f), 33f);
-            MakeLocalizedLabel(card, "ShopState", "coming_soon", 19,
-                AccentGold, new Vector2(0.5f, 0f), new Vector2(0f, 23f),
-                new Vector2(220f, 36f), 29f);
+            pill.GetComponent<RectTransform>().sizeDelta =
+                new Vector2(152f, 46f);
+            foreach (Transform child in pill.transform)
+            {
+                var crt = child.GetComponent<RectTransform>();
+                if (crt == null) continue;
+                crt.anchoredPosition = new Vector2(
+                    child.name.Contains("Icon") ? -48f : 16f, 0f);
+            }
+        }
+        profileStatValues["coins"] = coins.value;
+        profileStatValues["gems"] = gems.value;
+
+        // Right: real stats (2x2) + achievements.
+        MakeStat(panel, "matches", new Vector2(-35f, 128f));
+        MakeStat(panel, "wins", new Vector2(315f, 128f));
+        MakeStat(panel, "kills", new Vector2(-35f, -12f));
+        MakeStat(panel, "best", new Vector2(315f, -12f));
+        MakeLocalizedLabel(panel, "AchievementsLabel", "achievements",
+            26, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(140f, -102f), new Vector2(420f, 44f), 36f);
+        string[] achKeys = { "ach_first_win", "ach_kills10",
+            "ach_matches5", "ach_champion" };
+        Color[] achCols = { new Color(0.95f, 0.62f, 0.16f),
+            new Color(0.85f, 0.30f, 0.22f), new Color(0.10f, 0.58f, 0.55f),
+            new Color(0.48f, 0.30f, 0.72f) };
+        for (int i = 0; i < achKeys.Length; i++)
+        {
+            float x = -100f + i * 175f;
+            var card = MakeRowCard(panel, "Achievement_" + achKeys[i],
+                new Vector2(x, -198f), new Vector2(160f, 140f),
+                Color.Lerp(achCols[i], Color.black, 0.45f),
+                Color.Lerp(achCols[i], Color.black, 0.72f));
+            var badge = MakeCircle(panel, "AchBadge_" + achKeys[i],
+                achCols[i], new Vector2(0.5f, 0.5f),
+                new Vector2(x, -158f), new Vector2(62f, 62f));
+            badge.GetComponent<Image>().raycastTarget = false;
+            MakeText(panel, "AchStar_" + achKeys[i], "★", 36,
+                Color.white, new Vector2(0.5f, 0.5f),
+                new Vector2(x, -158f), new Vector2(62f, 62f));
+            MakeLocalizedLabel(panel, "AchLabel_" + achKeys[i],
+                achKeys[i], 19, Color.white, new Vector2(0.5f, 0.5f),
+                new Vector2(x, -208f), new Vector2(154f, 36f), 27f);
+            var state = MakeLocalizedLabel(panel,
+                "AchState_" + achKeys[i], "locked", 17, AccentGold,
+                new Vector2(0.5f, 0.5f), new Vector2(x, -242f),
+                new Vector2(154f, 30f), 24f);
+            achievementBadges.Add((achKeys[i],
+                badge.GetComponent<Image>(), state));
         }
     }
+
+    void MakeStat(GameObject panel, string key, Vector2 pos)
+    {
+        var stat = MakeRowCard(panel, "Stat_" + key, pos,
+            new Vector2(330f, 118f),
+            new Color(0.08f, 0.34f, 0.38f, 0.98f),
+            new Color(0.03f, 0.17f, 0.21f, 0.98f));
+        var value = MakeText(panel, "StatValue_" + key, "0", 44,
+            Color.white, new Vector2(0.5f, 0.5f),
+            pos + new Vector2(0f, 20f), new Vector2(300f, 56f));
+        profileStatValues[key] = value;
+        MakeLocalizedLabel(panel, "StatLabel_" + key, key, 22,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            pos + new Vector2(0f, -32f), new Vector2(300f, 40f), 31f);
+    }
+
+    public void SaveProfileName(string name)
+    {
+        PlayerProfile.PlayerName = name;
+        if (profileNameInput != null)
+            profileNameInput.text = PlayerProfile.PlayerName;
+        RefreshProfile();
+    }
+
+    void RefreshProfilePanel()
+    {
+        if (profileNameInput != null &&
+            !profileNameInput.isFocused)
+            profileNameInput.text = PlayerProfile.PlayerName;
+        if (profileLevelValueText != null)
+            profileLevelValueText.text = PlayerProfile.Level.ToString();
+        if (profileXpText != null)
+            profileXpText.text =
+                $"{PlayerProfile.Xp % PlayerProfile.XpPerLevel} / " +
+                $"{PlayerProfile.XpPerLevel} XP";
+        if (profileXpFill != null)
+        {
+            float w = Mathf.Max(4f, 262f * PlayerProfile.LevelProgress);
+            var rt = profileXpFill.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(w, 12f);
+            rt.anchoredPosition = new Vector2(-510f + w * 0.5f, -118f);
+        }
+        void SetStat(string key, string value)
+        {
+            if (profileStatValues.TryGetValue(key, out var t) && t != null)
+                t.text = value;
+        }
+        SetStat("matches", PlayerProfile.Matches.ToString());
+        SetStat("wins", PlayerProfile.Wins.ToString());
+        SetStat("kills", PlayerProfile.TotalKills.ToString());
+        SetStat("best", PlayerProfile.BestPlacement == 0
+            ? "-" : "#" + PlayerProfile.BestPlacement);
+        SetStat("coins", PlayerProfile.Coins.ToString());
+        SetStat("gems", PlayerProfile.Gems.ToString());
+        // Favourite hero by matches started (selected hero if none).
+        if (profileFavHeroLabel != null && characterSelect != null)
+        {
+            CharacterData fav = characterSelect.Selected;
+            int bestPlays = -1;
+            foreach (var d in characterSelect.characters)
+            {
+                int plays = PlayerProfile.HeroPlays(d.characterName);
+                if (plays > bestPlays) { bestPlays = plays; fav = d; }
+            }
+            if (fav != null)
+                profileFavHeroLabel.SetKey(
+                    "char_" + fav.characterName.ToLowerInvariant(),
+                    fav.characterName + "  •  " +
+                    (fav.gender == Gender.Male ? "Male" : "Female"));
+        }
+        foreach (var (key, badge, state) in achievementBadges)
+        {
+            bool unlocked = key == "ach_first_win" ? PlayerProfile.AchFirstWin
+                : key == "ach_kills10" ? PlayerProfile.AchKills10
+                : key == "ach_matches5" ? PlayerProfile.AchMatches5
+                : PlayerProfile.AchChampion;
+            if (badge != null)
+            {
+                var c = badge.color;
+                c.a = unlocked ? 1f : 0.35f;
+                badge.color = c;
+            }
+            state?.SetKey(unlocked ? "owned" : "locked");
+        }
+    }
+
+    // ---------- Settings screen ----------
 
     void BuildSettingsPanel()
     {
         var panel = MakeLobbyPanel("settings", "settings");
-        lobbySoundButton = MakeLocalizedButton(panel, "SettingSoundButton",
-            "sound_on", 27, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(-182f, 108f), new Vector2(324f, 64f),
-            ToggleSound, 44f);
-        soundLabels.Add(labels[labels.Count - 1]);
-        lobbyVibrateButton = MakeLocalizedButton(panel, "SettingVibrateButton",
-            "vibrate_on", 27, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(182f, 108f), new Vector2(324f, 64f),
-            ToggleVibrate, 44f);
-        vibrateLabels.Add(labels[labels.Count - 1]);
+        Color rowTop = new Color(0.30f, 0.20f, 0.52f, 0.96f);
+        Color rowBottom = new Color(0.14f, 0.09f, 0.28f, 0.96f);
+        float[] rows = { 152f, 66f, -20f, -106f };
+        // Left column: sliders + language.
+        string[] sliderKeys = { "sound_volume", "music_volume",
+            "sensitivity" };
+        for (int i = 0; i < 3; i++)
+        {
+            float y = rows[i];
+            MakeRowCard(panel, "SettingRow_" + sliderKeys[i],
+                new Vector2(-282f, y), new Vector2(512f, 74f),
+                rowTop, rowBottom);
+            MakeLocalizedLabel(panel, "SettingLabel_" + sliderKeys[i],
+                sliderKeys[i], 23, Color.white, new Vector2(0.5f, 0.5f),
+                new Vector2(-420f, y), new Vector2(210f, 44f), 32f);
+        }
+        soundVolumeSlider = MakeSlider(panel, "SoundVolumeSlider",
+            new Vector2(0.5f, 0.5f), new Vector2(-205f, rows[0]),
+            new Vector2(240f, 44f), 0f, 1f, NZoneAudio.Volume,
+            v => { NZoneAudio.SetVolume(v); RefreshSettingsUI(); });
+        soundVolumeValue = MakeText(panel, "SoundVolumeValue", "100%",
+            21, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-62f, rows[0]), new Vector2(70f, 36f));
+        musicVolumeSlider = MakeSlider(panel, "MusicVolumeSlider",
+            new Vector2(0.5f, 0.5f), new Vector2(-205f, rows[1]),
+            new Vector2(240f, 44f), 0f, 1f, NZoneAudio.MusicVolume,
+            v =>
+            {
+                NZoneAudio.SetMusicVolume(v);
+                // Preview: start audio on the user's own drag.
+                if (v > 0.01f) NZoneAudio.EnsureStarted();
+                RefreshSettingsUI();
+            });
+        musicVolumeValue = MakeText(panel, "MusicVolumeValue", "60%",
+            21, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-62f, rows[1]), new Vector2(70f, 36f));
+        sensitivitySlider = MakeSlider(panel, "SensitivitySlider",
+            new Vector2(0.5f, 0.5f), new Vector2(-205f, rows[2]),
+            new Vector2(240f, 44f), 0.5f, 2f,
+            PlayerController.AimSensitivity,
+            v => { PlayerController.AimSensitivity = v;
+                   RefreshSettingsUI(); });
+        sensitivityValue = MakeText(panel, "SensitivityValue", "1.0x",
+            21, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-62f, rows[2]), new Vector2(70f, 36f));
+        MakeRowCard(panel, "SettingRow_language",
+            new Vector2(-282f, rows[3]), new Vector2(512f, 74f),
+            rowTop, rowBottom);
+        MakeLocalizedLabel(panel, "LanguageLabel", "language", 23,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(-420f, rows[3]), new Vector2(210f, 44f), 32f);
+        var langBtn = MakeLocalizedButton(panel, "SettingLangButton",
+            "lang", 24, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(-175f, rows[3]), new Vector2(260f, 56f),
+            ToggleLanguage, 38f);
+        StyleRounded(langBtn, TealTop, TealBottom, GoldTrim);
 
-        MakeLocalizedLabel(panel, "LanguageLabel", "language", 26, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(-182f, 24f),
-            new Vector2(300f, 48f), 38f);
-        MakeLocalizedButton(panel, "SettingLangButton", "lang", 25, ButtonDark,
-            new Vector2(0.5f, 0.5f), new Vector2(182f, 24f),
-            new Vector2(324f, 62f), ToggleLanguage, 40f);
-
-        MakeLocalizedLabel(panel, "QualityLabel", "quality", 26, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(-182f, -60f),
-            new Vector2(300f, 48f), 38f);
+        // Right column: toggles + quality.
+        string[] toggleKeys = { "sound_volume", "vibration",
+            "fps_display" };
+        // Sound toggle reuses sound_on/off labels on its button;
+        // row label uses the volume wording's sibling "sound_on"
+        // family via a dedicated row label below.
+        for (int i = 0; i < 3; i++)
+        {
+            float y = rows[i];
+            MakeRowCard(panel, "SettingToggleRow_" + i,
+                new Vector2(282f, y), new Vector2(512f, 74f),
+                rowTop, rowBottom);
+        }
+        MakeLocalizedLabel(panel, "SoundToggleLabel", "sound_volume", 23,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(150f, rows[0]), new Vector2(210f, 44f), 32f);
+        MakeLocalizedLabel(panel, "VibrationLabel", "vibration", 23,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(150f, rows[1]), new Vector2(210f, 44f), 32f);
+        MakeLocalizedLabel(panel, "FpsLabel", "fps_display", 23,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(150f, rows[2]), new Vector2(210f, 44f), 32f);
+        lobbySoundButton = MakeLocalizedButton(panel,
+            "SettingSoundButton", "on", 24, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(395f, rows[0]),
+            new Vector2(220f, 56f), ToggleSound, 38f);
+        lobbySoundLabel = labels[labels.Count - 1];
+        lobbyVibrateButton = MakeLocalizedButton(panel,
+            "SettingVibrateButton", "on", 24, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(395f, rows[1]),
+            new Vector2(220f, 56f), ToggleVibrate, 38f);
+        lobbyVibrateLabel = labels[labels.Count - 1];
+        fpsToggleButton = MakeLocalizedButton(panel, "SettingFpsButton",
+            "off", 24, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(395f, rows[2]), new Vector2(220f, 56f),
+            ToggleFpsDisplay, 38f);
+        fpsToggleLabel = labels[labels.Count - 1];
+        MakeRowCard(panel, "SettingRow_quality",
+            new Vector2(282f, rows[3]), new Vector2(512f, 74f),
+            rowTop, rowBottom);
+        MakeLocalizedLabel(panel, "QualityLabel", "quality", 23,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(150f, rows[3]), new Vector2(210f, 44f), 32f);
         qualityButtons = new Button[2];
         qualityButtons[0] = MakeLocalizedButton(panel, "QualityLowButton",
-            "quality_low", 25, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(98f, -60f), new Vector2(156f, 62f),
-            () => SelectQuality(0), 40f);
-        qualityButtons[1] = MakeLocalizedButton(panel, "QualityMediumButton",
-            "quality_medium", 25, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(266f, -60f), new Vector2(156f, 62f),
-            () => SelectQuality(1), 40f);
+            "quality_low", 23, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(322f, rows[3]), new Vector2(140f, 56f),
+            () => SelectQuality(0), 36f);
+        qualityButtons[1] = MakeLocalizedButton(panel,
+            "QualityMediumButton", "quality_medium", 23, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(468f, rows[3]),
+            new Vector2(140f, 56f), () => SelectQuality(1), 36f);
+        // Lyly: ប៊ូតុងបញ្ជា (Control Buttons) opens the HUD
+        // layout editor (drag/resize in-game buttons).
+        var controlsBtn = MakeLocalizedButton(panel,
+            "ControlButtonsButton", "control_buttons", 27, PlayBottom,
+            new Vector2(0.5f, 0.5f), new Vector2(24f, -198f),
+            new Vector2(560f, 68f), OpenHudEditor, 42f);
+        StyleRounded(controlsBtn, PlayTop, PlayBottom, GoldTrim);
+        MakeRealIcon(controlsBtn.gameObject, "preset",
+            new Vector2(-238f, 0f), 58f);
+        var controlsLabel = labels[labels.Count - 1];
+        if (controlsLabel.Text != null)
+            controlsLabel.Text.color = new Color(0.20f, 0.10f, 0.02f);
+        if (controlsLabel.Image != null)
+            controlsLabel.Image.color = new Color(0.20f, 0.10f, 0.02f);
+        MakeText(panel, "SettingsVersion", "N ZONE  v1.9.0", 17,
+            new Color(0.80f, 0.88f, 0.92f, 0.75f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -262f),
+            new Vector2(400f, 30f));
         UpdateQualityButtons();
+        RefreshSettingsUI();
+    }
+
+    public static bool FpsDisplayOn =>
+        PlayerPrefs.GetInt("nz_show_fps", 0) == 1;
+
+    public void ToggleFpsDisplay()
+    {
+        PlayerPrefs.SetInt("nz_show_fps", FpsDisplayOn ? 0 : 1);
+        PlayerPrefs.Save();
+        RefreshSettingsUI();
+    }
+
+    void RefreshSettingsUI()
+    {
+        if (soundVolumeSlider != null)
+            soundVolumeSlider.SetValueWithoutNotify(NZoneAudio.Volume);
+        if (musicVolumeSlider != null)
+            musicVolumeSlider.SetValueWithoutNotify(
+                NZoneAudio.MusicVolume);
+        if (sensitivitySlider != null)
+            sensitivitySlider.SetValueWithoutNotify(
+                PlayerController.AimSensitivity);
+        if (soundVolumeValue != null)
+            soundVolumeValue.text =
+                Mathf.RoundToInt(NZoneAudio.Volume * 100f) + "%";
+        if (musicVolumeValue != null)
+            musicVolumeValue.text =
+                Mathf.RoundToInt(NZoneAudio.MusicVolume * 100f) + "%";
+        if (sensitivityValue != null)
+            sensitivityValue.text =
+                PlayerController.AimSensitivity.ToString("0.0") + "x";
+        if (fpsToggleLabel != null)
+            fpsToggleLabel.SetKey(FpsDisplayOn ? "on" : "off");
+        StyleToggleButton(fpsToggleButton, FpsDisplayOn);
         RefreshToggleLabels();
     }
+
+    // ---------- Shop screen ----------
+    // Lyly: buy coins, buy diamonds, buy clothes, shoes, watch
+    // ads for coins, watch ads for diamonds. UI complete now;
+    // real-money IAP + rewarded-ad SDK activate later (store
+    // accounts needed) — those buttons show a coming-soon notice
+    // and never fake a reward. Clothes/shoes buy with the local
+    // coin/gem balance and visibly restyle the hero when equipped.
+
+    void DefineShopItems()
+    {
+        if (shopItems.Count > 0) return;
+        void Add(ShopItem item) => shopItems.Add(item);
+        // Coin packs (real money, UI only for now).
+        Add(new ShopItem { Id = "pack_coins_100", Key = "pack_coins_100",
+            Tab = "coins", Slot = "pack", Icon = "coins",
+            Currency = "usd", PriceText = "$0.99", Amount = 100,
+            Tint = new Color(0.95f, 0.72f, 0.25f) });
+        Add(new ShopItem { Id = "pack_coins_550", Key = "pack_coins_550",
+            Tab = "coins", Slot = "pack", Icon = "coins",
+            Currency = "usd", PriceText = "$4.99", Amount = 550,
+            BadgeKey = "popular",
+            Tint = new Color(0.98f, 0.62f, 0.16f) });
+        Add(new ShopItem { Id = "pack_coins_1200",
+            Key = "pack_coins_1200", Tab = "coins", Slot = "pack",
+            Icon = "coins", Currency = "usd", PriceText = "$9.99",
+            Amount = 1200, Tint = new Color(0.92f, 0.52f, 0.14f) });
+        Add(new ShopItem { Id = "pack_coins_3000",
+            Key = "pack_coins_3000", Tab = "coins", Slot = "pack",
+            Icon = "coins", Currency = "usd", PriceText = "$19.99",
+            Amount = 3000, BadgeKey = "best_value",
+            Tint = new Color(0.85f, 0.42f, 0.12f) });
+        // Diamond packs (real money, UI only for now).
+        Add(new ShopItem { Id = "pack_gems_10", Key = "pack_gems_10",
+            Tab = "gems", Slot = "pack", Icon = "gems",
+            Currency = "usd", PriceText = "$0.99", Amount = 10,
+            Tint = new Color(0.35f, 0.80f, 1f) });
+        Add(new ShopItem { Id = "pack_gems_60", Key = "pack_gems_60",
+            Tab = "gems", Slot = "pack", Icon = "gems",
+            Currency = "usd", PriceText = "$4.99", Amount = 60,
+            BadgeKey = "popular",
+            Tint = new Color(0.25f, 0.68f, 0.98f) });
+        Add(new ShopItem { Id = "pack_gems_140", Key = "pack_gems_140",
+            Tab = "gems", Slot = "pack", Icon = "gems",
+            Currency = "usd", PriceText = "$9.99", Amount = 140,
+            Tint = new Color(0.18f, 0.56f, 0.94f) });
+        Add(new ShopItem { Id = "pack_gems_360", Key = "pack_gems_360",
+            Tab = "gems", Slot = "pack", Icon = "gems",
+            Currency = "usd", PriceText = "$19.99", Amount = 360,
+            BadgeKey = "best_value",
+            Tint = new Color(0.42f, 0.36f, 0.92f) });
+        // Clothes: hero outfits, jackets, krama colours.
+        Add(new ShopItem { Id = "outfit_sokha_gold",
+            Key = "item_sokha_gold", Tab = "clothes", Slot = "outfit",
+            Icon = "clothes", Currency = "coins", Price = 400,
+            Hero = "Sokha", BadgeKey = "featured",
+            Tint = new Color(0.95f, 0.72f, 0.25f),
+            Jacket = new Color(0.85f, 0.62f, 0.18f),
+            Scarf = new Color(0.72f, 0.20f, 0.14f) });
+        Add(new ShopItem { Id = "outfit_vannak_jungle",
+            Key = "item_vannak_jungle", Tab = "clothes", Slot = "outfit",
+            Icon = "clothes", Currency = "coins", Price = 400,
+            Hero = "Vannak", Tint = new Color(0.30f, 0.58f, 0.30f),
+            Jacket = new Color(0.24f, 0.42f, 0.26f),
+            Scarf = new Color(0.78f, 0.52f, 0.20f) });
+        Add(new ShopItem { Id = "outfit_dara_crimson", Key = "item_dara",
+            Tab = "clothes", Slot = "outfit", Icon = "clothes",
+            Currency = "coins", Price = 400, Hero = "Dara",
+            Tint = new Color(0.78f, 0.24f, 0.30f),
+            Jacket = new Color(0.58f, 0.18f, 0.24f),
+            Scarf = new Color(0.92f, 0.72f, 0.30f) });
+        Add(new ShopItem { Id = "outfit_rith_amber",
+            Key = "item_rith_amber", Tab = "clothes", Slot = "outfit",
+            Icon = "clothes", Currency = "coins", Price = 400,
+            Hero = "Rith", Tint = new Color(0.92f, 0.58f, 0.18f),
+            Jacket = new Color(0.78f, 0.48f, 0.16f),
+            Scarf = new Color(0.16f, 0.30f, 0.52f) });
+        Add(new ShopItem { Id = "jacket_blue", Key = "item_jacket_blue",
+            Tab = "clothes", Slot = "jacket", Icon = "clothes",
+            Currency = "coins", Price = 250,
+            Tint = new Color(0.22f, 0.48f, 0.78f),
+            Jacket = new Color(0.18f, 0.42f, 0.72f),
+            Scarf = new Color(0.85f, 0.30f, 0.20f) });
+        Add(new ShopItem { Id = "jacket_green", Key = "item_jacket_green",
+            Tab = "clothes", Slot = "jacket", Icon = "clothes",
+            Currency = "coins", Price = 250,
+            Tint = new Color(0.28f, 0.62f, 0.38f),
+            Jacket = new Color(0.22f, 0.52f, 0.32f),
+            Scarf = new Color(0.92f, 0.72f, 0.30f) });
+        Add(new ShopItem { Id = "krama_red", Key = "item_krama_red",
+            Tab = "clothes", Slot = "krama", Icon = "wardrobe",
+            Currency = "coins", Price = 150,
+            Tint = new Color(0.82f, 0.24f, 0.20f),
+            Scarf = new Color(0.78f, 0.20f, 0.16f) });
+        Add(new ShopItem { Id = "krama_gold", Key = "item_krama_gold",
+            Tab = "clothes", Slot = "krama", Icon = "wardrobe",
+            Currency = "coins", Price = 150,
+            Tint = new Color(0.95f, 0.72f, 0.25f),
+            Scarf = new Color(0.90f, 0.66f, 0.20f) });
+        Add(new ShopItem { Id = "krama_teal", Key = "item_krama_teal",
+            Tab = "clothes", Slot = "krama", Icon = "wardrobe",
+            Currency = "coins", Price = 150,
+            Tint = new Color(0.12f, 0.62f, 0.60f),
+            Scarf = new Color(0.10f, 0.58f, 0.56f) });
+        // Shoes.
+        Add(new ShopItem { Id = "shoes_red", Key = "item_shoes_red",
+            Tab = "shoes", Slot = "shoes", Icon = "shoes",
+            Currency = "coins", Price = 250, BadgeKey = "featured",
+            Tint = new Color(0.88f, 0.22f, 0.18f),
+            Shoes = new Color(0.85f, 0.20f, 0.16f) });
+        Add(new ShopItem { Id = "shoes_teal", Key = "item_shoes_teal",
+            Tab = "shoes", Slot = "shoes", Icon = "shoes",
+            Currency = "coins", Price = 250,
+            Tint = new Color(0.10f, 0.65f, 0.65f),
+            Shoes = new Color(0.08f, 0.62f, 0.62f) });
+        Add(new ShopItem { Id = "shoes_violet", Key = "item_shoes_violet",
+            Tab = "shoes", Slot = "shoes", Icon = "shoes",
+            Currency = "coins", Price = 300,
+            Tint = new Color(0.55f, 0.32f, 0.85f),
+            Shoes = new Color(0.52f, 0.30f, 0.85f) });
+        Add(new ShopItem { Id = "shoes_gold", Key = "item_shoes_gold",
+            Tab = "shoes", Slot = "shoes", Icon = "shoes",
+            Currency = "gems", Price = 25, BadgeKey = "best_value",
+            Tint = new Color(0.95f, 0.72f, 0.25f),
+            Shoes = new Color(0.92f, 0.68f, 0.20f) });
+    }
+
+    void BuildShopPanel()
+    {
+        DefineShopItems();
+        var panel = MakeLobbyPanel("shop", "shop");
+        // Balances.
+        var coins = MakeBalancePill(panel, "ShopCoinsPill", false,
+            new Vector2(0.5f, 0.5f), new Vector2(-400f, 192f));
+        shopCoinsText = coins.value;
+        var gems = MakeBalancePill(panel, "ShopGemsPill", true,
+            new Vector2(0.5f, 0.5f), new Vector2(-175f, 192f));
+        shopGemsText = gems.value;
+        MakeLocalizedLabel(panel, "ShopFeatured", "featured", 22,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(300f, 192f), new Vector2(420f, 42f), 31f);
+        // Tabs: coins / diamonds / clothes / shoes / free.
+        string[] tabs = { "coins", "gems", "clothes", "shoes", "free" };
+        string[] tabKeys = { "shop_coins_tab", "shop_gems_tab",
+            "shop_clothes_tab", "shop_shoes_tab", "shop_free_tab" };
+        string[] tabIcons = { "coins", "gems", "clothes", "shoes", "ad" };
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            string tab = tabs[i];
+            float x = -440f + i * 204f;
+            var btn = MakeLocalizedButton(panel, "ShopTab_" + tab,
+                tabKeys[i], 22, ButtonDark, new Vector2(0.5f, 0.5f),
+                new Vector2(x, 142f), new Vector2(196f, 56f),
+                () => ShopSelectTab(tab), 34f);
+            var tabLabel = labels[labels.Count - 1];
+            var tabLabelRt = tabLabel.Text.transform.parent
+                .GetComponent<RectTransform>();
+            if (tabLabelRt != null)
+                tabLabelRt.anchoredPosition += new Vector2(20f, 0f);
+            MakeRealIcon(btn.gameObject, tabIcons[i],
+                new Vector2(-72f, 0f), 48f);
+            shopTabButtons[tab] = btn;
+        }
+        // Item cards (all tabs; filtered by ShopSelectTab).
+        foreach (var item in shopItems)
+        {
+            var captured = item;
+            var card = MakePanelButton(panel, "ShopCard_" + item.Id,
+                ButtonDark, new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(205f, 132f),
+                () => ShopSelectItem(captured.Id));
+            StyleRounded(card,
+                Color.Lerp(item.Tint, Color.black, 0.42f),
+                Color.Lerp(item.Tint, Color.black, 0.70f), SoftTrim);
+            var icon = MakeRealIcon(card.gameObject, item.Icon,
+                new Vector2(0f, 30f), 84f);
+            var iconImg = icon.GetComponent<Image>();
+            if (iconImg != null && item.Slot != "pack")
+                iconImg.color = Color.Lerp(Color.white, item.Tint, 0.35f);
+            MakeLocalizedLabel(card.gameObject, "ShopItemName", item.Key,
+                19, Color.white, new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -26f), new Vector2(198f, 38f), 27f);
+            MakeText(card.gameObject, "ShopItemPrice",
+                ShopPriceText(item), 20, AccentGold,
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -54f),
+                new Vector2(198f, 34f));
+            if (!string.IsNullOrEmpty(item.BadgeKey))
+            {
+                var badge = MakePanel(card.gameObject, "ShopBadge",
+                    AccentGold, new Vector2(0f, 1f),
+                    new Vector2(58f, -16f), new Vector2(104f, 30f));
+                badge.GetComponent<Image>().raycastTarget = false;
+                StyleRounded(badge.GetComponent<Image>(),
+                    new Color(1f, 0.82f, 0.38f),
+                    new Color(0.92f, 0.52f, 0.12f), GoldTrim);
+                var bl = MakeLocalizedLabel(badge, "ShopBadgeLabel",
+                    item.BadgeKey, 15, new Color(0.25f, 0.12f, 0.02f),
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(100f, 28f), 21f);
+                if (bl.Text != null)
+                    bl.Text.color = new Color(0.25f, 0.12f, 0.02f);
+                if (bl.Image != null)
+                    bl.Image.color = new Color(0.25f, 0.12f, 0.02f);
+            }
+            var state = MakeLocalizedLabel(card.gameObject, "ShopState",
+                "coming_soon", 15, new Color(0.85f, 0.95f, 0.96f),
+                new Vector2(1f, 1f), new Vector2(-52f, -16f),
+                new Vector2(100f, 28f), 21f);
+            shopCards[item.Id] = card;
+            shopCardStates[item.Id] = state;
+        }
+        // Detail / preview panel (right).
+        var detail = MakeRowCard(panel, "ShopDetail",
+            new Vector2(355f, -95f), new Vector2(330f, 400f),
+            new Color(0.34f, 0.20f, 0.06f, 0.98f),
+            new Color(0.16f, 0.09f, 0.03f, 0.98f));
+        shopDetailIcon = MakeRealIcon(panel, "coins",
+            new Vector2(355f, 48f), 190f);
+        shopDetailBadge = MakeLocalizedLabel(panel, "ShopDetailBadge",
+            "featured", 20, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(355f, -58f), new Vector2(300f, 36f), 28f);
+        shopDetailName = MakeLocalizedLabel(panel, "ShopDetailName",
+            "pack_coins_100", 27, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(355f, -96f), new Vector2(316f, 48f), 38f);
+        shopDetailPrice = MakeText(panel, "ShopDetailPrice", "$0.99",
+            30, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(355f, -140f), new Vector2(316f, 46f));
+        shopActionButton = MakeLocalizedButton(panel, "ShopActionButton",
+            "buy", 27, PlayBottom, new Vector2(0.5f, 0.5f),
+            new Vector2(355f, -198f), new Vector2(268f, 62f),
+            ShopPressAction, 42f);
+        StyleRounded(shopActionButton, PlayTop, PlayBottom, GoldTrim);
+        shopActionLabel = labels[labels.Count - 1];
+        if (shopActionLabel.Text != null)
+            shopActionLabel.Text.color = new Color(0.20f, 0.10f, 0.02f);
+        if (shopActionLabel.Image != null)
+            shopActionLabel.Image.color = new Color(0.20f, 0.10f, 0.02f);
+        shopNoticeLabel = MakeLocalizedLabel(panel, "ShopNotice",
+            "shop_notice", 18, new Color(1f, 0.88f, 0.70f),
+            new Vector2(0.5f, 0.5f), new Vector2(355f, -256f),
+            new Vector2(316f, 52f), 25f);
+        shopNoticeLabel.Text.gameObject.SetActive(false);
+        shopNoticeLabel.Image.gameObject.SetActive(false);
+
+        // Free tab: watch ads for coins / diamonds.
+        shopFreePanel = new GameObject("ShopFreePanel");
+        shopFreePanel.transform.SetParent(panel.transform, false);
+        Rect(shopFreePanel, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(1120f, 620f));
+        MakeFreeAdCard(shopFreePanel, true, -282f,
+            out shopAdCoinsLimitText);
+        MakeFreeAdCard(shopFreePanel, false, 282f,
+            out shopAdGemsLimitText);
+        shopFreePanel.SetActive(false);
+
+        ShopSelectTab("coins");
+    }
+
+    void MakeFreeAdCard(GameObject parent, bool coins, float x,
+        out Text limitText)
+    {
+        var card = MakeRowCard(parent,
+            coins ? "FreeCoinsCard" : "FreeGemsCard",
+            new Vector2(x, -95f), new Vector2(512f, 400f),
+            coins ? new Color(0.42f, 0.26f, 0.06f, 0.98f)
+                  : new Color(0.08f, 0.28f, 0.48f, 0.98f),
+            coins ? new Color(0.20f, 0.11f, 0.03f, 0.98f)
+                  : new Color(0.04f, 0.13f, 0.26f, 0.98f));
+        MakeRealIcon(parent, "ad", new Vector2(x, 48f), 190f);
+        MakeRealIcon(parent, coins ? "coins" : "gems",
+            new Vector2(x + 150f, 118f), 96f);
+        MakeLocalizedLabel(parent,
+            coins ? "FreeCoinsTitle" : "FreeGemsTitle",
+            coins ? "watch_ad_coins" : "watch_ad_gems", 27,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(x, -72f), new Vector2(492f, 52f), 38f);
+        MakeLocalizedLabel(parent,
+            coins ? "FreeCoinsDaily" : "FreeGemsDaily", "daily_limit",
+            20, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(x - 80f, -122f), new Vector2(240f, 38f), 28f);
+        limitText = MakeText(parent,
+            coins ? "FreeCoinsLimit" : "FreeGemsLimit", "0 / 5", 24,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(x + 120f, -122f), new Vector2(150f, 40f));
+        var btn = MakeLocalizedButton(parent,
+            coins ? "WatchAdCoinsButton" : "WatchAdGemsButton",
+            coins ? "watch_ad_coins" : "watch_ad_gems", 24, PlayBottom,
+            new Vector2(0.5f, 0.5f), new Vector2(x, -198f),
+            new Vector2(420f, 64f),
+            () => ShopWatchAd(coins ? "coins" : "gems"), 36f);
+        StyleRounded(btn, PlayTop, PlayBottom, GoldTrim);
+        var bl = labels[labels.Count - 1];
+        if (bl.Text != null) bl.Text.color = new Color(0.20f, 0.10f, 0.02f);
+        if (bl.Image != null)
+            bl.Image.color = new Color(0.20f, 0.10f, 0.02f);
+    }
+
+    static string ShopPriceText(ShopItem item)
+    {
+        if (item.Currency == "usd") return item.PriceText;
+        return item.Currency == "gems"
+            ? "◆ " + item.Price : "● " + item.Price;
+    }
+
+    public string ShopCurrentTab => shopTab;
+    public string ShopSelectedId => shopSelectedId;
+    public string ShopNoticeKey => shopNoticeLabel?.Key ?? "";
+
+    public void ShopSelectTab(string tab)
+    {
+        shopTab = tab;
+        foreach (var pair in shopTabButtons)
+        {
+            if (pair.Key == tab)
+                StyleRounded(pair.Value, PlayTop, PlayBottom, GoldTrim);
+            else
+                StyleRounded(pair.Value, SlateTop, SlateBottom, SoftTrim);
+        }
+        bool free = tab == "free";
+        if (shopFreePanel != null) shopFreePanel.SetActive(free);
+        // Lay out this tab's cards in the grid; hide the rest.
+        int index = 0;
+        ShopItem first = null;
+        foreach (var item in shopItems)
+        {
+            bool show = !free && item.Tab == tab;
+            if (shopCards.TryGetValue(item.Id, out var card) &&
+                card != null)
+            {
+                card.gameObject.SetActive(show);
+                if (show)
+                {
+                    int col = index % 3, row = index / 3;
+                    card.GetComponent<RectTransform>().anchoredPosition =
+                        new Vector2(-397f + col * 220f, 45f - row * 140f);
+                    index++;
+                    if (first == null) first = item;
+                }
+            }
+        }
+        // Detail panel hidden on the free tab.
+        foreach (string n in new[] { "ShopDetail", "ShopDetailName",
+                     "ShopDetailPrice", "ShopActionButton",
+                     "ShopDetailBadge" })
+        {
+            var t = lobbyPanelCards.TryGetValue("shop", out var shopPanel)
+                ? shopPanel.transform.Find(n) : null;
+            if (t != null) t.gameObject.SetActive(!free);
+        }
+        if (shopDetailIcon != null) shopDetailIcon.SetActive(!free);
+        if (shopNoticeLabel != null)
+        {
+            // Notice moves under the free cards on the free tab.
+            var noticeParent = shopNoticeLabel.Text.transform.parent;
+            noticeParent.GetComponent<RectTransform>().anchoredPosition =
+                free ? new Vector2(300f, 192f)
+                     : new Vector2(355f, -256f);
+        }
+        if (!free && first != null) ShopSelectItem(first.Id);
+        RefreshShop();
+    }
+
+    public void ShopSelectItem(string id)
+    {
+        shopSelectedId = id;
+        RefreshShop();
+    }
+
+    ShopItem SelectedShopItem()
+    {
+        foreach (var item in shopItems)
+            if (item.Id == shopSelectedId) return item;
+        return null;
+    }
+
+    void ShowShopNotice(string key)
+    {
+        if (shopNoticeLabel == null) return;
+        shopNoticeVisible = true;
+        shopNoticeLabel.SetKey(key);
+        shopNoticeLabel.Refresh();
+    }
+
+    void ApplyNoticeVisibility()
+    {
+        if (shopNoticeLabel != null && !shopNoticeVisible)
+        {
+            shopNoticeLabel.Text.gameObject.SetActive(false);
+            shopNoticeLabel.Image.gameObject.SetActive(false);
+        }
+        if (inviteNoticeLabel != null && !inviteNoticeVisible)
+        {
+            inviteNoticeLabel.Text.gameObject.SetActive(false);
+            inviteNoticeLabel.Image.gameObject.SetActive(false);
+        }
+    }
+
+    public void ShopPressAction()
+    {
+        var item = SelectedShopItem();
+        if (item == null) return;
+        // Real-money packs: UI only until store accounts + IAP
+        // SDK exist. Never fake a purchase.
+        if (item.Currency == "usd")
+        {
+            ShowShopNotice("shop_notice");
+            return;
+        }
+        if (PlayerProfile.Owns(item.Id))
+        {
+            PlayerProfile.SetEquipped(item.Slot, item.Id);
+            ApplyEquippedCosmetics(true);
+            ShowShopNotice("equipped");
+            RefreshShop();
+            return;
+        }
+        bool paid = item.Currency == "gems"
+            ? PlayerProfile.SpendGems(item.Price)
+            : PlayerProfile.SpendCoins(item.Price);
+        if (!paid)
+        {
+            ShowShopNotice(item.Currency == "gems"
+                ? "not_enough_gems" : "not_enough_coins");
+            return;
+        }
+        PlayerProfile.GrantOwned(item.Id);
+        PlayerProfile.SetEquipped(item.Slot, item.Id);
+        ApplyEquippedCosmetics(true);
+        ShowShopNotice("equipped");
+        RefreshShop();
+        RefreshProfile();
+    }
+
+    public void ShopWatchAd(string kind)
+    {
+        // Rewarded-ad SDK not connected yet: honest notice, no
+        // fake reward, daily count unchanged.
+        ShowShopNotice("shop_notice");
+        RefreshShop();
+    }
+
+    void RefreshShop()
+    {
+        if (shopCoinsText != null)
+            shopCoinsText.text = PlayerProfile.Coins.ToString();
+        if (shopGemsText != null)
+            shopGemsText.text = PlayerProfile.Gems.ToString();
+        if (shopAdCoinsLimitText != null)
+            shopAdCoinsLimitText.text =
+                $"{PlayerProfile.AdCoinsToday} / " +
+                $"{PlayerProfile.AdCoinsDailyLimit}";
+        if (shopAdGemsLimitText != null)
+            shopAdGemsLimitText.text =
+                $"{PlayerProfile.AdGemsToday} / " +
+                $"{PlayerProfile.AdGemsDailyLimit}";
+        foreach (var item in shopItems)
+        {
+            if (shopCards.TryGetValue(item.Id, out var card) &&
+                card != null)
+            {
+                bool selected = item.Id == shopSelectedId;
+                StyleRounded(card,
+                    Color.Lerp(item.Tint, Color.black, 0.42f),
+                    Color.Lerp(item.Tint, Color.black, 0.70f),
+                    selected ? GoldTrim : SoftTrim);
+            }
+            if (shopCardStates.TryGetValue(item.Id, out var state))
+            {
+                string key = item.Currency == "usd" ? "coming_soon"
+                    : PlayerProfile.Equipped(item.Slot) == item.Id
+                        ? "equipped"
+                    : PlayerProfile.Owns(item.Id) ? "owned" : "buy";
+                state.SetKey(key);
+            }
+        }
+        var sel = SelectedShopItem();
+        if (sel == null) return;
+        if (shopDetailIcon != null)
+        {
+            // Swap the preview picture for the selected item.
+            var parent = shopDetailIcon.transform.parent;
+            Destroy(shopDetailIcon);
+            shopDetailIcon = MakeRealIcon(parent.gameObject, sel.Icon,
+                new Vector2(355f, 48f), 190f);
+            var img = shopDetailIcon.GetComponent<Image>();
+            if (img != null && sel.Slot != "pack")
+                img.color = Color.Lerp(Color.white, sel.Tint, 0.35f);
+            shopDetailIcon.SetActive(shopTab != "free");
+        }
+        shopDetailName?.SetKey(sel.Key);
+        if (shopDetailBadge != null)
+        {
+            bool hasBadge = !string.IsNullOrEmpty(sel.BadgeKey);
+            shopDetailBadge.Text.transform.parent.gameObject
+                .SetActive(hasBadge && shopTab != "free");
+            if (hasBadge) shopDetailBadge.SetKey(sel.BadgeKey);
+        }
+        if (shopDetailPrice != null)
+            shopDetailPrice.text = ShopPriceText(sel);
+        if (shopActionLabel != null)
+        {
+            string key = sel.Currency == "usd" ? "buy"
+                : PlayerProfile.Equipped(sel.Slot) == sel.Id
+                    ? "equipped"
+                : PlayerProfile.Owns(sel.Id) ? "equip" : "buy";
+            shopActionLabel.SetKey(key);
+        }
+    }
+
+    // Apply locally equipped clothes/krama/shoes to the selectable
+    // heroes so the lobby hero (and player model) visibly changes.
+    readonly Dictionary<string, (Color jacket, Color scarf, Color shoe,
+        Color boot)> heroOriginalColours =
+        new Dictionary<string, (Color, Color, Color, Color)>();
+
+    public void ApplyEquippedCosmetics(bool rebuild)
+    {
+        DefineShopItems();
+        if (characterSelect == null) return;
+        characterSelect.EnsureInitialized();
+        ShopItem FindEquipped(string slot)
+        {
+            string id = PlayerProfile.Equipped(slot);
+            foreach (var item in shopItems)
+                if (item.Id == id) return item;
+            return null;
+        }
+        var outfit = FindEquipped("outfit");
+        var jacket = FindEquipped("jacket");
+        var krama = FindEquipped("krama");
+        var shoes = FindEquipped("shoes");
+        foreach (var d in characterSelect.characters)
+        {
+            if (!heroOriginalColours.TryGetValue(d.characterName,
+                    out var orig))
+            {
+                orig = (d.jacketColor, d.scarfColor, d.shoeColor,
+                        d.bootColor);
+                heroOriginalColours[d.characterName] = orig;
+            }
+            d.jacketColor = orig.jacket;
+            d.scarfColor = orig.scarf;
+            d.shoeColor = orig.shoe;
+            d.bootColor = orig.boot;
+            d.useCosmeticColors = false;
+            d.useCosmeticShoes = false;
+            Color primary = orig.jacket;
+            Color accent = orig.scarf;
+            bool coloured = false;
+            if (jacket != null)
+            {
+                primary = jacket.Jacket;
+                accent = jacket.Scarf;
+                coloured = true;
+            }
+            if (outfit != null && outfit.Hero == d.characterName)
+            {
+                primary = outfit.Jacket;
+                accent = outfit.Scarf;
+                coloured = true;
+            }
+            if (krama != null)
+            {
+                accent = krama.Scarf;
+                coloured = true;
+            }
+            if (coloured)
+            {
+                d.useCosmeticColors = true;
+                d.cosmeticPrimary = primary;
+                d.cosmeticAccent = accent;
+                d.jacketColor = primary;
+                d.scarfColor = accent;
+            }
+            if (shoes != null)
+            {
+                d.useCosmeticShoes = true;
+                d.cosmeticShoeColor = shoes.Shoes;
+                d.shoeColor = shoes.Shoes;
+                d.bootColor = shoes.Shoes;
+            }
+        }
+        if (rebuild)
+        {
+            if (MenuVisible && lobbyStage != null) BuildLobbyHero();
+            bootstrap?.RebuildPlayerModel();
+            RefreshProfile();
+        }
+    }
+
+    // ---------- Invite Friends screen ----------
 
     void BuildInvitePanel()
     {
         var panel = MakeLobbyPanel("invite", "invite_friends");
-        MakeText(panel, "InviteIcon", "+", 84, AccentGold,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 82f),
-            new Vector2(150f, 118f));
-        MakeLocalizedLabel(panel, "InviteBody", "invite_body", 30, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -8f),
-            new Vector2(680f, 60f), 46f);
-        MakeLocalizedLabel(panel, "InviteSoon", "coming_soon", 27,
-            AccentGold, new Vector2(0.5f, 0.5f), new Vector2(0f, -76f),
-            new Vector2(500f, 54f), 40f);
-        MakeLocalizedButton(panel, "InviteCloseButton", "close", 27,
-            ButtonGreen, new Vector2(0.5f, 0f), new Vector2(0f, 52f),
-            new Vector2(268f, 64f), CloseLobbyPanels, 42f);
+        // Left: friend list (sample entries, clearly a preview
+        // until online multiplayer exists).
+        MakeRowCard(panel, "FriendsCard", new Vector2(-300f, -35f),
+            new Vector2(500f, 450f),
+            new Color(0.42f, 0.18f, 0.12f, 0.98f),
+            new Color(0.20f, 0.08f, 0.06f, 0.98f));
+        MakeLocalizedLabel(panel, "FriendsTitle", "friends", 27,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(-390f, 178f), new Vector2(260f, 46f), 37f);
+        MakeLocalizedLabel(panel, "FriendsSample", "sample_friends", 17,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-175f, 178f), new Vector2(240f, 34f), 24f);
+        string[] names = { "Maly", "Piseth", "Chantrea", "Sovann",
+            "Kunthea" };
+        int[] levels = { 12, 9, 7, 15, 5 };
+        bool[] online = { true, true, false, true, false };
+        Color[] cols = { new Color(0.48f, 0.30f, 0.72f),
+            new Color(0.16f, 0.42f, 0.62f), new Color(0.78f, 0.36f, 0.42f),
+            new Color(0.22f, 0.58f, 0.38f), new Color(0.85f, 0.55f, 0.18f) };
+        for (int i = 0; i < names.Length; i++)
+        {
+            float y = 112f - i * 82f;
+            string friendName = names[i];
+            MakeRowCard(panel, "FriendRow_" + friendName,
+                new Vector2(-300f, y), new Vector2(460f, 70f),
+                new Color(0.30f, 0.13f, 0.10f, 0.96f),
+                new Color(0.15f, 0.06f, 0.05f, 0.96f));
+            var av = MakeCircle(panel, "FriendAvatar_" + friendName,
+                cols[i], new Vector2(0.5f, 0.5f),
+                new Vector2(-495f, y), new Vector2(52f, 52f));
+            av.GetComponent<Image>().raycastTarget = false;
+            MakeText(panel, "FriendInitial_" + friendName,
+                friendName.Substring(0, 1), 26, Color.white,
+                new Vector2(0.5f, 0.5f), new Vector2(-495f, y),
+                new Vector2(52f, 52f));
+            var dot = MakeCircle(panel, "FriendDot_" + friendName,
+                online[i] ? new Color(0.25f, 0.90f, 0.45f)
+                          : AccentGold,
+                new Vector2(0.5f, 0.5f), new Vector2(-472f, y - 20f),
+                new Vector2(16f, 16f));
+            dot.GetComponent<Image>().raycastTarget = false;
+            MakeText(panel, "FriendName_" + friendName, friendName, 25,
+                Color.white, new Vector2(0.5f, 0.5f),
+                new Vector2(-375f, y + 13f), new Vector2(180f, 36f),
+                TextAnchor.MiddleLeft);
+            MakeText(panel, "FriendLevel_" + friendName,
+                "Lv. " + levels[i], 18, AccentGold,
+                new Vector2(0.5f, 0.5f), new Vector2(-430f, y - 18f),
+                new Vector2(80f, 30f), TextAnchor.MiddleLeft);
+            MakeLocalizedLabel(panel, "FriendStatus_" + friendName,
+                online[i] ? "online" : "in_lobby", 17,
+                new Color(0.85f, 0.95f, 0.90f), new Vector2(0.5f, 0.5f),
+                new Vector2(-330f, y - 18f), new Vector2(150f, 30f), 23f);
+            var inviteBtn = MakeLocalizedButton(panel,
+                "InviteFriend_" + friendName, "invite_friends", 19,
+                InviteBottom, new Vector2(0.5f, 0.5f),
+                new Vector2(-145f, y), new Vector2(150f, 50f),
+                () => InviteFriend(friendName), 28f);
+            StyleRounded(inviteBtn, InviteTop, InviteBottom, GoldTrim);
+        }
+
+        // Right: room code / copy / join / create (UI ready for
+        // networking; honest coming-soon notice today).
+        MakeRowCard(panel, "RoomCard", new Vector2(300f, -35f),
+            new Vector2(500f, 450f),
+            new Color(0.36f, 0.15f, 0.20f, 0.98f),
+            new Color(0.17f, 0.07f, 0.10f, 0.98f));
+        MakeRealIcon(panel, "invite", new Vector2(300f, 128f), 110f);
+        MakeLocalizedLabel(panel, "RoomCodeLabel", "room_code", 23,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(300f, 52f), new Vector2(300f, 40f), 32f);
+        inviteRoomCodeText = MakeText(panel, "RoomCodeValue",
+            PlayerProfile.RoomCode, 44, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(255f, 2f),
+            new Vector2(280f, 60f));
+        var copyBtn = MakeLocalizedButton(panel, "CopyCodeButton",
+            "copy", 22, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(455f, 2f), new Vector2(130f, 54f),
+            InviteCopyCode, 32f);
+        StyleRounded(copyBtn, TealTop, TealBottom, GoldTrim);
+        inviteJoinInput = MakeInputField(panel, "JoinCodeInput", "",
+            "NZ-XXXXX", new Vector2(0.5f, 0.5f),
+            new Vector2(215f, -72f), new Vector2(300f, 56f), 26);
+        var joinBtn = MakeLocalizedButton(panel, "JoinRoomButton",
+            "join", 24, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(455f, -72f), new Vector2(130f, 56f),
+            InviteJoin, 34f);
+        StyleRounded(joinBtn, TealTop, TealBottom, GoldTrim);
+        var createBtn = MakeLocalizedButton(panel, "CreateRoomButton",
+            "create_room", 26, InviteBottom, new Vector2(0.5f, 0.5f),
+            new Vector2(300f, -148f), new Vector2(420f, 64f),
+            InviteCreateRoom, 38f);
+        StyleRounded(createBtn, InviteTop, InviteBottom, GoldTrim);
+        MakeLocalizedLabel(panel, "InviteBody", "invite_body", 20,
+            new Color(0.95f, 0.90f, 0.85f), new Vector2(0.5f, 0.5f),
+            new Vector2(300f, -202f), new Vector2(470f, 38f), 28f);
+        inviteNoticeLabel = MakeLocalizedLabel(panel, "InviteNotice",
+            "invite_notice", 20, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(300f, -242f), new Vector2(470f, 40f), 28f);
+        inviteNoticeLabel.Text.gameObject.SetActive(false);
+        inviteNoticeLabel.Image.gameObject.SetActive(false);
+    }
+
+    public string InviteNoticeKey => inviteNoticeLabel?.Key ?? "";
+
+    void ShowInviteNotice(string key)
+    {
+        if (inviteNoticeLabel == null) return;
+        inviteNoticeVisible = true;
+        inviteNoticeLabel.SetKey(key);
+        inviteNoticeLabel.Refresh();
+    }
+
+    public void InviteFriend(string friendName) =>
+        ShowInviteNotice("invite_notice");
+
+    public void InviteCreateRoom() => ShowInviteNotice("invite_notice");
+
+    public void InviteJoin() => ShowInviteNotice("invite_notice");
+
+    public void InviteCopyCode()
+    {
+        GUIUtility.systemCopyBuffer = PlayerProfile.RoomCode;
+        ShowInviteNotice("copied");
+    }
+
+    void RefreshInvitePanel()
+    {
+        if (inviteRoomCodeText != null)
+            inviteRoomCodeText.text = PlayerProfile.RoomCode;
+    }
+
+
+    // ---------- HUD layout editor (ប៊ូតុងបញ្ជា) ----------
+    // Lyly: Setting -> Control Buttons opens a panel showing the
+    // in-game HUD; drag buttons to move, slider to resize, Save /
+    // Reset / Back. Layout persists per button (centre + scale in
+    // 1280x720 canvas units) and applies to the real match HUD;
+    // touch targets are the actual button rects, and the joystick
+    // capture zone follows its custom home/scale (MobileControls).
+    sealed class HudControlDef
+    {
+        public string Id, ObjectName, LabelKey, Icon;
+        public Color Colour;
+        public Vector2 DefaultCentre;
+        public float DefaultSize;
+    }
+    static readonly HudControlDef[] HudControlDefs =
+    {
+        new HudControlDef { Id = "minimap", ObjectName = "Minimap",
+            LabelKey = "minimap", Icon = "preset",
+            Colour = new Color(0.16f, 0.42f, 0.30f, 0.95f),
+            DefaultCentre = new Vector2(111f, 609f), DefaultSize = 190f },
+        new HudControlDef { Id = "settings",
+            ObjectName = "HudSettingsButton", LabelKey = "settings",
+            Icon = "settings", Colour = ButtonDark,
+            DefaultCentre = new Vector2(912f, 668f), DefaultSize = 64f },
+        new HudControlDef { Id = "joystick",
+            ObjectName = "JoystickBase", LabelKey = "joystick",
+            Icon = "preset", Colour = new Color(0.10f, 0.30f, 0.36f, 0.95f),
+            DefaultCentre = new Vector2(146f, 146f), DefaultSize = 184f },
+        new HudControlDef { Id = "prone", ObjectName = "ProneButton",
+            LabelKey = "prone", Icon = "prone",
+            Colour = new Color(0.38f, 0.30f, 0.72f, 0.95f),
+            DefaultCentre = new Vector2(315f, 225f), DefaultSize = 112f },
+        new HudControlDef { Id = "crouch", ObjectName = "CrouchButton",
+            LabelKey = "crouch", Icon = "crouch",
+            Colour = new Color(0.08f, 0.48f, 0.50f, 0.95f),
+            DefaultCentre = new Vector2(315f, 95f), DefaultSize = 112f },
+        new HudControlDef { Id = "snap", ObjectName = "SnapButton",
+            LabelKey = "snap", Icon = "snap",
+            Colour = new Color(0.92f, 0.58f, 0.10f, 0.95f),
+            DefaultCentre = new Vector2(1022f, 342f), DefaultSize = 88f },
+        new HudControlDef { Id = "reload", ObjectName = "ReloadButton",
+            LabelKey = "reload", Icon = "reload", Colour = ButtonDark,
+            DefaultCentre = new Vector2(1008f, 218f), DefaultSize = 82f },
+        new HudControlDef { Id = "wall", ObjectName = "WallButton",
+            LabelKey = "wall", Icon = "wall", Colour = ButtonDark,
+            DefaultCentre = new Vector2(988f, 102f), DefaultSize = 82f },
+        new HudControlDef { Id = "fire", ObjectName = "FireButton",
+            LabelKey = "fire", Icon = "fire", Colour = ButtonRed,
+            DefaultCentre = new Vector2(1156f, 136f), DefaultSize = 164f },
+    };
+    readonly Dictionary<string, RectTransform> hudControlRects =
+        new Dictionary<string, RectTransform>();
+    readonly Dictionary<string, Vector2> hudControlAnchors =
+        new Dictionary<string, Vector2>();
+    readonly Dictionary<string, (Vector2 centre, float scale)>
+        hudLayoutDraft =
+            new Dictionary<string, (Vector2, float)>();
+    readonly Dictionary<string, GameObject> hudEditorPreviews =
+        new Dictionary<string, GameObject>();
+    string hudEditorSelected = "fire";
+    Slider hudEditorSizeSlider;
+    Text hudEditorSizeValue;
+    LocalizedLabel hudEditorSelectedLabel;
+    float hudFireUserScale = 1f;
+    const float HudPreviewScale = 0.594f; // 760/1280
+    static readonly Vector2 HudPreviewCentre = new Vector2(-150f, -35f);
+
+    static (Vector2 centre, float scale) SavedHudLayout(
+        HudControlDef def)
+    {
+        float x = PlayerPrefs.GetFloat("nz_hud_" + def.Id + "_x",
+            def.DefaultCentre.x);
+        float y = PlayerPrefs.GetFloat("nz_hud_" + def.Id + "_y",
+            def.DefaultCentre.y);
+        float s = PlayerPrefs.GetFloat("nz_hud_" + def.Id + "_s", 1f);
+        return (new Vector2(
+            Mathf.Clamp(x, 30f, 1250f), Mathf.Clamp(y, 30f, 690f)),
+            Mathf.Clamp(s, 0.6f, 1.6f));
+    }
+
+    void RegisterHudControls()
+    {
+        hudControlRects.Clear();
+        hudControlAnchors.Clear();
+        if (hudCanvas == null) return;
+        foreach (var def in HudControlDefs)
+        {
+            var t = hudCanvas.transform.Find(def.ObjectName);
+            var rt = t != null ? t.GetComponent<RectTransform>() : null;
+            if (rt == null) continue;
+            hudControlRects[def.Id] = rt;
+            hudControlAnchors[def.Id] = rt.anchorMin;
+        }
+    }
+
+    public void ApplyHudLayout()
+    {
+        if (hudControlRects.Count == 0) RegisterHudControls();
+        foreach (var def in HudControlDefs)
+        {
+            if (!hudControlRects.TryGetValue(def.Id, out var rt) ||
+                rt == null) continue;
+            var (centre, scale) = SavedHudLayout(def);
+            Vector2 anchor = hudControlAnchors.TryGetValue(def.Id,
+                out var a) ? a : Vector2.zero;
+            rt.anchoredPosition = centre -
+                new Vector2(anchor.x * 1280f, anchor.y * 720f);
+            rt.localScale = new Vector3(scale, scale, 1f);
+            if (def.Id == "fire") hudFireUserScale = scale;
+            if (def.Id == "joystick")
+            {
+                var mobile = FindObjectOfType<MobileControls>();
+                mobile?.ApplyLayoutHome(rt.anchoredPosition, scale);
+            }
+        }
+    }
+
+    public (Vector2 centre, float scale) HudLayoutOf(string id)
+    {
+        foreach (var def in HudControlDefs)
+            if (def.Id == id) return SavedHudLayout(def);
+        return (Vector2.zero, 1f);
+    }
+
+    void BuildControlsPanel()
+    {
+        var panel = MakeLobbyPanel("controls", "control_buttons");
+        // Dimmed game-like preview stage (sky, hills, ground,
+        // houses, crosshair) so the layout reads in context.
+        var stage = MakePanel(panel, "HudEditorStage",
+            new Color(0.45f, 0.72f, 0.92f, 1f),
+            new Vector2(0.5f, 0.5f), HudPreviewCentre,
+            new Vector2(760f, 427f));
+        stage.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(stage.GetComponent<Image>(),
+            new Color(0.55f, 0.80f, 0.95f), new Color(0.30f, 0.55f, 0.72f),
+            GoldTrim);
+        var ground = MakePanel(panel, "HudEditorGround",
+            new Color(0.32f, 0.55f, 0.30f, 1f),
+            new Vector2(0.5f, 0.5f),
+            HudPreviewCentre + new Vector2(0f, -150f),
+            new Vector2(748f, 120f));
+        ground.GetComponent<Image>().raycastTarget = false;
+        foreach (var hill in new[] {
+            new Vector3(-260f, -95f, 240f), new Vector3(30f, -85f, 300f),
+            new Vector3(290f, -100f, 210f) })
+        {
+            var h = MakeCircle(panel, "HudEditorHill",
+                new Color(0.25f, 0.50f, 0.34f, 0.85f),
+                new Vector2(0.5f, 0.5f),
+                HudPreviewCentre + new Vector2(hill.x, hill.y),
+                new Vector2(hill.z, hill.z * 0.55f));
+            h.GetComponent<Image>().raycastTarget = false;
+        }
+        foreach (var house in new[] {
+            new Vector2(-210f, -128f), new Vector2(150f, -138f) })
+        {
+            var b = MakePanel(panel, "HudEditorHouse",
+                new Color(0.55f, 0.38f, 0.24f, 0.95f),
+                new Vector2(0.5f, 0.5f), HudPreviewCentre + house,
+                new Vector2(86f, 54f));
+            b.GetComponent<Image>().raycastTarget = false;
+            var roof = MakePanel(panel, "HudEditorRoof",
+                new Color(0.72f, 0.30f, 0.18f, 0.95f),
+                new Vector2(0.5f, 0.5f),
+                HudPreviewCentre + house + new Vector2(0f, 36f),
+                new Vector2(100f, 22f));
+            roof.GetComponent<Image>().raycastTarget = false;
+            roof.transform.localRotation = Quaternion.Euler(0f, 0f, 4f);
+        }
+        var shade = MakePanel(panel, "HudEditorShade",
+            new Color(0.01f, 0.04f, 0.07f, 0.28f),
+            new Vector2(0.5f, 0.5f), HudPreviewCentre,
+            new Vector2(760f, 427f));
+        shade.GetComponent<Image>().raycastTarget = false;
+        MakeText(panel, "HudEditorCrosshair", "+", 34,
+            new Color(1f, 1f, 1f, 0.85f), new Vector2(0.5f, 0.5f),
+            HudPreviewCentre, new Vector2(44f, 44f));
+        MakeLocalizedLabel(panel, "HudEditorHint", "drag_hint", 19,
+            Color.white, new Vector2(0.5f, 0.5f),
+            HudPreviewCentre + new Vector2(0f, 192f),
+            new Vector2(560f, 36f), 26f);
+
+        // Draggable preview buttons (real icons + labels).
+        foreach (var def in HudControlDefs)
+        {
+            var captured = def;
+            float size = def.DefaultSize * HudPreviewScale;
+            var go = MakeCircle(panel, "HudEditor_" + def.Id,
+                def.Colour, new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(size, size));
+            var ring = MakeCircle(go, "SelectedRing", AccentGold,
+                new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(size + 20f, size + 20f), true);
+            ring.GetComponent<Image>().raycastTarget = false;
+            ring.SetActive(false);
+            if (def.Id == "joystick")
+            {
+                MakeCircle(go, "JoyKnob",
+                    new Color(0.92f, 0.96f, 0.97f, 0.85f),
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(size * 0.42f, size * 0.42f))
+                    .GetComponent<Image>().raycastTarget = false;
+            }
+            else if (def.Id == "minimap")
+            {
+                MakeCircle(go, "MapLand",
+                    new Color(0.35f, 0.62f, 0.34f, 0.9f),
+                    new Vector2(0.5f, 0.5f), new Vector2(-8f, 6f),
+                    new Vector2(size * 0.72f, size * 0.72f))
+                    .GetComponent<Image>().raycastTarget = false;
+                MakeCircle(go, "MapDot", AccentGold,
+                    new Vector2(0.5f, 0.5f), Vector2.zero,
+                    new Vector2(12f, 12f))
+                    .GetComponent<Image>().raycastTarget = false;
+            }
+            else
+            {
+                MakeRealIcon(go, def.Icon,
+                    new Vector2(0f, size * 0.10f), size * 0.82f);
+            }
+            MakeLocalizedLabel(go, "Label", def.LabelKey,
+                Mathf.Max(12, Mathf.RoundToInt(size * 0.17f)),
+                Color.white, new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -size * 0.34f),
+                new Vector2(size * 1.15f, 26f), size * 0.20f);
+            var trigger = go.AddComponent<EventTrigger>();
+            var down = new EventTrigger.Entry
+                { eventID = EventTriggerType.PointerDown };
+            down.callback.AddListener(e =>
+                HudEditorSelect(captured.Id));
+            trigger.triggers.Add(down);
+            var drag = new EventTrigger.Entry
+                { eventID = EventTriggerType.Drag };
+            drag.callback.AddListener(e =>
+            {
+                var ped = (PointerEventData)e;
+                float canvasScale = menuCanvas != null
+                    ? menuCanvas.GetComponent<Canvas>().scaleFactor
+                    : 1f;
+                HudEditorDragSelected(
+                    ped.delta / Mathf.Max(0.01f, canvasScale) /
+                    HudPreviewScale);
+            });
+            trigger.triggers.Add(drag);
+            hudEditorPreviews[def.Id] = go;
+        }
+
+        // Right column: selected button + size slider + actions.
+        MakeRowCard(panel, "HudEditorSide", new Vector2(405f, -35f),
+            new Vector2(290f, 450f),
+            new Color(0.30f, 0.20f, 0.52f, 0.98f),
+            new Color(0.14f, 0.09f, 0.28f, 0.98f));
+        MakeLocalizedLabel(panel, "HudEditorSelectedTitle",
+            "selected_button", 20, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(405f, 150f), new Vector2(270f, 38f), 28f);
+        hudEditorSelectedLabel = MakeLocalizedLabel(panel,
+            "HudEditorSelected", "fire", 30, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(405f, 104f),
+            new Vector2(270f, 50f), 40f);
+        MakeLocalizedLabel(panel, "HudEditorSizeLabel", "button_size",
+            22, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(405f, 48f), new Vector2(270f, 40f), 30f);
+        hudEditorSizeSlider = MakeSlider(panel, "HudEditorSizeSlider",
+            new Vector2(0.5f, 0.5f), new Vector2(405f, 2f),
+            new Vector2(240f, 44f), 0.6f, 1.6f, 1f,
+            v => HudEditorSetSelectedScale(v));
+        hudEditorSizeValue = MakeText(panel, "HudEditorSizeValue",
+            "100%", 24, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(405f, -42f), new Vector2(160f, 38f));
+        var minus = MakeButton(panel, "HudEditorMinus", "-", 34,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(335f, -42f), new Vector2(56f, 48f),
+            () => HudEditorSetSelectedScale(
+                DraftScale(hudEditorSelected) - 0.1f));
+        StyleRounded(minus, SlateTop, SlateBottom, SoftTrim);
+        var plus = MakeButton(panel, "HudEditorPlus", "+", 34,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(475f, -42f), new Vector2(56f, 48f),
+            () => HudEditorSetSelectedScale(
+                DraftScale(hudEditorSelected) + 0.1f));
+        StyleRounded(plus, SlateTop, SlateBottom, SoftTrim);
+        var saveBtn = MakeLocalizedButton(panel, "HudEditorSave",
+            "save", 26, PlayBottom, new Vector2(0.5f, 0.5f),
+            new Vector2(405f, -128f), new Vector2(260f, 62f),
+            HudEditorSave, 38f);
+        StyleRounded(saveBtn, PlayTop, PlayBottom, GoldTrim);
+        var resetBtn = MakeLocalizedButton(panel, "HudEditorReset",
+            "reset_default", 23, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(405f, -202f), new Vector2(260f, 56f),
+            HudEditorReset, 34f);
+        StyleRounded(resetBtn, SlateTop, SlateBottom, SoftTrim);
+        var backBtn = MakeLocalizedButton(panel, "HudEditorBack",
+            "back", 23, ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(405f, -268f), new Vector2(260f, 52f),
+            () => OpenLobbyPanel("settings"), 34f);
+        StyleRounded(backBtn, TealTop, TealBottom, SoftTrim);
+        RefreshHudEditorDraft();
+    }
+
+    float DraftScale(string id) =>
+        hudLayoutDraft.TryGetValue(id, out var d) ? d.scale : 1f;
+
+    void RefreshHudEditorDraft()
+    {
+        hudLayoutDraft.Clear();
+        foreach (var def in HudControlDefs)
+            hudLayoutDraft[def.Id] = SavedHudLayout(def);
+        RefreshHudEditorPreview();
+    }
+
+    void RefreshHudEditorPreview()
+    {
+        foreach (var def in HudControlDefs)
+        {
+            if (!hudEditorPreviews.TryGetValue(def.Id, out var go) ||
+                go == null) continue;
+            if (!hudLayoutDraft.TryGetValue(def.Id, out var draft))
+                draft = (def.DefaultCentre, 1f);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchoredPosition = HudPreviewCentre +
+                (draft.centre - new Vector2(640f, 360f)) *
+                HudPreviewScale;
+            rt.localScale = new Vector3(draft.scale, draft.scale, 1f);
+            var ring = go.transform.Find("SelectedRing");
+            if (ring != null)
+                ring.gameObject.SetActive(def.Id == hudEditorSelected);
+        }
+        foreach (var def in HudControlDefs)
+            if (def.Id == hudEditorSelected)
+                hudEditorSelectedLabel?.SetKey(def.LabelKey);
+        float scale = DraftScale(hudEditorSelected);
+        hudEditorSizeSlider?.SetValueWithoutNotify(scale);
+        if (hudEditorSizeValue != null)
+            hudEditorSizeValue.text =
+                Mathf.RoundToInt(scale * 100f) + "%";
+    }
+
+    public string HudEditorSelected => hudEditorSelected;
+
+    public void OpenHudEditor()
+    {
+        RefreshHudEditorDraft();
+        OpenLobbyPanel("controls");
+        RefreshHudEditorPreview();
+    }
+
+    public void HudEditorSelect(string id)
+    {
+        hudEditorSelected = id;
+        RefreshHudEditorPreview();
+    }
+
+    // Drag in HUD canvas units (1280x720 space).
+    public void HudEditorDragSelected(Vector2 deltaHudUnits)
+    {
+        if (!hudLayoutDraft.TryGetValue(hudEditorSelected,
+                out var draft)) return;
+        Vector2 centre = draft.centre + deltaHudUnits;
+        centre.x = Mathf.Clamp(centre.x, 30f, 1250f);
+        centre.y = Mathf.Clamp(centre.y, 30f, 690f);
+        hudLayoutDraft[hudEditorSelected] = (centre, draft.scale);
+        RefreshHudEditorPreview();
+    }
+
+    public void HudEditorSetSelectedScale(float scale)
+    {
+        if (!hudLayoutDraft.TryGetValue(hudEditorSelected,
+                out var draft)) return;
+        hudLayoutDraft[hudEditorSelected] =
+            (draft.centre, Mathf.Clamp(scale, 0.6f, 1.6f));
+        RefreshHudEditorPreview();
+    }
+
+    public void HudEditorSave()
+    {
+        foreach (var def in HudControlDefs)
+        {
+            if (!hudLayoutDraft.TryGetValue(def.Id, out var draft))
+                continue;
+            PlayerPrefs.SetFloat("nz_hud_" + def.Id + "_x",
+                draft.centre.x);
+            PlayerPrefs.SetFloat("nz_hud_" + def.Id + "_y",
+                draft.centre.y);
+            PlayerPrefs.SetFloat("nz_hud_" + def.Id + "_s",
+                draft.scale);
+        }
+        PlayerPrefs.Save();
+        ApplyHudLayout();
+        OpenLobbyPanel("settings");
+    }
+
+    public void HudEditorReset()
+    {
+        foreach (var def in HudControlDefs)
+        {
+            PlayerPrefs.DeleteKey("nz_hud_" + def.Id + "_x");
+            PlayerPrefs.DeleteKey("nz_hud_" + def.Id + "_y");
+            PlayerPrefs.DeleteKey("nz_hud_" + def.Id + "_s");
+        }
+        PlayerPrefs.Save();
+        ApplyHudLayout();
+        RefreshHudEditorDraft();
     }
 
     // Rounded-corner pass over a canvas subtree: every plain
@@ -1596,6 +3212,11 @@ public class MenuUI : MonoBehaviour
                 ApplyPanelAnimation(0f);
             }
             RefreshProfile();
+            if (name == "profile") RefreshProfilePanel();
+            else if (name == "settings") RefreshSettingsUI();
+            else if (name == "shop") RefreshShop();
+            else if (name == "invite") RefreshInvitePanel();
+            else if (name == "controls") RefreshHudEditorPreview();
             RefreshAllLabels();
         }
     }
@@ -2251,6 +3872,7 @@ public class MenuUI : MonoBehaviour
     public void RefreshAllLabels()
     {
         foreach (var label in labels) label.Refresh();
+        ApplyNoticeVisibility();
         RefreshToggleLabels();
         RefreshCharName();
         if (HUD.Instance != null) HUD.Instance.RefreshLanguage();
@@ -2283,13 +3905,35 @@ public class MenuUI : MonoBehaviour
             profilePanelAvatarText.text = initial;
         if (hudProfileAvatarText != null)
             hudProfileAvatarText.text = initial;
+        if (lobbyNameText != null)
+            lobbyNameText.text = PlayerProfile.PlayerName;
         if (profileLevelText != null)
-            profileLevelText.text = "Lv. " +
-                Mathf.Max(1, PlayerPrefs.GetInt("nzone_level", 1));
+            profileLevelText.text = "Lv. " + PlayerProfile.Level;
+        if (lobbyXpFill != null)
+        {
+            float w = Mathf.Max(4f, 248f * PlayerProfile.LevelProgress);
+            var rt = lobbyXpFill.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(w, 6f);
+            rt.anchoredPosition = new Vector2(14f + w * 0.5f, 7f);
+        }
         if (profileCoinsText != null)
-            profileCoinsText.text = PlayerPrefs.GetInt("nzone_coins", 0).ToString();
+            profileCoinsText.text = PlayerProfile.Coins.ToString();
         if (profileGemsText != null)
-            profileGemsText.text = PlayerPrefs.GetInt("nzone_gems", 0).ToString();
+            profileGemsText.text = PlayerProfile.Gems.ToString();
+        for (int i = 0; i < heroDots.Count; i++)
+            if (heroDots[i] != null)
+                heroDots[i].color = i == selectedCharIndex
+                    ? AccentGold : new Color(1f, 1f, 1f, 0.35f);
+        int missionDone = Mathf.Min(1, PlayerProfile.Matches);
+        if (missionProgressText != null)
+            missionProgressText.text = missionDone + "/1";
+        if (missionFillImage != null)
+        {
+            float w = Mathf.Max(4f, 200f * missionDone);
+            var rt = missionFillImage.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(w, 10f);
+            rt.anchoredPosition = new Vector2(18f + w * 0.5f, 16f);
+        }
         if (profileHeroLabel != null)
             profileHeroLabel.SetKey("char_" +
                 d.characterName.ToLowerInvariant(),
@@ -2308,6 +3952,9 @@ public class MenuUI : MonoBehaviour
         // Audio starts only now, on the Play tap — the menu stays
         // silent and does no audio work on a weak phone.
         NZoneAudio.EnsureStarted();
+        if (characterSelect?.Selected != null)
+            PlayerProfile.NoteHeroPlayed(
+                characterSelect.Selected.characterName);
         loading = true;
         loadingErrorCount = 0;
         CloseLobbyPanels();
@@ -2342,6 +3989,7 @@ public class MenuUI : MonoBehaviour
             loading = false;
             if (loadingCanvas != null) loadingCanvas.SetActive(false);
             if (hudCanvas != null) hudCanvas.SetActive(true);
+            ApplyHudLayout();
             GameManager.Instance?.StartMatch(selectedDifficulty);
             var hud = HUD.Instance;
             if (hud != null)
@@ -3016,6 +4664,20 @@ public class MenuUI : MonoBehaviour
             new Color(1f, 1f, 1f, 0.34f),
             new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(920f, 18f));
         debugText.gameObject.SetActive(DebugOverlayEnabled);
+        // Optional FPS readout (Settings toggle, default off).
+        var fpsPill = MakePanel(hudCanvas, "FpsPill",
+            new Color(0.02f, 0.08f, 0.10f, 0.55f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -104f),
+            new Vector2(118f, 34f));
+        fpsPill.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(fpsPill.GetComponent<Image>(),
+            new Color(0.06f, 0.16f, 0.20f, 0.62f),
+            new Color(0.02f, 0.07f, 0.10f, 0.62f),
+            new Color(1f, 0.80f, 0.42f, 0.30f));
+        fpsText = MakeText(fpsPill, "FpsText", "FPS 60", 19,
+            Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(112f, 32f));
+        fpsPill.SetActive(false);
 
         // Pause / settings panel (hidden): resume, sound, vibrate,
         // language, quality, quit to menu — all bilingual.
@@ -3143,10 +4805,13 @@ public class MenuUI : MonoBehaviour
             l.SetKey(NZoneAudio.IsMuted ? "sound_off" : "sound_on");
         StyleToggleButton(soundToggleButton, !NZoneAudio.IsMuted);
         StyleToggleButton(lobbySoundButton, !NZoneAudio.IsMuted);
+        lobbySoundLabel?.SetKey(NZoneAudio.IsMuted ? "off" : "on");
         foreach (var l in vibrateLabels)
             l.SetKey(NZoneHaptics.IsEnabled ? "vibrate_on" : "vibrate_off");
         StyleToggleButton(vibrateToggleButton, NZoneHaptics.IsEnabled);
         StyleToggleButton(lobbyVibrateButton, NZoneHaptics.IsEnabled);
+        lobbyVibrateLabel?.SetKey(
+            NZoneHaptics.IsEnabled ? "on" : "off");
     }
 
     static void StyleToggleButton(Button b, bool on)

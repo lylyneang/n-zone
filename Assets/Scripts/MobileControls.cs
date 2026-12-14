@@ -58,6 +58,7 @@ public class MobileControls : MonoBehaviour
     Vector2 stickOrigin;          // floating origin, screen pixels
     Vector2 baseHome;             // home anchored position (bottom-left)
     bool baseHomeKnown;
+    float joystickScale = 1f; // v1.9.0 custom HUD layout scale
     Vector2 lastKnobPos = new Vector2(9999f, 9999f);
     float lastRingAlpha = -1f;
     bool lastRunLabel;
@@ -198,8 +199,21 @@ public class MobileControls : MonoBehaviour
         return true;
     }
 
-    float CanvasScale() => joystickBase != null
-        ? Mathf.Max(0.01f, joystickBase.lossyScale.x) : 1f;
+    // Canvas-only scale (excludes the joystick's own custom-layout
+    // localScale, which is applied separately via joystickScale).
+    float CanvasScale() => joystickBase != null &&
+        joystickBase.parent != null
+        ? Mathf.Max(0.01f, joystickBase.parent.lossyScale.x) : 1f;
+
+    // v1.9.0 HUD layout editor: home position + size scale.
+    public void ApplyLayoutHome(Vector2 home, float scale)
+    {
+        baseHome = home;
+        baseHomeKnown = true;
+        joystickScale = Mathf.Clamp(scale, 0.6f, 1.6f);
+        if (moveTouchId < 0 && joystickBase != null)
+            joystickBase.anchoredPosition = baseHome;
+    }
 
     void EnsureBaseHome()
     {
@@ -218,10 +232,11 @@ public class MobileControls : MonoBehaviour
                    screenPos.y < Screen.height * 0.46f;
         EnsureBaseHome();
         Vector2 pos = screenPos / CanvasScale();
-        // Clear of the big stance buttons (left edge x=260).
-        if (pos.x > baseHome.x + 92f || pos.y > baseHome.y + 165f)
+        float capture = 158f * joystickScale;
+        if (pos.x > baseHome.x + 92f * joystickScale ||
+            pos.y > baseHome.y + 165f * joystickScale)
             return false;
-        return (pos - baseHome).sqrMagnitude <= 158f * 158f;
+        return (pos - baseHome).sqrMagnitude <= capture * capture;
     }
 
     // Floating origin: wherever the thumb lands inside the zone is
@@ -237,7 +252,8 @@ public class MobileControls : MonoBehaviour
 
     void UpdateStick(Vector2 screenPos)
     {
-        float radiusPx = joystickRadius * CanvasScale();
+        float radiusPx = joystickRadius * joystickScale *
+                         CanvasScale();
         Vector2 delta = screenPos - stickOrigin;
         if (delta.sqrMagnitude > radiusPx * radiusPx)
         {
@@ -260,8 +276,10 @@ public class MobileControls : MonoBehaviour
         if (joystickBase == null) return;
         EnsureBaseHome();
         Vector2 pos = stickOrigin / CanvasScale();
-        pos.x = Mathf.Clamp(pos.x, baseHome.x - 54f, baseHome.x + 92f);
-        pos.y = Mathf.Clamp(pos.y, baseHome.y - 54f, baseHome.y + 154f);
+        pos.x = Mathf.Clamp(pos.x, baseHome.x - 54f * joystickScale,
+                            baseHome.x + 92f * joystickScale);
+        pos.y = Mathf.Clamp(pos.y, baseHome.y - 54f * joystickScale,
+                            baseHome.y + 154f * joystickScale);
         joystickBase.anchoredPosition = pos;
     }
 

@@ -55,4 +55,12 @@ public class CharacterData : ScriptableObject
     // Extra yaw (degrees) if a licensed hero FBX faces a different
     // way than the pipeline's auto-detection expects.
     public float heroYawOffset = 0f;
+
+    // v1.9.0 shop cosmetics (runtime only; MenuUI applies the
+    // locally equipped outfit/krama/shoes before building heroes).
+    public bool useCosmeticColors;
+    public Color cosmeticPrimary = Color.white;
+    public Color cosmeticAccent = Color.white;
+    public bool useCosmeticShoes;
+    public Color cosmeticShoeColor = Color.white;
 }
