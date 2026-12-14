@@ -389,14 +389,35 @@ public class MenuUI : MonoBehaviour
             (stall > 3f ? $"  ({stall:0}s)" : "");
     }
 
-    // Tiny diagnostics line on the HUD (camera/player position, HP,
-    // renderer count, ground shader, fps). Deliberately faint and
-    // small in normal play; one screenshot still shows the state if
-    // anything renders wrong on a phone again. References are cached
-    // and the expensive renderer count refreshes only every 2 s.
+    // Diagnostics line (camera/player position, HP, enabled
+    // renderer count, ground shader, smoothed fps). Hidden in
+    // normal play since v1.8.0 — Lyly's screenshot showed it, and
+    // its 2 s FindObjectsOfType<Renderer> scan over ~11.8k mostly
+    // disabled merged-static originals could itself hitch a frame
+    // (the "fps 4" sample was one instantaneous frame). Enable
+    // only via -nzonedebug or PlayerPrefs "nzone_debug_overlay"=1.
+    public static bool DebugOverlayEnabled
+    {
+        get
+        {
+            if (PlayerPrefs.GetInt("nzone_debug_overlay", 0) == 1)
+                return true;
+            foreach (var arg in System.Environment.GetCommandLineArgs())
+                if (arg == "-nzonedebug") return true;
+            return false;
+        }
+    }
+    float debugFpsEma;
     void UpdateDebugOverlay()
     {
-        if (debugText == null || hudCanvas == null || !hudCanvas.activeSelf) return;
+        if (debugText == null || !debugText.gameObject.activeSelf ||
+            hudCanvas == null || !hudCanvas.activeSelf) return;
+        if (Time.unscaledDeltaTime > 0f)
+        {
+            float inst = 1f / Time.unscaledDeltaTime;
+            debugFpsEma = debugFpsEma <= 0f ? inst
+                : Mathf.Lerp(debugFpsEma, inst, 0.05f);
+        }
         debugTimer -= Time.unscaledDeltaTime;
         if (debugTimer > 0f) return;
         debugTimer = 0.5f;
@@ -421,10 +442,12 @@ public class MenuUI : MonoBehaviour
                 debugGroundRenderer.sharedMaterial != null &&
                 debugGroundRenderer.sharedMaterial.shader != null
                 ? debugGroundRenderer.sharedMaterial.shader.name : "none";
-            debugRendererCount = FindObjectsOfType<Renderer>().Length;
+            debugRendererCount = 0;
+            foreach (var r in FindObjectsOfType<Renderer>())
+                if (r.enabled) debugRendererCount++;
         }
         var cam = Camera.main;
-        float fps = Time.unscaledDeltaTime > 0f ? 1f / Time.unscaledDeltaTime : 0f;
+        float fps = debugFpsEma;
         debugText.text =
             $"cam {(cam != null ? cam.transform.position.ToString("0.0") : "?")} " +
             $"py {(debugPlayer != null ? debugPlayer.position.y : 0f):0.00} " +
@@ -2374,62 +2397,53 @@ public class MenuUI : MonoBehaviour
         vignette.raycastTarget = false;
         if (hud != null) hud.hurtVignette = vignette;
 
-        // Lyly's in-game layout (original N Zone design):
-        // TOP profile + settings, BOTTOM-LEFT circular joystick
-        // (push further = run), RIGHT big round FIRE button.
+        // Lyly's v1.8.0 layout (annotated screenshot 2026-12-14:
+        // "change the positions, buttons bigger"): minimap +
+        // alive/kills TOP-LEFT, zone pill TOP-CENTRE, profile +
+        // settings TOP-RIGHT, joystick BOTTOM-LEFT with ONLY
+        // prone+crouch buttons big (Lyly: "only two big"), FIRE
+        // cluster BOTTOM-RIGHT at normal size, HP BOTTOM-CENTRE.
+        // Everything
+        // inside safe margins at 16:9 and 20:9 (canvas units
+        // 1280x720 down to ~1431x644).
         hudProfileCard = MakePanel(hudCanvas, "HudProfileCard",
             new Color(0.02f, 0.08f, 0.10f, 0.72f),
-            new Vector2(0f, 1f), new Vector2(154f, -46f),
-            new Vector2(292f, 76f));
+            new Vector2(1f, 1f), new Vector2(-178f, -52f),
+            new Vector2(300f, 84f));
         MakePanel(hudProfileCard, "HudProfileAccent", AccentGold,
             new Vector2(0f, 0.5f), new Vector2(3f, 0f),
-            new Vector2(6f, 76f));
+            new Vector2(6f, 84f));
         var hudAvatarFrame = MakeCircle(hudProfileCard, "HudAvatarFrame",
-            AccentGold, new Vector2(0f, 0.5f), new Vector2(40f, 0f),
-            new Vector2(64f, 64f));
+            AccentGold, new Vector2(0f, 0.5f), new Vector2(44f, 0f),
+            new Vector2(72f, 72f));
         var hudAvatar = MakeCircle(hudAvatarFrame, "HudAvatar",
             new Color(0.17f, 0.32f, 0.54f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f));
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(62f, 62f));
         hudProfileAvatar = hudAvatar.GetComponent<Image>();
         hudProfileAvatarText = MakeText(hudAvatar, "HudAvatarLetter", "S",
-            30, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(56f, 56f));
-        MakeText(hudProfileCard, "HudProfileName", "Lyly", 24, Color.white,
-            new Vector2(0f, 0.5f), new Vector2(128f, 18f),
-            new Vector2(92f, 34f), TextAnchor.MiddleLeft);
+            32, Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(62f, 62f));
+        MakeText(hudProfileCard, "HudProfileName", "Lyly", 27, Color.white,
+            new Vector2(0f, 0.5f), new Vector2(140f, 0f),
+            new Vector2(104f, 40f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(hudProfileCard, "HudProfileLabel", "profile",
-            17, AccentGold, new Vector2(0f, 0.5f),
-            new Vector2(214f, 18f), new Vector2(76f, 30f), 23f);
-        var hp = MakeCounter(hudProfileCard, "HPCounter", "health", 20, 24f,
-            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-            new Vector2(150f, -12f), TextAnchor.MiddleLeft);
-        var hpBarBg = MakePanel(hudProfileCard, "HpBarBackground",
-            new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0f, 0.5f), new Vector2(190f, -30f),
-            new Vector2(176f, 11f));
-        var hpBar = MakePanel(hpBarBg, "HpBarFill",
-            new Color(0.25f, 0.85f, 0.35f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(172f, 8f));
-        var hpBarImage = hpBar.GetComponent<Image>();
-        hpBarImage.type = Image.Type.Filled;
-        hpBarImage.fillMethod = Image.FillMethod.Horizontal;
-        hpBarImage.fillOrigin = (int)Image.OriginHorizontal.Left;
-        hpBarImage.fillAmount = 1f;
-        hpBarImage.raycastTarget = false;
+            19, AccentGold, new Vector2(0f, 0.5f),
+            new Vector2(238f, 0f), new Vector2(88f, 34f), 26f);
 
-        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 22, 27f,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -30f),
+        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 28, 34f,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -42f),
             TextAnchor.MiddleCenter);
-        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 21, 26f,
-            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-84f, -28f),
-            TextAnchor.MiddleRight);
-        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 21, 26f,
-            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-84f, -62f),
-            TextAnchor.MiddleRight);
+        // Alive/kills beside the top-left minimap (Lyly's arrow).
+        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 26, 32f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(218f, -54f),
+            TextAnchor.MiddleLeft);
+        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 26, 32f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(218f, -108f),
+            TextAnchor.MiddleLeft);
 
         // Settings (gear) top-right: opens pause/settings panel.
         var settingsGO = MakeCircle(hudCanvas, "HudSettingsButton",
-            ButtonDark, new Vector2(1f, 1f), new Vector2(-40f, -40f),
+            ButtonDark, new Vector2(1f, 1f), new Vector2(-368f, -52f),
             new Vector2(64f, 64f));
         MakeCircle(settingsGO, "HudSettingsRing",
             new Color(0.98f, 0.72f, 0.25f, 0.9f),
@@ -2445,14 +2459,14 @@ public class MenuUI : MonoBehaviour
         hudSettingsButton.onClick.AddListener(
             () => GameManager.Instance?.TogglePause(true));
 
-        // Circular minimap under the top-right counters (2D dots,
+        // Circular minimap TOP-LEFT (Lyly's arrow; 2D dots,
         // no extra camera — safe on the Vivo Y21). A Mask clips the
         // terrain backdrop, zone ring and dots to the disc so the
         // square/ring mismatch is gone.
         var minimap = MakeCircle(hudCanvas, "Minimap",
             new Color(0.10f, 0.26f, 0.16f, 0.80f),
-            new Vector2(1f, 1f), new Vector2(-80f, -158f),
-            new Vector2(144f, 144f));
+            new Vector2(0f, 1f), new Vector2(111f, -111f),
+            new Vector2(190f, 190f));
         minimap.GetComponent<Image>().raycastTarget = false;
         var minimapMask = minimap.AddComponent<Mask>();
         minimapMask.showMaskGraphic = true;
@@ -2460,23 +2474,23 @@ public class MenuUI : MonoBehaviour
         // village blocks and two dirt paths (all clipped to disc).
         MakeCircle(minimap, "MinimapSea",
             new Color(0.12f, 0.42f, 0.58f, 0.85f),
-            new Vector2(0.5f, 0.5f), new Vector2(42f, -42f),
-            new Vector2(104f, 104f))
+            new Vector2(0.5f, 0.5f), new Vector2(55f, -55f),
+            new Vector2(137f, 137f))
             .GetComponent<Image>().raycastTarget = false;
         MakeCircle(minimap, "MinimapShore",
             new Color(0.88f, 0.76f, 0.50f, 0.55f),
-            new Vector2(0.5f, 0.5f), new Vector2(30f, -30f),
-            new Vector2(104f, 104f), true)
+            new Vector2(0.5f, 0.5f), new Vector2(40f, -40f),
+            new Vector2(137f, 137f), true)
             .GetComponent<Image>().raycastTarget = false;
         MakeCircle(minimap, "MinimapLand",
             new Color(0.24f, 0.48f, 0.24f, 0.55f),
-            new Vector2(0.5f, 0.5f), new Vector2(-16f, 14f),
-            new Vector2(116f, 116f))
+            new Vector2(0.5f, 0.5f), new Vector2(-21f, 18f),
+            new Vector2(153f, 153f))
             .GetComponent<Image>().raycastTarget = false;
         foreach (var patch in new[] {
-            new Vector4(-38f, 34f, 34f, 20f),
-            new Vector4(6f, 42f, 30f, 18f),
-            new Vector4(-44f, -6f, 28f, 22f) })
+            new Vector4(-50f, 45f, 45f, 26f),
+            new Vector4(8f, 55f, 40f, 24f),
+            new Vector4(-58f, -8f, 37f, 29f) })
         {
             var rice = MakePanel(minimap, "MinimapRice",
                 new Color(0.55f, 0.78f, 0.34f, 0.50f),
@@ -2486,47 +2500,47 @@ public class MenuUI : MonoBehaviour
             rice.GetComponent<Image>().raycastTarget = false;
         }
         foreach (var house in new[] {
-            new Vector2(-12f, 8f), new Vector2(10f, 16f),
-            new Vector2(-2f, -14f), new Vector2(22f, -4f) })
+            new Vector2(-16f, 11f), new Vector2(13f, 21f),
+            new Vector2(-3f, -18f), new Vector2(29f, -5f) })
         {
             var block = MakePanel(minimap, "MinimapVillage",
                 new Color(0.92f, 0.82f, 0.62f, 0.75f),
-                new Vector2(0.5f, 0.5f), house, new Vector2(11f, 8f));
+                new Vector2(0.5f, 0.5f), house, new Vector2(14f, 10f));
             block.GetComponent<Image>().raycastTarget = false;
         }
         var pathA = MakePanel(minimap, "MinimapPath",
             new Color(0.82f, 0.66f, 0.42f, 0.55f),
-            new Vector2(0.5f, 0.5f), new Vector2(-4f, 2f),
-            new Vector2(132f, 7f));
+            new Vector2(0.5f, 0.5f), new Vector2(-5f, 3f),
+            new Vector2(174f, 9f));
         pathA.GetComponent<Image>().raycastTarget = false;
         pathA.transform.localRotation = Quaternion.Euler(0f, 0f, -16f);
         var pathB = MakePanel(minimap, "MinimapPath",
             new Color(0.82f, 0.66f, 0.42f, 0.45f),
-            new Vector2(0.5f, 0.5f), new Vector2(2f, 0f),
-            new Vector2(7f, 124f));
+            new Vector2(0.5f, 0.5f), new Vector2(3f, 0f),
+            new Vector2(9f, 164f));
         pathB.GetComponent<Image>().raycastTarget = false;
         pathB.transform.localRotation = Quaternion.Euler(0f, 0f, 10f);
         // Border rings inside the disc edge.
         MakeCircle(minimap, "MinimapBorder",
             new Color(0.98f, 0.72f, 0.25f, 0.95f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(144f, 144f), true)
+            new Vector2(190f, 190f), true)
             .GetComponent<Image>().raycastTarget = false;
         MakeCircle(minimap, "MinimapInnerRing",
             new Color(1f, 1f, 1f, 0.28f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(128f, 128f), true)
+            new Vector2(169f, 169f), true)
             .GetComponent<Image>().raycastTarget = false;
         var zoneRing = MakeCircle(minimap, "MinimapZoneRing",
             new Color(0.35f, 0.80f, 1f, 0.95f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(140f, 140f), true);
+            new Vector2(185f, 185f), true);
         zoneRing.GetComponent<Image>().raycastTarget = false;
         // Faint outer zone ring that stretches with the main ring.
         var zoneRingOuter = MakeCircle(zoneRing, "MinimapZoneRingOuter",
             new Color(0.35f, 0.80f, 1f, 0.35f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(140f, 140f), true);
+            new Vector2(185f, 185f), true);
         zoneRingOuter.GetComponent<Image>().raycastTarget = false;
         var zroRt = zoneRingOuter.GetComponent<RectTransform>();
         zroRt.anchorMin = Vector2.zero;
@@ -2537,18 +2551,18 @@ public class MenuUI : MonoBehaviour
         var playerDot = new GameObject("MinimapPlayerDot");
         playerDot.transform.SetParent(minimap.transform, false);
         Rect(playerDot, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(20f, 20f));
+            new Vector2(26f, 26f));
         MakeCircle(playerDot, "MinimapPlayerHalo",
             new Color(1f, 1f, 1f, 0.95f), new Vector2(0.5f, 0.5f),
-            Vector2.zero, new Vector2(15f, 15f))
+            Vector2.zero, new Vector2(20f, 20f))
             .GetComponent<Image>().raycastTarget = false;
         MakeCircle(playerDot, "MinimapPlayerCore",
             AccentGold, new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(11f, 11f))
+            new Vector2(15f, 15f))
             .GetComponent<Image>().raycastTarget = false;
-        MakeText(playerDot, "MinimapPlayerArrow", "▲", 15,
+        MakeText(playerDot, "MinimapPlayerArrow", "▲", 19,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 13f), new Vector2(20f, 18f));
+            new Vector2(0f, 17f), new Vector2(26f, 22f));
 
         // Crosshair + red hit marker (gold, larger on kill).
         var crosshair = new GameObject("Crosshair");
@@ -2696,15 +2710,43 @@ public class MenuUI : MonoBehaviour
             }
         }
 
-        var ammo = MakeCounter(hudCanvas, "AmmoCounter", "ammo", 24, 29f,
-            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-18f, 312f),
-            TextAnchor.MiddleRight);
-        var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 20, 25f,
-            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-18f, 270f),
-            TextAnchor.MiddleRight);
+        // HP bottom-centre (Lyly v1.8.0): big bar + counter,
+        // clear of profile (top-right) and both thumb clusters.
+        var hpPanel = MakePanel(hudCanvas, "HpPanel",
+            new Color(0.02f, 0.08f, 0.10f, 0.72f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 42f),
+            new Vector2(400f, 68f));
+        StyleRounded(hpPanel.GetComponent<Image>(),
+            new Color(0.06f, 0.16f, 0.20f, 0.78f),
+            new Color(0.02f, 0.07f, 0.10f, 0.78f), GoldTrim);
+        var hp = MakeCounter(hpPanel, "HPCounter", "health", 24, 28f,
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+            new Vector2(14f, 15f), TextAnchor.MiddleLeft);
+        var hpBarBg = MakePanel(hpPanel, "HpBarBackground",
+            new Color(0f, 0f, 0f, 0.55f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -19f),
+            new Vector2(364f, 16f));
+        var hpBar = MakePanel(hpBarBg, "HpBarFill",
+            new Color(0.25f, 0.85f, 0.35f, 1f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(358f, 12f));
+        var hpBarImage = hpBar.GetComponent<Image>();
+        hpBarImage.type = Image.Type.Filled;
+        hpBarImage.fillMethod = Image.FillMethod.Horizontal;
+        hpBarImage.fillOrigin = (int)Image.OriginHorizontal.Left;
+        hpBarImage.fillAmount = 1f;
+        hpBarImage.raycastTarget = false;
+        // Weapon/ammo/wall-count stack above FIRE, right-aligned
+        // with a 28-unit margin so nothing clips the screen edge
+        // (Lyly's screenshot had it cut off).
         var weaponCounter = MakeCounter(hudCanvas, "WeaponCounter", "weapon_ar",
-            22, 27f, new Vector2(1f, 0f), new Vector2(1f, 0.5f),
-            new Vector2(-18f, 356f), TextAnchor.MiddleRight);
+            30, 36f, new Vector2(1f, 0f), new Vector2(1f, 0.5f),
+            new Vector2(-28f, 532f), TextAnchor.MiddleRight);
+        var ammo = MakeCounter(hudCanvas, "AmmoCounter", "ammo", 32, 38f,
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-28f, 480f),
+            TextAnchor.MiddleRight);
+        var wall = MakeCounter(hudCanvas, "WallCounter", "wall", 26, 32f,
+            new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-28f, 430f),
+            TextAnchor.MiddleRight);
         var reloadLabel = MakeLocalizedLabel(hudCanvas, "ReloadIndicator",
             "reload", 28, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(0f, -170f), new Vector2(600f, 52f), 42f);
@@ -2732,10 +2774,10 @@ public class MenuUI : MonoBehaviour
                 var dot = MakeCircle(minimap, "MinimapBotDot" + (i + 1),
                     new Color(0.96f, 0.22f, 0.16f, 0.98f),
                     new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(10f, 10f));
+                    new Vector2(13f, 13f));
                 MakeCircle(dot, "MinimapBotCore",
                     Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(4f, 4f))
+                    new Vector2(5f, 5f))
                     .GetComponent<Image>().raycastTarget = false;
                 dot.GetComponent<Image>().raycastTarget = false;
                 hud.minimapBotDots.Add(dot.GetComponent<RectTransform>());
@@ -2746,13 +2788,13 @@ public class MenuUI : MonoBehaviour
                 var dot = MakePanel(minimap, "MinimapBoxDot" + (i + 1),
                     new Color(1f, 0.80f, 0.28f, 0.98f),
                     new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(11f, 11f));
+                    new Vector2(14f, 14f));
                 dot.transform.localRotation =
                     Quaternion.Euler(0f, 0f, 45f);
                 MakeCircle(dot, "MinimapBoxCore",
                     new Color(0.35f, 0.20f, 0.05f, 1f),
                     new Vector2(0.5f, 0.5f), Vector2.zero,
-                    new Vector2(4f, 4f))
+                    new Vector2(5f, 5f))
                     .GetComponent<Image>().raycastTarget = false;
                 dot.GetComponent<Image>().raycastTarget = false;
                 dot.SetActive(false);
@@ -2853,26 +2895,28 @@ public class MenuUI : MonoBehaviour
         // right of the joystick, snap above FIRE. Round, colourful,
         // active state recolours gold (see Update). Icons are drawn
         // pictograms — font glyphs read as crude letters.
+        // Lyly: ONLY prone + crouch big ("only two big") —
+        // 140 units (+67%), person icons fill the buttons.
         var crouchGO = MakeCircle(hudCanvas, "CrouchButton",
             new Color(0.08f, 0.48f, 0.50f, 0.94f),
-            new Vector2(0f, 0f), new Vector2(282f, 100f),
-            new Vector2(84f, 84f));
-        MakeRealIcon(crouchGO, "crouch", new Vector2(0f, 8f), 74f);
-        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 15,
+            new Vector2(0f, 0f), new Vector2(330f, 100f),
+            new Vector2(140f, 140f));
+        MakeRealIcon(crouchGO, "crouch", new Vector2(0f, 12f), 124f);
+        MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 20,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -31f), new Vector2(82f, 24f), 18f);
+            new Vector2(0f, -48f), new Vector2(130f, 32f), 26f);
         hudCrouchImage = crouchGO.GetComponent<Image>();
         var crouchBtn = crouchGO.AddComponent<Button>();
         crouchBtn.targetGraphic = hudCrouchImage;
         crouchBtn.onClick.AddListener(() => mobile?.OnCrouchButton());
         var proneGO = MakeCircle(hudCanvas, "ProneButton",
             new Color(0.38f, 0.30f, 0.72f, 0.94f),
-            new Vector2(0f, 0f), new Vector2(282f, 202f),
-            new Vector2(84f, 84f));
-        MakeRealIcon(proneGO, "prone", new Vector2(0f, 8f), 80f);
-        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 15,
+            new Vector2(0f, 0f), new Vector2(330f, 255f),
+            new Vector2(140f, 140f));
+        MakeRealIcon(proneGO, "prone", new Vector2(0f, 12f), 132f);
+        MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 20,
             Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -31f), new Vector2(82f, 24f), 18f);
+            new Vector2(0f, -48f), new Vector2(130f, 32f), 26f);
         hudProneImage = proneGO.GetComponent<Image>();
         var proneBtn = proneGO.AddComponent<Button>();
         proneBtn.targetGraphic = hudProneImage;
@@ -2948,10 +2992,13 @@ public class MenuUI : MonoBehaviour
         scope.SetActive(false);
         if (hud != null) hud.scopeOverlay = scope;
 
-        // Diagnostics stay available but faint/tiny in normal play.
+        // Diagnostics hidden in normal play (Lyly's screenshot
+        // showed the line); enable only via -nzonedebug arg or
+        // PlayerPrefs "nzone_debug_overlay"=1.
         debugText = MakeText(hudCanvas, "DebugOverlay", "", 11,
             new Color(1f, 1f, 1f, 0.34f),
             new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(920f, 18f));
+        debugText.gameObject.SetActive(DebugOverlayEnabled);
 
         // Pause / settings panel (hidden): resume, sound, vibrate,
         // language, quality, quit to menu — all bilingual.

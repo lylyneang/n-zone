@@ -147,19 +147,34 @@ public class MobileControls : MonoBehaviour
     // Buttons/EventTriggers own those fingers; the joystick/look
     // router must not also claim them (that double-claim plus
     // legacy Fire1 polling made button taps shoot + drag).
+    // Cached interactive-UI lists: FindObjectsOfType allocates and
+    // scans the whole scene (~11.8k map objects) on every touch
+    // Began — a tap hitch on the Y21. Refresh at most 1x/second;
+    // HUD buttons are built once, so staleness is harmless (a
+    // destroyed entry reads as fake-null and is skipped).
+    Button[] cachedButtons;
+    EventTrigger[] cachedTriggers;
+    float nextUiCacheRefresh;
     public bool IsPointerOverInteractiveUI(Vector2 screenPos)
     {
-        foreach (var b in FindObjectsOfType<Button>())
+        if (cachedButtons == null ||
+            Time.unscaledTime >= nextUiCacheRefresh)
         {
-            if (!b.isActiveAndEnabled) continue;
+            nextUiCacheRefresh = Time.unscaledTime + 1f;
+            cachedButtons = FindObjectsOfType<Button>();
+            cachedTriggers = FindObjectsOfType<EventTrigger>();
+        }
+        foreach (var b in cachedButtons)
+        {
+            if (b == null || !b.isActiveAndEnabled) continue;
             var rt = b.transform as RectTransform;
             if (rt != null && RectTransformUtility
                     .RectangleContainsScreenPoint(rt, screenPos, null))
                 return true;
         }
-        foreach (var et in FindObjectsOfType<EventTrigger>())
+        foreach (var et in cachedTriggers)
         {
-            if (!et.isActiveAndEnabled) continue;
+            if (et == null || !et.isActiveAndEnabled) continue;
             var rt = et.transform as RectTransform;
             if (rt != null && RectTransformUtility
                     .RectangleContainsScreenPoint(rt, screenPos, null))
@@ -203,6 +218,7 @@ public class MobileControls : MonoBehaviour
                    screenPos.y < Screen.height * 0.46f;
         EnsureBaseHome();
         Vector2 pos = screenPos / CanvasScale();
+        // Clear of the big stance buttons (left edge x=260).
         if (pos.x > baseHome.x + 92f || pos.y > baseHome.y + 165f)
             return false;
         return (pos - baseHome).sqrMagnitude <= 158f * 158f;

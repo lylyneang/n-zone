@@ -1078,7 +1078,7 @@ public class PlayTestRunner : MonoBehaviour
                 menuHud.HudFireVisible && hudProfile != null &&
                 hudSettings != null && joy != null && fireBtn != null &&
                 hudProfile.GetComponent<RectTransform>().anchorMin ==
-                    new Vector2(0f, 1f) &&
+                    new Vector2(1f, 1f) &&
                 hudSettings.GetComponent<RectTransform>().anchorMin ==
                     new Vector2(1f, 1f) &&
                 joy.GetComponent<RectTransform>().anchorMin == Vector2.zero &&
@@ -1641,6 +1641,69 @@ public class PlayTestRunner : MonoBehaviour
                 }
                 Check(icons,
                     "in-game buttons have real rendered icon sprites");
+                // v1.8.0 Lyly layout: minimap LEFT, gun panel UP,
+                // buttons BIG, nothing clipped at screen edges,
+                // debug line hidden in normal play.
+                bool layoutOk = true;
+                string layoutDetail = "";
+                foreach (var name in new[] {
+                    "Minimap", "AliveCounter", "KillCounter",
+                    "ZoneCounter", "HudProfileCard",
+                    "HudSettingsButton", "JoystickBase",
+                    "CrouchButton", "ProneButton", "FireButton",
+                    "ReloadButton", "WallButton", "SnapButton",
+                    "WeaponCounter", "AmmoCounter", "WallCounter",
+                    "HpPanel" })
+                {
+                    var go = GameObject.Find(name);
+                    var rt = go != null
+                        ? go.transform as RectTransform : null;
+                    if (rt == null) { layoutOk = false;
+                        layoutDetail += name + ":missing "; continue; }
+                    var corners = new Vector3[4];
+                    rt.GetWorldCorners(corners);
+                    foreach (var c in corners)
+                        if (c.x < -1f || c.y < -1f ||
+                            c.x > Screen.width + 1f ||
+                            c.y > Screen.height + 1f)
+                        { layoutOk = false;
+                          layoutDetail += name + ":clipped "; break; }
+                }
+                Vector2 mapC, fireC, weaponC;
+                bool mapLeft = MobileControls
+                    .TryGetControlScreenCentre("Minimap", out mapC) &&
+                    mapC.x < Screen.width * 0.25f &&
+                    mapC.y > Screen.height * 0.70f;
+                bool gunUp = MobileControls
+                    .TryGetControlScreenCentre("FireButton", out fireC) &&
+                    MobileControls.TryGetControlScreenCentre(
+                        "WeaponCounter", out weaponC) &&
+                    weaponC.y > fireC.y + Screen.height * 0.35f &&
+                    weaponC.x > Screen.width * 0.70f;
+                // Lyly: only TWO buttons big — prone + crouch.
+                var proneRt = GameObject.Find("ProneButton")?
+                    .transform as RectTransform;
+                var crouchRt = GameObject.Find("CrouchButton")?
+                    .transform as RectTransform;
+                var fireRt = GameObject.Find("FireButton")?
+                    .transform as RectTransform;
+                bool bigButtons = proneRt != null && crouchRt != null &&
+                    fireRt != null &&
+                    proneRt.sizeDelta.x >= 135f &&
+                    crouchRt.sizeDelta.x >= 135f &&
+                    fireRt.sizeDelta.x <= 180f;
+                var debugGo = GameObject.Find("DebugOverlay");
+                bool debugHidden = debugGo == null ||
+                    !debugGo.activeInHierarchy;
+                Check(layoutOk && mapLeft && gunUp && bigButtons &&
+                      debugHidden,
+                    "v1.8.0 HUD layout: minimap left, gun panel up, " +
+                    "prone+crouch big only, nothing clipped, debug hidden" +
+                    (layoutDetail.Length > 0
+                        ? " [" + layoutDetail + "]" : ""));
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-hud-layout.png");
                 phase = 36;
             }
             touchStep++;
