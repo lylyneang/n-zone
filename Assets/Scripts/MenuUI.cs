@@ -1585,8 +1585,8 @@ public class MenuUI : MonoBehaviour
                     case "MissionsTitle":
                         child.gameObject.SetActive(false); break;
                     case "MissionsBody":
-                        rt.anchoredPosition = new Vector2(100f, 11f);
-                        rt.sizeDelta = new Vector2(158f, 30f); break;
+                        rt.anchoredPosition = new Vector2(92f, 11f);
+                        rt.sizeDelta = new Vector2(138f, 30f); break;
                     case "MissionBar":
                         rt.anchoredPosition = new Vector2(82f, 12f);
                         rt.sizeDelta = new Vector2(140f, 10f); break;
@@ -1614,7 +1614,9 @@ public class MenuUI : MonoBehaviour
             new Color(0.03f, 0.04f, 0.20f, 0.90f),
             new Color(0.25f, 0.85f, 1f, 0.85f));
         Move("ModeCard", new Vector2(0f, 0f),
-            new Vector2(196f, 66f), new Vector2(360f, 108f));
+            new Vector2(166f, 66f), new Vector2(300f, 108f));
+        Move("PlayButton", new Vector2(1f, 0f),
+            new Vector2(-158f, 66f), new Vector2(300f, 96f));
         var modeT = menuCanvas.transform.Find("ModeCard");
         if (modeT != null) modeT.SetAsLastSibling();
         // PLAY stays on top of the bar, right end.
@@ -1652,8 +1654,8 @@ public class MenuUI : MonoBehaviour
             var btn = MakePanelButton(menuCanvas,
                 "HeroPortrait" + i, ButtonDark,
                 new Vector2(0.5f, 0f),
-                new Vector2(60f + (i - 1.5f) * 156f, 66f),
-                new Vector2(140f, 116f), () => SelectHero(idx));
+                new Vector2(-30f + (i - 1.5f) * 128f, 66f),
+                new Vector2(120f, 116f), () => SelectHero(idx));
             StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
             heroPortraits.Add(btn.GetComponent<Image>());
             var pic = MakePanel(btn.gameObject, "HeroPicture",
@@ -4162,6 +4164,9 @@ public class MenuUI : MonoBehaviour
         if (!MenuVisible) yield break;
         var player = GameObject.Find("Player");
         if (player == null) yield break;
+        // Face the stage squarely (normal launch could start
+        // yawed away, leaving only sky behind the lobby UI).
+        player.transform.rotation = Quaternion.identity;
         lobbyStage = new GameObject("LobbyStage");
         Vector3 origin = player.transform.position;
         origin.y = 0f;
