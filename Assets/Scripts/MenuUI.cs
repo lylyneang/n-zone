@@ -65,7 +65,8 @@ public class MenuUI : MonoBehaviour
     public bool LobbyReady { get; private set; }
     public string LobbyHeroName { get; private set; } = "";
     public bool LobbyBackdropPresent =>
-        lobbyStage != null && lobbyStage.transform.childCount > 10;
+        lobbyStage != null &&
+        lobbyStage.transform.Find("LobbyBgImage") != null;
     public bool LobbyProfileVisible => profileButton != null &&
         profileButton.gameObject.activeInHierarchy;
     public bool LobbyShopVisible => shopButton != null &&
@@ -162,6 +163,26 @@ public class MenuUI : MonoBehaviour
     Image lobbyXpFill;
     readonly List<Image> heroDots = new List<Image>();
     readonly List<Image> heroPortraits = new List<Image>();
+    readonly List<Image> heroPictures = new List<Image>();
+    readonly List<GameObject> heroSelectedMarks =
+        new List<GameObject>();
+    static readonly Dictionary<string, Sprite> heroPicCache =
+        new Dictionary<string, Sprite>();
+
+    // Lyly's own hero pictures (sent 2026-12-14) as lobby
+    // portrait cards + profile avatar. Cropped portraits in
+    // Resources/hero_<name>.jpg (+ _face for the avatar).
+    static Sprite HeroPicture(string resource)
+    {
+        if (heroPicCache.TryGetValue(resource, out var hit))
+            return hit;
+        var tex = Resources.Load<Texture2D>(resource);
+        Sprite spr = tex == null ? null : Sprite.Create(tex,
+            new Rect(0f, 0f, tex.width, tex.height),
+            new Vector2(0.5f, 0.5f));
+        heroPicCache[resource] = spr;
+        return spr;
+    }
     Text missionProgressText;
     Image missionFillImage;
     // Profile
@@ -1469,62 +1490,178 @@ public class MenuUI : MonoBehaviour
             new Vector2(-430f, -42f), new Vector2(144f, 52f));
         Move("GemsButton", new Vector2(1f, 1f),
             new Vector2(-282f, -42f), new Vector2(132f, 52f));
-        // Left column: Wardrobe, Mode, Shop, Season banner.
-        Move("WardrobeButton", new Vector2(0f, 0.5f),
-            new Vector2(118f, 150f), new Vector2(220f, 62f));
-        Move("ModeCard", new Vector2(0f, 0.5f),
-            new Vector2(168f, 48f), new Vector2(320f, 120f));
-        Move("ShopButton", new Vector2(0f, 0.5f),
-            new Vector2(118f, -62f), new Vector2(220f, 62f));
-        Move("EventBanner", new Vector2(0f, 0.5f),
-            new Vector2(132f, -158f), new Vector2(248f, 92f));
-        // Right column: Invite, Friends, Missions, Settings.
-        Move("InviteFriendsButton", new Vector2(1f, 0.5f),
-            new Vector2(-140f, 150f), new Vector2(264f, 62f));
-        Move("FriendsButton", new Vector2(1f, 0.5f),
-            new Vector2(-118f, 74f), new Vector2(220f, 62f));
-        Move("MailButton", new Vector2(1f, 0.5f),
-            new Vector2(-118f, 74f), new Vector2(220f, 62f));
-        // Mail overlaps friends slot visually; offset mail left
-        // as the social pair.
-        Move("MailButton", new Vector2(1f, 0.5f),
-            new Vector2(-352f, 74f), new Vector2(76f, 62f));
-        Move("MissionsCard", new Vector2(1f, 0.5f),
-            new Vector2(-158f, -32f), new Vector2(300f, 84f));
-        Move("SettingsButton", new Vector2(1f, 0.5f),
-            new Vector2(-118f, -128f), new Vector2(220f, 62f));
-        Move("PresetButton", new Vector2(1f, 0.5f),
-            new Vector2(-118f, -202f), new Vector2(220f, 56f));
-        // Bottom bar: 3 hero portraits centre, PLAY bottom-right.
+        // Mail back to the top icon row (same size as language).
+        Move("MailButton", new Vector2(1f, 1f),
+            new Vector2(-150f, -42f), new Vector2(76f, 64f));
+        // Lyly: "ប៊ូតុង ត្រូវរៀបចំអោយទំហំដូចគ្នា" — every
+        // left/right menu button IDENTICAL size (252x64),
+        // aligned columns, even spacing, like the reference.
+        var colSize = new Vector2(252f, 64f);
+        float[] rowY = { 168f, 90f, 12f, -66f };
+        string[] leftCol = { "WardrobeButton", "ShopButton",
+            "EventBanner", "PresetButton" };
+        string[] rightCol = { "InviteFriendsButton",
+            "FriendsButton", "MissionsCard", "SettingsButton" };
+        for (int i = 0; i < 4; i++)
+        {
+            Move(leftCol[i], new Vector2(0f, 0.5f),
+                new Vector2(138f, rowY[i]), colSize);
+            Move(rightCol[i], new Vector2(1f, 0.5f),
+                new Vector2(-138f, rowY[i]), colSize);
+        }
+        // Refit button contents to the uniform size: icon left,
+        // label centred in the remaining space.
+        void Refit(string btnName)
+        {
+            var t = menuCanvas.transform.Find(btnName);
+            if (t == null) return;
+            foreach (Transform child in t)
+            {
+                var rt = child.GetComponent<RectTransform>();
+                if (rt == null) continue;
+                if (child.name.StartsWith("Icon_"))
+                {
+                    rt.anchorMin = rt.anchorMax =
+                        new Vector2(0.5f, 0.5f);
+                    rt.anchoredPosition = new Vector2(-88f, 0f);
+                    rt.sizeDelta = new Vector2(48f, 48f);
+                }
+                else if (child.name == "Label")
+                {
+                    rt.anchorMin = rt.anchorMax =
+                        new Vector2(0.5f, 0.5f);
+                    rt.anchoredPosition = new Vector2(22f, 0f);
+                    rt.sizeDelta = new Vector2(180f, 44f);
+                }
+            }
+        }
+        foreach (var n in new[] { "WardrobeButton", "ShopButton",
+                     "PresetButton", "InviteFriendsButton",
+                     "FriendsButton", "SettingsButton" })
+            Refit(n);
+        // Event banner contents into 252x64.
+        var bannerT = menuCanvas.transform.Find("EventBanner");
+        if (bannerT != null)
+            foreach (Transform child in bannerT)
+            {
+                var rt = child.GetComponent<RectTransform>();
+                if (child.name == "BannerBadge" ||
+                    child.name == "BannerStar")
+                {
+                    rt.anchoredPosition = new Vector2(36f, 0f);
+                    rt.sizeDelta = new Vector2(44f, 44f);
+                }
+                else if (child.name == "BannerTitle")
+                {
+                    rt.anchoredPosition = new Vector2(152f, 14f);
+                    rt.sizeDelta = new Vector2(184f, 34f);
+                }
+                else if (child.name == "BannerBody")
+                {
+                    rt.anchoredPosition = new Vector2(152f, -16f);
+                    rt.sizeDelta = new Vector2(184f, 28f);
+                }
+            }
+        // Missions contents into 252x64.
+        var misT = menuCanvas.transform.Find("MissionsCard");
+        if (misT != null)
+            foreach (Transform child in misT)
+            {
+                var rt = child.GetComponent<RectTransform>();
+                switch (child.name)
+                {
+                    case "MissionsTitle":
+                        child.gameObject.SetActive(false); break;
+                    case "MissionsBody":
+                        rt.anchoredPosition = new Vector2(100f, 11f);
+                        rt.sizeDelta = new Vector2(158f, 30f); break;
+                    case "MissionBar":
+                        rt.anchoredPosition = new Vector2(82f, 12f);
+                        rt.sizeDelta = new Vector2(140f, 10f); break;
+                    case "MissionFill":
+                        rt.anchoredPosition = new Vector2(82f, 12f);
+                        rt.sizeDelta = new Vector2(140f, 10f); break;
+                    case "MissionProgress":
+                        rt.anchoredPosition = new Vector2(228f, 12f);
+                        rt.sizeDelta = new Vector2(44f, 24f); break;
+                    case "MissionReward":
+                    case "MissionRewardMark":
+                        rt.anchoredPosition = new Vector2(-26f, 0f);
+                        rt.sizeDelta = new Vector2(38f, 38f); break;
+                }
+            }
+        // Bottom bar panel (reference): wide bar holding mode
+        // card left, hero picture cards centre, PLAY right.
+        var bottomBar = MakePanel(menuCanvas, "BottomBar",
+            new Color(0.03f, 0.06f, 0.20f, 0.88f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 66f),
+            new Vector2(1248f, 124f));
+        bottomBar.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(bottomBar.GetComponent<Image>(),
+            new Color(0.08f, 0.10f, 0.34f, 0.90f),
+            new Color(0.03f, 0.04f, 0.20f, 0.90f),
+            new Color(0.25f, 0.85f, 1f, 0.85f));
+        Move("ModeCard", new Vector2(0f, 0f),
+            new Vector2(196f, 66f), new Vector2(360f, 108f));
+        var modeT = menuCanvas.transform.Find("ModeCard");
+        if (modeT != null) modeT.SetAsLastSibling();
+        // PLAY stays on top of the bar, right end.
+        var playT = menuCanvas.transform.Find("PlayButton");
+        if (playT != null) playT.SetAsLastSibling();
+        // Hero name pill + dots above the bar.
+        Move("HeroNamePill", new Vector2(0.5f, 0f),
+            new Vector2(0f, 166f), new Vector2(350f, 52f));
+        Move("CharLabel", new Vector2(0.5f, 0f),
+            new Vector2(0f, 180f), new Vector2(330f, 24f));
+        Move("CharName", new Vector2(0.5f, 0f),
+            new Vector2(0f, 152f), new Vector2(330f, 38f));
+        for (int i = 0; i < heroDots.Count; i++)
+            if (heroDots[i] != null)
+            {
+                var rt = heroDots[i].GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(
+                    rt.anchoredPosition.x, 136f);
+            }
+        // Bottom bar: 3 hero picture cards centre, PLAY
+        // bottom-right. Lyly: "រូបភាព hero ដាក់រូបភាពខ្ញុំ
+        // ផ្ញើអោយ លើកមុននោះ" — her exact reference pictures
+        // on the cards, selected card highlighted.
         heroPortraits.Clear();
+        heroPictures.Clear();
+        heroSelectedMarks.Clear();
         string[] heroNames = { "Lyfa", "Roby", "Tongfa" };
         string[] heroKeys = { "char_lyfa", "char_roby",
             "char_tongfa" };
+        string[] heroPics = { "hero_lyfa", "hero_roby",
+            "hero_tongfa" };
         for (int i = 0; i < 3; i++)
         {
             int idx = i;
             var btn = MakePanelButton(menuCanvas,
                 "HeroPortrait" + i, ButtonDark,
                 new Vector2(0.5f, 0f),
-                new Vector2((i - 1) * 150f, 52f),
-                new Vector2(132f, 80f), () => SelectHero(idx));
+                new Vector2(60f + (i - 1) * 156f, 66f),
+                new Vector2(140f, 116f), () => SelectHero(idx));
             StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
             heroPortraits.Add(btn.GetComponent<Image>());
-            MakeCircle(btn.gameObject, "PortraitFace",
-                i == 0 ? new Color(0.18f, 0.38f, 0.62f)
-                : i == 1 ? new Color(0.92f, 0.42f, 0.08f)
-                : new Color(0.32f, 0.42f, 0.22f),
-                new Vector2(0.5f, 1f), new Vector2(0f, -26f),
-                new Vector2(44f, 44f))
-                .GetComponent<Image>().raycastTarget = false;
-            MakeText(btn.gameObject, "PortraitLetter",
-                heroNames[i].Substring(0, 1), 24, Color.white,
-                new Vector2(0.5f, 1f), new Vector2(0f, -26f),
-                new Vector2(44f, 44f));
+            var pic = MakePanel(btn.gameObject, "HeroPicture",
+                Color.white, new Vector2(0.5f, 1f),
+                new Vector2(0f, -45f), new Vector2(130f, 80f));
+            var picImg = pic.GetComponent<Image>();
+            picImg.sprite = HeroPicture(heroPics[i]);
+            picImg.preserveAspect = false;
+            picImg.raycastTarget = false;
+            heroPictures.Add(picImg);
+            var mark = MakeText(btn.gameObject, "SelectedMark",
+                "✓ SELECTED", 15,
+                new Color(0.35f, 1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -9f), new Vector2(130f, 20f));
+            mark.raycastTarget = false;
+            heroSelectedMarks.Add(mark.gameObject);
             MakeLocalizedLabel(btn.gameObject, "PortraitName",
-                heroKeys[i], 19, Color.white,
-                new Vector2(0.5f, 0f), new Vector2(0f, 16f),
-                new Vector2(124f, 30f), 26f);
+                heroKeys[i], 20, Color.white,
+                new Vector2(0.5f, 0f), new Vector2(0f, 15f),
+                new Vector2(132f, 28f), 27f);
         }
         RefreshProfile();
     }
@@ -4044,7 +4181,7 @@ public class MenuUI : MonoBehaviour
         lobbyHero = HeroFactory.Build(data, "LobbyHero_" + data.characterName, true);
         lobbyHero.transform.SetParent(lobbyStage.transform, false);
         // Hero large centre-stage in front of the glowing arch.
-        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 2.30f);
+        lobbyHero.transform.localPosition = new Vector3(0f, 0.02f, 3.10f);
         lobbyHero.transform.localRotation = Quaternion.Euler(0f, 194f, 0f);
         lobbyHero.transform.localScale = Vector3.one * 1.18f; // beauty2: hero bigger centre-stage
         // Golden-hour grade + stronger portrait fill on the lobby
@@ -4097,160 +4234,81 @@ public class MenuUI : MonoBehaviour
 
     void BuildLobbyBackdropA()
     {
-        // Golden-hour Phnom vista: sunset sky + sun glow, layered
-        // fogged ridges, village silhouettes, warm plaza stage.
-        // Everything carries the lobby _Warmth grade (see shaders).
-        // Lyly's neon city stage picture as lobby backdrop:
-        // hero stands on its glowing ring (quad behind hero,
-        // ring centre aligned under hero feet).
+        // Lyly (2026-12-14): "រូបភាព background ហេតុអ្វីអ្នកមិនដាក់ចូល"
+        // — her neon city picture must BE the lobby background,
+        // full-screen and clearly visible. The old build buried
+        // it behind a 3D arch/plaza/towers/ground and lit it with
+        // the diffuse shader, so it read as a dim smudge. Now:
+        // the picture alone, unlit, sized to cover the camera
+        // frustum exactly (cover-crop UVs for any aspect), hero
+        // standing on its glowing ring. No 3D backdrop geometry.
         var bgTex = Resources.Load<Texture2D>("lobby_bg");
-        if (bgTex != null)
+        var cam = Camera.main;
+        if (bgTex != null && cam != null)
         {
+            const float dist = 16f;
+            float aspect = Screen.height > 0
+                ? Screen.width / (float)Screen.height : 16f / 9f;
+            float frustumH = 2f * dist *
+                Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float quadH = frustumH * 1.03f;
+            float quadW = quadH * aspect;
+            // Cover-crop: image is 16:9; wider screens crop
+            // top/bottom, narrower crop sides. Vertical crop is
+            // biased up so the glowing ring (lower third of the
+            // picture) stays in frame under the hero's feet.
+            const float imgAspect = 16f / 9f;
+            var uvScale = Vector2.one;
+            var uvOffset = Vector2.zero;
+            if (aspect > imgAspect)
+            {
+                uvScale.y = imgAspect / aspect;
+                uvOffset.y = (1f - uvScale.y) * 0.62f;
+            }
+            else if (aspect < imgAspect)
+            {
+                uvScale.x = aspect / imgAspect;
+                uvOffset.x = (1f - uvScale.x) * 0.5f;
+            }
             var quad = new GameObject("LobbyBgImage");
             quad.transform.SetParent(lobbyStage.transform, false);
-            quad.transform.localPosition = new Vector3(0f, 4.4f, 13f);
-            quad.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            // Centre the quad on the camera axis at dist, in
+            // stage-local space (stage may sit anywhere).
+            Vector3 centreWorld = cam.transform.position +
+                cam.transform.forward * dist;
+            quad.transform.localPosition =
+                lobbyStage.transform.InverseTransformPoint(centreWorld);
+            // Face the camera WITHOUT mirroring the picture:
+            // MeshGen.Quad UVs run left-to-right with +X, and
+            // the camera looks along +Z, so identity rotation
+            // shows the image the right way round (the old
+            // Y-180 rotation mirrored it). Transparent shader
+            // is Cull Off + unlit, so the picture renders at
+            // full brightness exactly as Lyly sent it.
+            quad.transform.localRotation = Quaternion.identity;
             quad.AddComponent<MeshFilter>().sharedMesh =
-                MeshGen.Quad(27f, 15.2f);
+                MeshGen.Quad(quadW, quadH);
             var qr = quad.AddComponent<MeshRenderer>();
-            qr.sharedMaterial = NZoneMaterials.ForTexture(
-                bgTex, Color.white, "lobby_bg");
+            var template = Resources.Load<Material>("NZoneTransparent");
+            if (template != null)
+            {
+                var mat = new Material(template)
+                    { name = "LobbyBgImageMat", color = Color.white };
+                mat.mainTexture = bgTex;
+                mat.mainTextureScale = uvScale;
+                mat.mainTextureOffset = uvOffset;
+                qr.sharedMaterial = mat;
+            }
             qr.shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             qr.receiveShadows = false;
         }
-        LobbyPart("LobbySky", MeshGen.Sphere(150f, 24, 12),
-            new Vector3(0f, 0f, 30f), Vector3.one, "sky",
-            new Color(0.10f, 0.10f, 0.38f), NZMatKind.Sky);
-        // Neon city silhouette (original procedural towers):
-        // dark navy slabs with cyan/magenta edge light strips.
-        for (int i = 0; i < 14; i++)
-        {
-            float tx = -34f + i * 5.2f + (i % 3) * 1.1f;
-            float th = 9f + (i * 37 % 13);
-            float tz = 42f + (i % 4) * 6f;
-            LobbyPart("NeonTower", MeshGen.Box(3.2f, th, 3.2f),
-                new Vector3(tx, th * 0.5f, tz), Vector3.one,
-                "stone", new Color(0.05f, 0.06f, 0.20f));
-            LobbyPart("NeonTowerEdge", MeshGen.Box(0.14f, th, 0.14f),
-                new Vector3(tx - 1.6f, th * 0.5f, tz - 1.6f),
-                Vector3.one, "fabric",
-                i % 2 == 0 ? new Color(0.2f, 1.6f, 1.8f)
-                           : new Color(1.5f, 0.4f, 1.9f));
-            LobbyPart("NeonTowerEdge", MeshGen.Box(0.14f, th * 0.7f, 0.14f),
-                new Vector3(tx + 1.6f, th * 0.35f, tz - 1.6f),
-                Vector3.one, "fabric",
-                i % 2 == 0 ? new Color(1.5f, 0.4f, 1.9f)
-                           : new Color(0.2f, 1.6f, 1.8f));
-        }
-        // Big low sun glow left of the hero + warm core.
-        LobbyPart("LobbySun", MeshGen.Quad(70f, 70f),
-            new Vector3(-38f, 13f, 105f), Vector3.one, "sunGlow",
-            new Color(0.75f, 0.35f, 1f, 0.80f), NZMatKind.Transparent,
-            Quaternion.Euler(0f, 180f, 0f));
-        LobbyPart("LobbySunCore", MeshGen.Quad(26f, 26f),
-            new Vector3(-38f, 13f, 104f), Vector3.one, "sunGlow",
-            new Color(0.35f, 0.85f, 1f, 0.90f), NZMatKind.Transparent,
-            Quaternion.Euler(0f, 180f, 0f));
-        // Ground: warm meadow rolling to the horizon.
-        LobbyPart("LobbyGround", MeshGen.Quad(160f, 110f),
-            new Vector3(0f, -0.02f, 34f), Vector3.one, "grass",
-            new Color(0.08f, 0.10f, 0.30f), NZMatKind.Diffuse,
-            Quaternion.Euler(-90f, 0f, 0f), new Vector2(30f, 22f));
-        // Dirt path from camera to the plaza, worn centre.
-        LobbyPart("LobbyPath", MeshGen.Quad(2.6f, 26f),
-            new Vector3(0f, 0.015f, 8f), Vector3.one, "dirt",
-            new Color(0.14f, 0.12f, 0.40f), NZMatKind.Diffuse,
-            Quaternion.Euler(-90f, 0f, 0f), new Vector2(1f, 9f));
-        // Reflective-look arena floor (fake gloss, no real-time
-        // reflection): deep slate-violet plaza discs so the arch
-        // glow and hero pop, concentric emissive-look rings, and
-        // elongated warm reflection streaks running from the arch
-        // toward the camera under the hero.
-        LobbyPart("LobbyPlaza", MeshGen.Disc(4.10f, 40),
-            new Vector3(0f, 0.03f, 2.05f), Vector3.one, "stone",
-            new Color(0.30f, 0.30f, 0.44f), NZMatKind.Diffuse,
-            null, new Vector2(4.5f, 4.5f));
-        LobbyPart("LobbyPlazaRing", MeshGen.Torus(3.80f, 0.040f),
-            new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
-            "fabric", new Color(0.2f, 1.5f, 1.7f));
-        LobbyPart("LobbyPlazaInner", MeshGen.Disc(1.85f, 36),
-            new Vector3(0f, 0.04f, 2.05f), Vector3.one, "stone",
-            new Color(0.42f, 0.42f, 0.58f), NZMatKind.Diffuse,
-            null, new Vector2(2.2f, 2.2f));
-        LobbyPart("LobbyPlazaRingInner", MeshGen.Torus(1.80f, 0.028f),
-            new Vector3(0f, 0.055f, 2.05f), new Vector3(1f, 0.45f, 1f),
-            "fabric", new Color(1.3f, 0.4f, 1.8f));
-        LobbyPart("LobbyGlow", MeshGen.Quad(4.6f, 4.6f),
-            new Vector3(0f, 0.045f, 2.05f), Vector3.one, "sunGlow",
-            new Color(1f, 0.74f, 0.44f, 0.30f), NZMatKind.Transparent,
-            Quaternion.Euler(-90f, 0f, 0f));
-        // Reflection streaks: arch glow smeared toward camera.
-        LobbyPart("LobbyReflectCentre", MeshGen.Quad(1.15f, 4.6f),
-            new Vector3(0f, 0.050f, 2.35f), Vector3.one, "sunGlow",
-            new Color(1f, 0.72f, 0.42f, 0.42f), NZMatKind.Transparent,
-            Quaternion.Euler(-90f, 0f, 0f));
-        LobbyPart("LobbyReflectLeft", MeshGen.Quad(0.42f, 3.6f),
-            new Vector3(-1.55f, 0.050f, 2.55f), Vector3.one, "sunGlow",
-            new Color(0.85f, 0.62f, 0.95f, 0.30f), NZMatKind.Transparent,
-            Quaternion.Euler(-90f, 0f, 0f));
-        LobbyPart("LobbyReflectRight", MeshGen.Quad(0.42f, 3.6f),
-            new Vector3(1.55f, 0.050f, 2.55f), Vector3.one, "sunGlow",
-            new Color(0.85f, 0.62f, 0.95f, 0.30f), NZMatKind.Transparent,
-            Quaternion.Euler(-90f, 0f, 0f));
-        // Hero reflection smear + contact shadow.
-        LobbyPart("LobbyHeroReflect", MeshGen.Quad(0.85f, 1.9f),
-            new Vector3(0f, 0.052f, 1.05f), Vector3.one, "blobShadow",
-            new Color(0.10f, 0.08f, 0.16f, 0.30f), NZMatKind.Transparent,
-            Quaternion.Euler(-90f, 0f, 0f));
+        // Soft contact shadow only, so the hero grounds on the
+        // picture's glowing ring instead of floating.
         LobbyPart("LobbyContactShadow", MeshGen.Quad(1.35f, 1.35f),
-            new Vector3(0.12f, 0.058f, 1.92f), Vector3.one, "blobShadow",
+            new Vector3(0.12f, 0.058f, 2.95f), Vector3.one, "blobShadow",
             new Color(0.06f, 0.04f, 0.08f, 0.42f), NZMatKind.Transparent,
             Quaternion.Euler(-90f, 0f, 0f));
-        for (int i = 0; i < 16; i++)
-        {
-            float a = i / 16f * Mathf.PI * 2f;
-            LobbyPart("LobbyStone", MeshGen.SoftBox(0.95f, 0.16f, 0.46f),
-                new Vector3(Mathf.Cos(a) * 3.55f, 0.08f,
-                            2.05f + Mathf.Sin(a) * 3.55f),
-                Vector3.one, "stone",
-                i % 2 == 0 ? new Color(1.02f, 0.92f, 0.80f)
-                           : new Color(0.90f, 0.82f, 0.72f),
-                NZMatKind.Diffuse, Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f));
-        }
-        BuildLobbyArch();
-        // Layered ridges: near dark teal-green, far peach-fogged.
-        LobbyPart("LobbyRidgeFar", MeshGen.Sphere(1f, 20, 12),
-            new Vector3(-34f, -6f, 88f), new Vector3(52f, 17f, 22f),
-            "distantHill", new Color(0.72f, 0.62f, 0.60f),
-            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
-        LobbyPart("LobbyRidgeFar", MeshGen.Sphere(1f, 20, 12),
-            new Vector3(38f, -7f, 95f), new Vector3(58f, 19f, 24f),
-            "distantHill", new Color(0.68f, 0.60f, 0.60f),
-            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
-        LobbyPart("LobbyHill", MeshGen.Sphere(1f, 20, 12),
-            new Vector3(-20f, -3.5f, 48f), new Vector3(30f, 10f, 16f),
-            "distantHill", new Color(0.34f, 0.56f, 0.44f),
-            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
-        LobbyPart("LobbyHill", MeshGen.Sphere(1f, 20, 12),
-            new Vector3(23f, -4f, 54f), new Vector3(35f, 12f, 18f),
-            "distantHill", new Color(0.30f, 0.52f, 0.42f),
-            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
-        LobbyPart("LobbyHillCentre", MeshGen.Sphere(1f, 20, 12),
-            new Vector3(2f, -5f, 66f), new Vector3(34f, 11f, 16f),
-            "distantHill", new Color(0.42f, 0.58f, 0.48f),
-            NZMatKind.Diffuse, null, new Vector2(6f, 2f));
-        // Village silhouettes with glowing windows, both sides.
-        LobbyHouse(new Vector3(-9.5f, 0f, 19f), 28f, "wallPlaster",
-                   new Color(1.06f, 0.94f, 0.80f), "roofTile");
-        LobbyHouse(new Vector3(10.5f, 0f, 21f), -24f, "wood",
-                   new Color(1.0f, 0.86f, 0.72f), "thatch");
-        LobbyHouse(new Vector3(-16f, 0f, 30f), 14f, "wood",
-                   new Color(0.95f, 0.84f, 0.70f), "thatch");
-        LobbyHouse(new Vector3(17f, 0f, 33f), -16f, "wallPlaster",
-                   new Color(1.0f, 0.90f, 0.78f), "roofTile");
-        LobbyHouse(new Vector3(-6f, 0f, 34f), 6f, "wood",
-                   new Color(0.92f, 0.82f, 0.70f), "thatch");
     }
 
     // Glowing rounded arch behind the hero (original N Zone
@@ -4619,11 +4677,29 @@ public class MenuUI : MonoBehaviour
     {
         if (characterSelect == null || characterSelect.Selected == null) return;
         var d = characterSelect.Selected;
-        if (profileAvatar != null) profileAvatar.color = d.jacketColor;
-        if (profilePanelAvatar != null)
-            profilePanelAvatar.color = d.jacketColor;
-        if (hudProfileAvatar != null)
-            hudProfileAvatar.color = d.jacketColor;
+        // Profile avatar = selected hero's picture (Lyly's).
+        var face = HeroPicture("hero_" +
+            d.characterName.ToLowerInvariant() + "_face");
+        foreach (var av in new[] { profileAvatar,
+                     profilePanelAvatar, hudProfileAvatar })
+        {
+            if (av == null) continue;
+            if (face != null)
+            {
+                av.sprite = face;
+                av.type = Image.Type.Simple;
+                av.preserveAspect = false;
+                av.color = Color.white;
+            }
+            else av.color = d.jacketColor;
+        }
+        bool showLetter = face == null;
+        if (profileAvatarText != null)
+            profileAvatarText.gameObject.SetActive(showLetter);
+        if (profilePanelAvatarText != null)
+            profilePanelAvatarText.gameObject.SetActive(showLetter);
+        if (hudProfileAvatarText != null)
+            hudProfileAvatarText.gameObject.SetActive(showLetter);
         string initial = d.characterName.Substring(0, 1);
         if (profileAvatarText != null) profileAvatarText.text = initial;
         if (profilePanelAvatarText != null)
@@ -4648,8 +4724,17 @@ public class MenuUI : MonoBehaviour
         for (int i = 0; i < heroPortraits.Count; i++)
             if (heroPortraits[i] != null)
                 heroPortraits[i].color = i == selectedCharIndex
-                    ? new Color(0.10f, 0.55f, 0.72f, 0.98f)
-                    : new Color(0.07f, 0.08f, 0.28f, 0.94f);
+                    ? new Color(0.25f, 0.95f, 1.10f, 1f)
+                    : new Color(0.35f, 0.38f, 0.60f, 0.95f);
+        for (int i = 0; i < heroSelectedMarks.Count; i++)
+            if (heroSelectedMarks[i] != null)
+                heroSelectedMarks[i].SetActive(
+                    i == selectedCharIndex);
+        for (int i = 0; i < heroPictures.Count; i++)
+            if (heroPictures[i] != null)
+                heroPictures[i].color = i == selectedCharIndex
+                    ? Color.white
+                    : new Color(0.62f, 0.62f, 0.72f, 1f);
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
                 heroDots[i].color = i == selectedCharIndex
@@ -4659,10 +4744,10 @@ public class MenuUI : MonoBehaviour
             missionProgressText.text = missionDone + "/1";
         if (missionFillImage != null)
         {
-            float w = Mathf.Max(4f, 200f * missionDone);
+            float w = Mathf.Max(4f, 140f * missionDone);
             var rt = missionFillImage.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(w, 10f);
-            rt.anchoredPosition = new Vector2(18f + w * 0.5f, 16f);
+            rt.anchoredPosition = new Vector2(12f + w * 0.5f, 12f);
         }
         if (profileHeroLabel != null)
             profileHeroLabel.SetKey("char_" +

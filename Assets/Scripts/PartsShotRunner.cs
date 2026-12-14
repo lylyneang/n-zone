@@ -148,6 +148,16 @@ public class PartsShotRunner : MonoBehaviour
         menu.ApplyEquippedCosmetics(true);
         menu.CloseLobbyPanels();
         yield return CaptureUi("lobby.png");
+        // Lobby with each hero selected (background picture +
+        // hero picture cards proof for Lyly).
+        string[] heroShots = { "lobby-hero-lyfa.png",
+            "lobby-hero-roby.png", "lobby-hero-tongfa.png" };
+        for (int hi = 0; hi < 3; hi++)
+        {
+            menu.SelectHero(hi);
+            for (int f = 0; f < 45; f++) yield return null;
+            yield return CaptureUi(heroShots[hi]);
+        }
         menu.OpenLobbyPanel("shop");
         menu.ShopSelectTab("clothes");
         yield return CaptureUi("shop-clothes.png");
