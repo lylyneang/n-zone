@@ -1836,79 +1836,31 @@ public class MenuUI : MonoBehaviour
         foreach (var n in new[] { "InviteRewardsButton",
                      "ShopButton", "PresetButton", "SocialButton" })
             Refit(n);
-        // Bottom bar panel (reference): wide bar holding mode
-        // card left, hero picture cards centre, PLAY right.
-        // Neang 2026-12-16: no big empty dark bar — panel
-        // only behind the 4 hero cards (mode card deleted).
-        var bottomBar = MakePanel(menuCanvas, "BottomBar",
-            new Color(0.03f, 0.06f, 0.20f, 0.88f),
-            new Vector2(0.5f, 0f), new Vector2(-30f, 192f),
-            new Vector2(540f, 124f));
-        bottomBar.GetComponent<Image>().raycastTarget = false;
-        StyleRounded(bottomBar.GetComponent<Image>(),
-            new Color(0.08f, 0.10f, 0.34f, 0.90f),
-            new Color(0.03f, 0.04f, 0.20f, 0.90f),
-            new Color(0.25f, 0.85f, 1f, 0.85f));
+        // Neang 2026-12-16: bottom 4 hero cards REMOVED.
+        // Centre hero stays; hero selection via ‹ › arrows
+        // flanking the hero. Banner strip reserved at the
+        // very bottom (126 units, bottom-centre flush).
+        heroPortraits.Clear();
+        heroPictures.Clear();
+        heroSelectedMarks.Clear();
         Move("PlayButton", new Vector2(1f, 0f),
             new Vector2(-158f, 192f), new Vector2(300f, 96f));
-        // PLAY stays on top of the bar, right end.
         var playT = menuCanvas.transform.Find("PlayButton");
         if (playT != null) playT.SetAsLastSibling();
-        // Hero name pill + dots above the bar.
+        // Hero name pill + dots just above the banner strip.
         Move("HeroNamePill", new Vector2(0.5f, 0f),
-            new Vector2(0f, 304f), new Vector2(350f, 56f));
+            new Vector2(0f, 196f), new Vector2(350f, 56f));
         Move("CharLabel", new Vector2(0.5f, 0f),
-            new Vector2(0f, 319f), new Vector2(330f, 26f));
+            new Vector2(0f, 211f), new Vector2(330f, 26f));
         Move("CharName", new Vector2(0.5f, 0f),
-            new Vector2(0f, 291f), new Vector2(330f, 38f));
+            new Vector2(0f, 183f), new Vector2(330f, 38f));
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
             {
                 var rt = heroDots[i].GetComponent<RectTransform>();
                 rt.anchoredPosition = new Vector2(
-                    rt.anchoredPosition.x, 266f);
+                    rt.anchoredPosition.x, 158f);
             }
-        // Bottom bar: 3 hero picture cards centre, PLAY
-        // bottom-right. Lyly: "រូបភាព hero ដាក់រូបភាពខ្ញុំ
-        // ផ្ញើអោយ លើកមុននោះ" — her exact reference pictures
-        // on the cards, selected card highlighted.
-        heroPortraits.Clear();
-        heroPictures.Clear();
-        heroSelectedMarks.Clear();
-        string[] heroNames = { "Lyfa", "Roby", "Tongfa", "Bot20" };
-        string[] heroKeys = { "char_lyfa", "char_roby",
-            "char_tongfa", "char_bot20" };
-        string[] heroPics = { "hero_lyfa", "hero_roby",
-            "hero_tongfa", "hero_bot20" };
-        for (int i = 0; i < 4; i++)
-        {
-            int idx = i;
-            var btn = MakePanelButton(menuCanvas,
-                "HeroPortrait" + i, ButtonDark,
-                new Vector2(0.5f, 0f),
-                new Vector2(-30f + (i - 1.5f) * 128f, 192f),
-                new Vector2(120f, 116f), () => SelectHero(idx));
-            StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
-            heroPortraits.Add(btn.GetComponent<Image>());
-            var pic = MakePanel(btn.gameObject, "HeroPicture",
-                Color.white, new Vector2(0.5f, 1f),
-                new Vector2(0f, -45f), new Vector2(130f, 80f));
-            var picImg = pic.GetComponent<Image>();
-            picImg.sprite = HeroPicture(heroPics[i]);
-            picImg.preserveAspect = false;
-            picImg.raycastTarget = false;
-            heroPictures.Add(picImg);
-            var mark = MakeText(btn.gameObject, "SelectedMark",
-                "✓ SELECTED", 15,
-                new Color(0.35f, 1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -9f), new Vector2(130f, 20f));
-            mark.raycastTarget = false;
-            heroSelectedMarks.Add(mark.gameObject);
-            MakeLocalizedLabel(btn.gameObject, "PortraitName",
-                heroKeys[i], 20, Color.white,
-                new Vector2(0.5f, 0f), new Vector2(0f, 18f),
-                new Vector2(116f, 30f), 25f);
-        }
         RefreshProfile();
     }
 
