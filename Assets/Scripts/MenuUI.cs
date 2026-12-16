@@ -1613,22 +1613,23 @@ public class MenuUI : MonoBehaviour
             new Color(0.45f, 0.85f, 1f), new Vector2(1f, 0.5f),
             new Vector2(-16f, 0f), new Vector2(28f, 34f));
 
-        // N ZONE title left-of-centre, clear of the profile
-        // card (ends x=288) and the coin bar (starts x=778)
-        // at 1280 reference width (Neang 2026-12-16: logo and
-        // coins overlapped). Title box 400..660, subtitle
-        // 360..700 — no overlap either side.
+        // N ZONE title in the free top space between the
+        // profile card (ends x=288) and the coins pill
+        // (moved top-right, starts x=778) at 1280 reference
+        // width (Neang 2026-12-16: logo and coins overlapped).
+        // Title centre x=460, box 330..590, subtitle
+        // 290..630 — clear both sides.
         MakeText(menuCanvas, "TitleShadow", "N ZONE", 42,
             new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0.5f, 1f), new Vector2(-107f, -31f), new Vector2(260f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(-177f, -31f), new Vector2(260f, 54f));
         MakeText(menuCanvas, "TitleGlow", "N ZONE", 42,
             new Color(0.98f, 0.62f, 0.18f, 0.45f),
-            new Vector2(0.5f, 1f), new Vector2(-110f, -25f), new Vector2(260f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(-180f, -25f), new Vector2(260f, 54f));
         MakeText(menuCanvas, "Title", "N ZONE", 42,
             new Color(1f, 0.96f, 0.88f),
-            new Vector2(0.5f, 1f), new Vector2(-110f, -28f), new Vector2(260f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(-180f, -28f), new Vector2(260f, 54f));
         MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 17, AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(-110f, -66f),
+            new Vector2(0.5f, 1f), new Vector2(-180f, -66f),
             new Vector2(340f, 30f), 26f);
 
         // TOP-RIGHT: shop (moved to left column below),
@@ -1706,13 +1707,7 @@ public class MenuUI : MonoBehaviour
         // Shop / Inventory merged into the single ShopButton in
         // the left column — same shared panel, section tabs
         // inside; Neang 2026-12-16.)
-        var presetBtn = MakeLocalizedButton(menuCanvas, "PresetButton",
-            "preset", 21, ButtonDark, new Vector2(0f, 0f),
-            new Vector2(288f, 118f), new Vector2(156f, 56f),
-            () => OpenLobbyPanel("settings"), 34f);
-        StyleRounded(presetBtn, TealTop, TealBottom, SoftTrim);
-        MakeRealIcon(presetBtn.gameObject, "preset",
-            new Vector2(-56f, 0f), 48f);
+        // Organize/Wardrobe (PresetButton) removed (Neang 2026-12-16).
         inviteButton = MakeLocalizedButton(menuCanvas, "SocialButton",
             "mail_friends", 25, InviteBottom,
             new Vector2(0f, 0f), new Vector2(164f, 48f),
@@ -1794,7 +1789,7 @@ public class MenuUI : MonoBehaviour
         var colSize = new Vector2(252f, 64f);
         float[] rowY = { 210f, 132f, 54f, -24f }; // down a little (Neang)
         string[] leftCol = { "InviteRewardsButton", "ShopButton",
-            "PresetButton", "SocialButton" };
+            "SocialButton" };
         for (int i = 0; i < leftCol.Length; i++)
             Move(leftCol[i], new Vector2(0f, 0.5f),
                 new Vector2(138f, rowY[i]), colSize);
@@ -1838,7 +1833,7 @@ public class MenuUI : MonoBehaviour
             }
         }
         foreach (var n in new[] { "InviteRewardsButton",
-                     "ShopButton", "PresetButton", "SocialButton" })
+                     "ShopButton", "SocialButton" })
             Refit(n);
         // Neang 2026-12-16: bottom 4 hero cards REMOVED.
         // Centre hero stays; hero selection via ‹ › arrows
