@@ -264,6 +264,8 @@ public class MenuUI : MonoBehaviour
     Text shopGemsText;
     Text currencyCoinsText;
     Text currencyGemsText;
+    Text currencyAdCoinsLimitText;
+    Text currencyAdGemsLimitText;
     GameObject shopDetailIcon;
     LocalizedLabel shopDetailName;
     Text shopDetailPrice;
@@ -3712,50 +3714,80 @@ public class MenuUI : MonoBehaviour
     // Buy Gems and Free Coin Watch Ads below.
     void BuildCurrencyPanel()
     {
+        // Two-card form (Neang 2026-12-16, screenshot form):
+        // brown coin card + blue gem card side by side, each
+        // with play-button ad image, reward text, daily limit
+        // count and big buttons below (Watch Ads + Buy).
         var panel = MakeLobbyPanel("currency", "balance");
-        MakeRowCard(panel, "CurrencyCard",
-            new Vector2(0f, -55f), new Vector2(760f, 460f),
-            new Color(0.24f, 0.14f, 0.42f, 0.98f),
-            new Color(0.10f, 0.05f, 0.24f, 0.98f));
         var coins = MakeBalancePill(panel, "CurrencyCoinsPill",
             false, new Vector2(0.5f, 0.5f),
-            new Vector2(-175f, 130f));
+            new Vector2(-282f, 182f));
         currencyCoinsText = coins.value;
         var gems = MakeBalancePill(panel, "CurrencyGemsPill",
             true, new Vector2(0.5f, 0.5f),
-            new Vector2(175f, 130f));
+            new Vector2(282f, 182f));
         currencyGemsText = gems.value;
-        var buyCoins = MakeLocalizedButton(panel,
-            "CurrencyBuyCoinsButton", "buy_coins", 26,
-            ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 30f), new Vector2(560f, 66f),
+        MakeCurrencyCard(panel, true, -282f,
+            out currencyAdCoinsLimitText);
+        MakeCurrencyCard(panel, false, 282f,
+            out currencyAdGemsLimitText);
+    }
+
+    void MakeCurrencyCard(GameObject parent, bool coins, float x,
+        out Text limitText)
+    {
+        MakeRowCard(parent,
+            coins ? "CurrencyCoinsCard" : "CurrencyGemsCard",
+            new Vector2(x, -82f), new Vector2(512f, 420f),
+            coins ? new Color(0.42f, 0.26f, 0.06f, 0.98f)
+                  : new Color(0.08f, 0.28f, 0.48f, 0.98f),
+            coins ? new Color(0.20f, 0.11f, 0.03f, 0.98f)
+                  : new Color(0.04f, 0.13f, 0.26f, 0.98f));
+        MakeRealIcon(parent, "ad", new Vector2(x, 38f), 180f);
+        MakeRealIcon(parent, coins ? "coins" : "gems",
+            new Vector2(x + 150f, 104f), 92f);
+        MakeLocalizedLabel(parent,
+            coins ? "CurrencyCoinsReward" : "CurrencyGemsReward",
+            coins ? "watch_ad_coins" : "watch_ad_gems10", 27,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(x, -82f), new Vector2(492f, 52f), 38f);
+        MakeLocalizedLabel(parent,
+            coins ? "CurrencyCoinsDaily" : "CurrencyGemsDaily",
+            "daily_limit", 20, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(x - 80f, -128f), new Vector2(240f, 38f), 28f);
+        limitText = MakeText(parent,
+            coins ? "CurrencyCoinsLimit" : "CurrencyGemsLimit",
+            "0 / 20", 24, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(x + 120f, -128f), new Vector2(150f, 40f));
+        var freeBtn = MakeLocalizedButton(parent,
+            coins ? "CurrencyFreeCoinsButton"
+                  : "CurrencyFreeGemsButton",
+            coins ? "watch_ad_coins" : "watch_ad_gems10", 24,
+            PlayBottom, new Vector2(0.5f, 0.5f),
+            new Vector2(x, -188f), new Vector2(420f, 60f),
             () => { OpenLobbyPanel("shop");
-                    ShopSelectTab("coins"); }, 37f);
-        StyleRounded(buyCoins,
-            new Color(0.85f, 0.55f, 0.14f, 1f),
-            new Color(0.55f, 0.30f, 0.06f, 1f), GoldTrim);
-        MakeRealIcon(buyCoins.gameObject, "coins",
-            new Vector2(-240f, 0f), 52f);
-        var buyGems = MakeLocalizedButton(panel,
-            "CurrencyBuyGemsButton", "buy_gems", 26,
-            ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -58f), new Vector2(560f, 66f),
+                    ShopSelectTab("free"); }, 36f);
+        StyleRounded(freeBtn,
+            new Color(0.20f, 0.45f, 0.95f, 1f),
+            new Color(0.08f, 0.22f, 0.72f, 1f), GoldTrim);
+        var buyBtn = MakeLocalizedButton(parent,
+            coins ? "CurrencyBuyCoinsButton"
+                  : "CurrencyBuyGemsButton",
+            coins ? "buy_coins" : "buy_gems", 24, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(x, -256f),
+            new Vector2(420f, 56f),
             () => { OpenLobbyPanel("shop");
-                    ShopSelectTab("gems"); }, 37f);
-        StyleRounded(buyGems,
-            new Color(0.16f, 0.42f, 0.78f, 1f),
-            new Color(0.06f, 0.18f, 0.48f, 1f), GoldTrim);
-        MakeRealIcon(buyGems.gameObject, "gems",
-            new Vector2(-240f, 0f), 52f);
-        var freeCoins = MakeLocalizedButton(panel,
-            "CurrencyFreeCoinsButton", "watch_ad_coins", 26,
-            ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -146f), new Vector2(560f, 66f),
-            () => { OpenLobbyPanel("shop");
-                    ShopSelectTab("free"); }, 37f);
-        StyleRounded(freeCoins, TealTop, TealBottom, GoldTrim);
-        MakeRealIcon(freeCoins.gameObject, "ad",
-            new Vector2(-240f, 0f), 52f);
+                    ShopSelectTab(coins ? "coins" : "gems"); }, 36f);
+        if (coins)
+            StyleRounded(buyBtn,
+                new Color(0.85f, 0.55f, 0.14f, 1f),
+                new Color(0.55f, 0.30f, 0.06f, 1f), GoldTrim);
+        else
+            StyleRounded(buyBtn,
+                new Color(0.16f, 0.42f, 0.78f, 1f),
+                new Color(0.06f, 0.18f, 0.48f, 1f), GoldTrim);
+        MakeRealIcon(buyBtn.gameObject, coins ? "coins" : "gems",
+            new Vector2(-178f, 0f), 46f);
     }
 
     void RefreshCurrencyPanel()
@@ -3766,64 +3798,51 @@ public class MenuUI : MonoBehaviour
         if (currencyGemsText != null)
             currencyGemsText.text =
                 PlayerProfile.Gems.ToString();
+        if (currencyAdCoinsLimitText != null)
+            currencyAdCoinsLimitText.text =
+                PlayerProfile.AdCoinsToday + " / " +
+                PlayerProfile.AdCoinsDailyLimit;
+        if (currencyAdGemsLimitText != null)
+            currencyAdGemsLimitText.text =
+                PlayerProfile.AdGemsToday + " / " +
+                PlayerProfile.AdGemsDailyLimit;
         RefreshProfile();
     }
 
     void BuildInviteRewardsPanel()
     {
+        // Two-big-card form (Neang 2026-12-16): brown coin
+        // card + blue gem card, play-button ad image, reward,
+        // daily limit count, big blue button. Share/claim row
+        // stays compact on top.
         var panel = MakeLobbyPanel("invite_rewards", "invite");
-        MakeRowCard(panel, "InviteRewardsCard",
-            new Vector2(0f, -55f), new Vector2(840f, 460f),
-            new Color(0.30f, 0.12f, 0.42f, 0.98f),
-            new Color(0.13f, 0.05f, 0.24f, 0.98f));
         MakeLocalizedLabel(panel, "InviteDownloadLabel",
-            "invite_download", 27, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 150f),
-            new Vector2(760f, 46f), 37f);
+            "invite_download", 26, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 196f),
+            new Vector2(900f, 44f), 36f);
         var shareBtn = MakeLocalizedButton(panel,
-            "ShareDownloadButton", "share_link", 24, InviteBottom,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 92f),
-            new Vector2(560f, 60f), InviteShareDownload, 34f);
+            "ShareDownloadButton", "share_link", 23, InviteBottom,
+            new Vector2(0.5f, 0.5f), new Vector2(-282f, 140f),
+            new Vector2(512f, 56f), InviteShareDownload, 33f);
         StyleRounded(shareBtn, InviteTop, InviteBottom, GoldTrim);
         inviteClaimButton = MakeLocalizedButton(panel,
-            "ClaimDownloadBonusButton", "download_bonus", 24,
+            "ClaimDownloadBonusButton", "download_bonus", 23,
             ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(-70f, 14f), new Vector2(560f, 60f),
-            InviteClaimDownloadBonus, 34f);
+            new Vector2(282f, 140f), new Vector2(512f, 56f),
+            InviteClaimDownloadBonus, 33f);
         StyleRounded(inviteClaimButton,
             new Color(0.85f, 0.55f, 0.14f, 1f),
             new Color(0.55f, 0.30f, 0.06f, 1f), GoldTrim);
         inviteClaimLabel = MakeLocalizedLabel(panel,
-            "ClaimDownloadBonusState", "claim", 22, AccentGold,
-            new Vector2(0.5f, 0.5f), new Vector2(300f, 14f),
-            new Vector2(170f, 40f), 31f);
-        inviteAdCoinsButton = MakeLocalizedButton(panel,
-            "InviteWatchAdCoinsButton", "watch_ad_coins", 24,
-            ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(-70f, -64f), new Vector2(560f, 60f),
-            () => InviteWatchAd("coins"), 34f);
-        StyleRounded(inviteAdCoinsButton, TealTop, TealBottom,
-            GoldTrim);
-        inviteAdCoinsCountText = MakeText(panel,
-            "InviteAdCoinsCount", "0 / 20", 24, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(300f, -64f),
-            new Vector2(170f, 40f));
-        inviteAdGemsButton = MakeLocalizedButton(panel,
-            "InviteWatchAdGemsButton", "watch_ad_gems10", 24,
-            ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(-70f, -142f), new Vector2(560f, 60f),
-            () => InviteWatchAd("gems"), 34f);
-        StyleRounded(inviteAdGemsButton,
-            new Color(0.16f, 0.42f, 0.78f, 1f),
-            new Color(0.06f, 0.18f, 0.48f, 1f), GoldTrim);
-        inviteAdGemsCountText = MakeText(panel,
-            "InviteAdGemsCount", "0 / 10", 24, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(300f, -142f),
-            new Vector2(170f, 40f));
+            "ClaimDownloadBonusState", "claim", 20, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(282f, 102f),
+            new Vector2(300f, 34f), 28f);
+        MakeInviteAdCard(panel, true, -282f);
+        MakeInviteAdCard(panel, false, 282f);
         inviteRewardsNotice = MakeLocalizedLabel(panel,
             "InviteRewardsNotice", "limit_reached", 21,
             AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -212f), new Vector2(700f, 40f), 30f);
+            new Vector2(-282f, 102f), new Vector2(500f, 34f), 30f);
         inviteRewardsNotice.Text.gameObject.SetActive(false);
         inviteRewardsNotice.Image.gameObject.SetActive(false);
         // Simulated ad overlay (test ad until a real SDK).
@@ -3839,6 +3858,54 @@ public class MenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), new Vector2(0f, -40f),
             new Vector2(300f, 120f));
         simAdOverlay.SetActive(false);
+    }
+
+    void MakeInviteAdCard(GameObject parent, bool coins, float x)
+    {
+        MakeRowCard(parent,
+            coins ? "InviteCoinsCard" : "InviteGemsCard",
+            new Vector2(x, -108f), new Vector2(512f, 368f),
+            coins ? new Color(0.42f, 0.26f, 0.06f, 0.98f)
+                  : new Color(0.08f, 0.28f, 0.48f, 0.98f),
+            coins ? new Color(0.20f, 0.11f, 0.03f, 0.98f)
+                  : new Color(0.04f, 0.13f, 0.26f, 0.98f));
+        MakeRealIcon(parent, "ad", new Vector2(x, 8f), 160f);
+        MakeRealIcon(parent, coins ? "coins" : "gems",
+            new Vector2(x + 140f, 66f), 84f);
+        MakeLocalizedLabel(parent,
+            coins ? "InviteCoinsReward" : "InviteGemsReward",
+            coins ? "watch_ad_coins" : "watch_ad_gems10", 27,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(x, -104f), new Vector2(492f, 52f), 38f);
+        MakeLocalizedLabel(parent,
+            coins ? "InviteCoinsDaily" : "InviteGemsDaily",
+            "daily_limit", 20, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(x - 80f, -150f), new Vector2(240f, 38f), 28f);
+        var count = MakeText(parent,
+            coins ? "InviteAdCoinsCount" : "InviteAdGemsCount",
+            coins ? "0 / 20" : "0 / 10", 24, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(x + 120f, -150f),
+            new Vector2(150f, 40f));
+        var btn = MakeLocalizedButton(parent,
+            coins ? "InviteWatchAdCoinsButton"
+                  : "InviteWatchAdGemsButton",
+            coins ? "watch_ad_coins" : "watch_ad_gems10", 24,
+            PlayBottom, new Vector2(0.5f, 0.5f),
+            new Vector2(x, -228f), new Vector2(420f, 64f),
+            () => InviteWatchAd(coins ? "coins" : "gems"), 36f);
+        StyleRounded(btn,
+            new Color(0.20f, 0.45f, 0.95f, 1f),
+            new Color(0.08f, 0.22f, 0.72f, 1f), GoldTrim);
+        if (coins)
+        {
+            inviteAdCoinsButton = btn;
+            inviteAdCoinsCountText = count;
+        }
+        else
+        {
+            inviteAdGemsButton = btn;
+            inviteAdGemsCountText = count;
+        }
     }
 
     void RefreshInviteRewardsPanel()
