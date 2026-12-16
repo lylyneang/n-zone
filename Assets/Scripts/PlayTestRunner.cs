@@ -783,18 +783,18 @@ public class PlayTestRunner : MonoBehaviour
                 menu.CloseLobbyPanels();
                 // Merged button: Wardrobe/Shop/Inventory are
                 // section tabs inside the shared panel now.
-                Audit("ShopSection_wardrobe",
+                Audit("ShopTab_clothes",
                     Press("ShopButton") &&
-                    Press("ShopSection_wardrobe") &&
+                    Press("ShopTab_clothes") &&
                     menu.OpenLobbyPanelName == "shop" &&
                     menu.ShopCurrentTab == "clothes",
                     "wardrobe section tab");
-                Audit("ShopSection_inventory",
-                    Press("ShopSection_inventory") &&
+                Audit("ShopTab_inventory",
+                    Press("ShopTab_inventory") &&
                     menu.ShopCurrentTab == "inventory",
                     "inventory section tab");
-                Audit("ShopSection_shop",
-                    Press("ShopSection_shop") &&
+                Audit("ShopTab_coins",
+                    Press("ShopTab_coins") &&
                     menu.ShopCurrentTab == "coins",
                     "shop section tab");
                 Check(GameObject.Find("WardrobeButton") == null &&
