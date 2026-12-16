@@ -692,10 +692,12 @@ public class PlayTestRunner : MonoBehaviour
                 Audit("CloseButton(profile)", Press("CloseButton") &&
                     menu.OpenLobbyPanelName.Length == 0, "closes profile");
                 Audit("CoinsButton", Press("CoinsButton") &&
-                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                    menu.OpenLobbyPanelName == "currency",
+                    "opens coin/gem panel");
                 menu.CloseLobbyPanels();
                 Audit("GemsButton", Press("GemsButton") &&
-                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                    menu.OpenLobbyPanelName == "currency",
+                    "opens coin/gem panel");
                 menu.CloseLobbyPanels();
                 Audit("ShopButton", Press("ShopButton") &&
                     menu.OpenLobbyPanelName == "shop", "opens shop");
