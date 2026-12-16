@@ -6493,11 +6493,10 @@ public class MenuUI : MonoBehaviour
             }
         }
 
-        // HP bottom-centre: big bar + counter, clear of the
-        // top-left profile row/minimap and both thumb clusters.
+        // HP at TOP centre (Neang 2026-12-16), below zone pill.
         var hpPanel = MakePanel(hudCanvas, "HpPanel",
             new Color(0.02f, 0.08f, 0.10f, 0.72f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 42f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -118f),
             new Vector2(400f, 68f));
         StyleRounded(hpPanel.GetComponent<Image>(),
             new Color(0.06f, 0.16f, 0.20f, 0.78f),
