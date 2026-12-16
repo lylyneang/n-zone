@@ -106,6 +106,9 @@ public class PlayerController : MonoBehaviour
     public int armour = 0; // 0-100, absorbs half damage while > 0
     public int coverWalls = 2;
     public bool IsRunning { get; private set; }
+    public VehicleController DrivingVehicle { get; private set; }
+    public bool NearVehicle => DrivingVehicle != null ||
+        VehicleController.NearestFree(transform.position, 4.5f) != null;
     // Actual planar speed after collision (not input intent).
     public float CurrentSpeed { get; private set; }
     // Actual planar velocity after collision, world space, m/s.
@@ -159,6 +162,51 @@ public class PlayerController : MonoBehaviour
         // (Lyly, v1.5.0). Desktop keeps WASD/mouse as before.
         bool desktopInput = !Application.isMobilePlatform &&
                             !MobileControls.TouchControlsActive;
+        // Drivable cars/motorbikes (Neang): F or DRIVE button
+        // enters/exits; joystick/WASD throttle+steer, brake button
+        // or Space brakes. Camera pulls back behind the vehicle.
+        if ((desktopInput && Input.GetKeyDown(KeyCode.F)) ||
+            MobileControls.ConsumeVehiclePressed())
+        {
+            if (DrivingVehicle != null)
+            {
+                DrivingVehicle.Exit();
+                DrivingVehicle = null;
+            }
+            else
+            {
+                var v = VehicleController.NearestFree(
+                    transform.position, 4.5f);
+                if (v != null && v.Enter(transform))
+                    DrivingVehicle = v;
+            }
+        }
+        if (DrivingVehicle != null)
+        {
+            Vector2 stickD = MobileControls.MoveStick;
+            float throttle = stickD.y + (desktopInput
+                ? Input.GetAxis("Vertical") : 0f);
+            float steer = stickD.x + (desktopInput
+                ? Input.GetAxis("Horizontal") : 0f);
+            bool brake = MobileControls.BrakeHeld ||
+                (desktopInput && Input.GetKey(KeyCode.Space));
+            DrivingVehicle.Drive(Mathf.Clamp(throttle, -1f, 1f),
+                Mathf.Clamp(steer, -1f, 1f), brake, Time.deltaTime);
+            CurrentSpeed = Mathf.Abs(DrivingVehicle.Speed);
+            IsRunning = CurrentSpeed > 8f;
+            if (cam != null)
+            {
+                float k2 = 1f - Mathf.Exp(-6f * Time.deltaTime);
+                cam.transform.localPosition = Vector3.Lerp(
+                    cam.transform.localPosition,
+                    new Vector3(0f, 3.6f, -9.5f), k2);
+                cam.transform.localEulerAngles =
+                    new Vector3(10f, 0f, 0f);
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView,
+                    63f + Mathf.Clamp01(CurrentSpeed / 20f) * 8f, k2);
+            }
+            return;
+        }
         // Stance keys (desktop) + snap aim (RMB / SNAP button).
         if (desktopInput && Input.GetKeyDown(KeyCode.C))
             ToggleCrouch();

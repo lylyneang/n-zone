@@ -87,6 +87,8 @@ public class BotAI : MonoBehaviour
 
     // Steering state.
     float speed = 5f;
+    VehicleController driving;
+    float driveCooldown;
     Vector3 moveTarget;
     bool hasTarget;
     float targetTimer;      // give up on a target after a while
@@ -458,6 +460,45 @@ public class BotAI : MonoBehaviour
             stateTimer = 0f;
             hasTarget = false;
             searching = false;
+        }
+
+        // Drivable vehicles (Neang): bots drive too. Far from
+        // the zone centre / target and a free vehicle is near:
+        // get in and drive; get out when close or arrived.
+        driveCooldown -= Time.deltaTime;
+        if (driving != null)
+        {
+            Vector3 dest = zone != null && zone.CurrentRadius < 175f
+                ? zone.Centre : (HasMemory ? lastSeenPlayerPos
+                    : transform.position + transform.forward * 40f);
+            float dd = HorizontalDistance(transform.position, dest);
+            if (dd < 16f || (canSee && distToPlayer < 25f))
+            {
+                driving.Exit();
+                driving = null;
+                driveCooldown = 20f;
+            }
+            else
+            {
+                driving.DriveToward(dest, Time.deltaTime, 10f);
+                currentSpeed = Mathf.Abs(driving.Speed);
+                steppedThisFrame = true;
+                return;
+            }
+        }
+        else if (driveCooldown <= 0f && zone != null &&
+                 zone.CurrentRadius < 150f)
+        {
+            float dz0 = Vector2.Distance(
+                new Vector2(transform.position.x, transform.position.z),
+                new Vector2(zone.Centre.x, zone.Centre.z));
+            if (dz0 > zone.CurrentRadius * 0.75f)
+            {
+                var v = VehicleController.NearestFree(
+                    transform.position, 14f);
+                if (v != null && v.Enter(transform)) driving = v;
+                else driveCooldown = 5f;
+            }
         }
 
         // Zone-aware (all difficulties, vital on Pro Plus): outside

@@ -22,6 +22,8 @@ public class ZoneManager : MonoBehaviour
     public bool PlayerOutside { get; private set; }
     GameObject wall;
     Material wallMat;
+    GameObject darkGround;
+    Material darkMat;
     float shrinkFrom, shrinkTo;
     public float CurrentRadius { get; private set; }
     public Vector3 Centre { get; private set; }
@@ -166,6 +168,31 @@ public class ZoneManager : MonoBehaviour
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             rend.receiveShadows = false;
         }
+        // Dark outside the zone (Neang): black annulus from the
+        // zone edge to the horizon + dim fog when player outside.
+        if (darkGround == null)
+        {
+            darkGround = new GameObject("ZoneDarkOutside");
+            var dmf = darkGround.AddComponent<MeshFilter>();
+            dmf.sharedMesh = BuildAnnulusMesh(64);
+            darkMat = new Material(Shader.Find("Sprites/Default"));
+            darkMat.color = new Color(0.01f, 0.01f, 0.05f, 0.62f);
+            var dr = darkGround.AddComponent<MeshRenderer>();
+            dr.sharedMaterial = darkMat;
+            dr.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            dr.receiveShadows = false;
+        }
+        darkGround.transform.position =
+            new Vector3(Centre.x, 0.06f, Centre.z);
+        darkGround.transform.localScale =
+            new Vector3(CurrentRadius, 1f, CurrentRadius);
+        if (darkMat != null)
+            darkMat.color = new Color(0.01f, 0.01f, 0.05f,
+                CurrentRadius < 175f ? 0.62f : 0f);
+        RenderSettings.fogColor = PlayerOutside
+            ? new Color(0.05f, 0.05f, 0.12f)
+            : new Color(0.62f, 0.78f, 0.92f);
         wall.transform.position = new Vector3(Centre.x, 0f, Centre.z);
         wall.transform.localScale = new Vector3(CurrentRadius, 60f, CurrentRadius);
         if (wallMat != null)
@@ -194,6 +221,31 @@ public class ZoneManager : MonoBehaviour
             tris.Add(b + 1); tris.Add(b + 3); tris.Add(b + 2);
         }
         var mesh = new Mesh { name = "ZoneWall" };
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    static Mesh BuildAnnulusMesh(int seg)
+    {
+        // Unit inner radius, outer radius 3 (scaled by zone radius).
+        var verts = new System.Collections.Generic.List<Vector3>();
+        var tris = new System.Collections.Generic.List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float a = i / (float)seg * Mathf.PI * 2f;
+            verts.Add(new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)));
+            verts.Add(new Vector3(Mathf.Cos(a) * 3f, 0f,
+                                  Mathf.Sin(a) * 3f));
+        }
+        for (int i = 0; i < seg; i++)
+        {
+            int b = i * 2;
+            tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+            tris.Add(b + 1); tris.Add(b + 3); tris.Add(b + 2);
+        }
+        var mesh = new Mesh { name = "ZoneDark" };
         mesh.SetVertices(verts);
         mesh.SetTriangles(tris, 0);
         mesh.RecalculateBounds();

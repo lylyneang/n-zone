@@ -354,6 +354,9 @@ public class MenuUI : MonoBehaviour
     Button hudSettingsButton;
     GameObject hudJoystick;
     GameObject hudFireButton;
+    GameObject hudDriveButton;
+    GameObject hudBrakeButton;
+    Text hudDriveLabel;
     Image hudFireImage;
     RectTransform hudFireRect;
     Image hudCrouchImage, hudProneImage, hudSnapImage, hudAutoRunImage;
@@ -730,6 +733,20 @@ public class MenuUI : MonoBehaviour
                     hudSnapImage.color = hudPlayer.IsSnapping
                         ? new Color(1f, 0.30f, 0.12f, 0.98f)
                         : new Color(0.92f, 0.58f, 0.10f, 0.94f);
+            }
+            if (hudDriveButton != null && hudPlayer != null)
+            {
+                bool showDrive = hudPlayer.NearVehicle;
+                if (hudDriveButton.activeSelf != showDrive)
+                    hudDriveButton.SetActive(showDrive);
+                if (hudBrakeButton != null &&
+                    hudBrakeButton.activeSelf !=
+                        (hudPlayer.DrivingVehicle != null))
+                    hudBrakeButton.SetActive(
+                        hudPlayer.DrivingVehicle != null);
+                if (hudDriveLabel != null)
+                    hudDriveLabel.text = hudPlayer.DrivingVehicle != null
+                        ? "EXIT" : "DRIVE";
             }
             if (hudFireButton != null && hudFireRect != null)
             {
@@ -2062,7 +2079,7 @@ public class MenuUI : MonoBehaviour
         fillRt.offsetMin = Vector2.zero;
         fillRt.offsetMax = Vector2.zero;
         StyleRounded(fill.GetComponent<Image>(),
-            new Color(1f, 0.82f, 0.38f), new Color(0.92f, 0.52f, 0.12f),
+            new Color(0.25f, 0.85f, 1f), new Color(0.45f, 0.25f, 0.95f),
             GoldTrim);
         fill.GetComponent<Image>().raycastTarget = false;
         var handleArea = new GameObject("Handle Slide Area");
@@ -2075,7 +2092,7 @@ public class MenuUI : MonoBehaviour
         var handle = MakeCircle(handleArea, "Handle", Color.white,
             new Vector2(0f, 0.5f), Vector2.zero, new Vector2(38f, 38f));
         var handleImg = handle.GetComponent<Image>();
-        handleImg.color = new Color(1f, 0.88f, 0.55f);
+        handleImg.color = new Color(0.65f, 0.95f, 1f);
         var slider = go.AddComponent<Slider>();
         slider.minValue = min;
         slider.maxValue = max;
@@ -2480,15 +2497,15 @@ public class MenuUI : MonoBehaviour
                 new Vector2(-420f, y), new Vector2(210f, 44f), 32f);
         }
         soundVolumeSlider = MakeSlider(panel, "SoundVolumeSlider",
-            new Vector2(0.5f, 0.5f), new Vector2(-205f, rows[0]),
-            new Vector2(240f, 44f), 0f, 1f, NZoneAudio.Volume,
+            new Vector2(0.5f, 0.5f), new Vector2(-228f, rows[0]),
+            new Vector2(200f, 44f), 0f, 1f, NZoneAudio.Volume,
             v => { NZoneAudio.SetVolume(v); RefreshSettingsUI(); });
         soundVolumeValue = MakeText(panel, "SoundVolumeValue", "100%",
             21, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(-62f, rows[0]), new Vector2(70f, 36f));
         musicVolumeSlider = MakeSlider(panel, "MusicVolumeSlider",
-            new Vector2(0.5f, 0.5f), new Vector2(-205f, rows[1]),
-            new Vector2(240f, 44f), 0f, 1f, NZoneAudio.MusicVolume,
+            new Vector2(0.5f, 0.5f), new Vector2(-228f, rows[1]),
+            new Vector2(200f, 44f), 0f, 1f, NZoneAudio.MusicVolume,
             v =>
             {
                 NZoneAudio.SetMusicVolume(v);
@@ -2500,8 +2517,8 @@ public class MenuUI : MonoBehaviour
             21, AccentGold, new Vector2(0.5f, 0.5f),
             new Vector2(-62f, rows[1]), new Vector2(70f, 36f));
         sensitivitySlider = MakeSlider(panel, "SensitivitySlider",
-            new Vector2(0.5f, 0.5f), new Vector2(-205f, rows[2]),
-            new Vector2(240f, 44f), 0.5f, 2f,
+            new Vector2(0.5f, 0.5f), new Vector2(-228f, rows[2]),
+            new Vector2(200f, 44f), 0.5f, 2f,
             PlayerController.AimSensitivity,
             v => { PlayerController.AimSensitivity = v;
                    RefreshSettingsUI(); });
@@ -3010,7 +3027,7 @@ public class MenuUI : MonoBehaviour
             var sLabelRt = sLabel.Text.transform.parent
                 .GetComponent<RectTransform>();
             if (sLabelRt != null)
-                sLabelRt.anchoredPosition += new Vector2(16f, 0f);
+                sLabelRt.anchoredPosition += new Vector2(24f, 0f);
             MakeRealIcon(sbtn.gameObject, sectionIcons[i],
                 new Vector2(-62f, 0f), 44f);
             shopSectionButtons[section] = sbtn;
@@ -3037,7 +3054,7 @@ public class MenuUI : MonoBehaviour
             var tabLabelRt = tabLabel.Text.transform.parent
                 .GetComponent<RectTransform>();
             if (tabLabelRt != null)
-                tabLabelRt.anchoredPosition += new Vector2(16f, 0f);
+                tabLabelRt.anchoredPosition += new Vector2(24f, 0f);
             MakeRealIcon(btn.gameObject, tabIcons[i],
                 new Vector2(-62f, 0f), 44f);
             shopTabButtons[tab] = btn;
@@ -6412,6 +6429,39 @@ public class MenuUI : MonoBehaviour
         var jumpBtn = jumpGO.AddComponent<Button>();
         jumpBtn.targetGraphic = jumpGO.GetComponent<Image>();
         jumpBtn.onClick.AddListener(() => mobile?.OnJumpButton());
+        // DRIVE / EXIT vehicle + BRAKE (Neang drivable batch).
+        var driveGO = MakeCircle(hudCanvas, "DriveButton",
+            new Color(0.45f, 0.20f, 0.85f, 0.96f),
+            new Vector2(1f, 0f), new Vector2(-260f, 322f),
+            new Vector2(110f, 110f));
+        hudDriveLabel = MakeText(driveGO, "DriveLabel", "DRIVE", 24,
+            Color.white, new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(104f, 40f));
+        var driveBtn = driveGO.AddComponent<Button>();
+        driveBtn.targetGraphic = driveGO.GetComponent<Image>();
+        driveBtn.onClick.AddListener(() => mobile?.OnVehicleButton());
+        hudDriveButton = driveGO;
+        driveGO.SetActive(false);
+        var brakeGO = MakeCircle(hudCanvas, "BrakeButton",
+            new Color(0.85f, 0.16f, 0.12f, 0.96f),
+            new Vector2(1f, 0f), new Vector2(-124f, 452f),
+            new Vector2(100f, 100f));
+        MakeText(brakeGO, "BrakeLabel", "BRAKE", 22, Color.white,
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(96f, 40f));
+        var brakeBtn = brakeGO.AddComponent<Button>();
+        brakeBtn.targetGraphic = brakeGO.GetComponent<Image>();
+        var brakeTrig = brakeGO.AddComponent<UnityEngine.EventSystems.EventTrigger>();
+        var bd = new UnityEngine.EventSystems.EventTrigger.Entry
+            { eventID = UnityEngine.EventSystems.EventTriggerType.PointerDown };
+        bd.callback.AddListener(_ => mobile?.OnBrakeDown());
+        brakeTrig.triggers.Add(bd);
+        var bu = new UnityEngine.EventSystems.EventTrigger.Entry
+            { eventID = UnityEngine.EventSystems.EventTriggerType.PointerUp };
+        bu.callback.AddListener(_ => mobile?.OnBrakeUp());
+        brakeTrig.triggers.Add(bu);
+        hudBrakeButton = brakeGO;
+        brakeGO.SetActive(false);
 
         // v1.4.0 stance + snap buttons (Lyly): crouch/prone stacked
         // right of the joystick, snap above FIRE. Round, colourful,

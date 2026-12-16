@@ -1205,6 +1205,13 @@ public class PlayTestRunner : MonoBehaviour
             shootCaptured = true;
             if (hasGraphics) CaptureLobbyComplete(
                 "/home/hatch/workspace/nzone-lobby-hero-shoot.png");
+            var zone = FindObjectOfType<ZoneManager>();
+            if (zone != null)
+            {
+                zone.ForcePhase(3, 55f);
+                Check(!zone.IsInside(new Vector3(150f, 0f, 0f)),
+                    "outside zone dark area exists");
+            }
         }
         else if (phase == 5 && phaseT > 0.45f)
         {
@@ -2081,6 +2088,30 @@ public class PlayTestRunner : MonoBehaviour
             {
                 WeaponFx.ClearAll(); // clean scenic captures
                 CaptureShot();
+            // Drivable + dark zone proof (next batch).
+            var bike = VehicleController.All.Find(v => v.IsBike);
+            var car = VehicleController.All.Find(v => !v.IsBike);
+            Check(bike != null && car != null,
+                "vehicles registered car+bike " +
+                VehicleController.All.Count);
+            if (bike != null)
+            {
+                Vector3 bp = bike.transform.position;
+                bool entered = bike.Enter(bike.transform);
+                // occupant is itself only for API check; use player
+                bike.Exit();
+                var pl = GameObject.FindGameObjectWithTag("Player");
+                entered = pl != null && bike.Enter(pl.transform);
+                for (int i = 0; i < 60; i++)
+                    bike.Drive(1f, 0.25f, false, 1f / 60f);
+                float bikeMoved = Vector3.Distance(bp,
+                    bike.transform.position);
+                Check(entered && bikeMoved > 2f,
+                    $"motorbike drives moved {bikeMoved:0.0}m speed {bike.Speed:0.0}");
+                bike.Drive(0f, 0f, true, 1f);
+                Check(Mathf.Abs(bike.Speed) < 0.1f, "brake stops bike");
+                bike.Exit();
+            }
                 CaptureLobbyComplete(
                     "/home/hatch/workspace/nzone-hud-jump.png",
                     "HUDCanvasRuntime");

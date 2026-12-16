@@ -42,6 +42,8 @@ public class MobileControls : MonoBehaviour
     public static bool TouchControlsActive { get; private set; }
     public static bool WallPressed { get; private set; }
     public static bool JumpPressed { get; private set; }
+    public static bool VehiclePressed { get; private set; }
+    public static bool BrakeHeld { get; private set; }
     public static float StickMagnitude => MoveStick.magnitude;
     // Hysteresis state: enters run at RunThreshold, leaves only
     // below RunReleaseThreshold, so hovering at the boundary
@@ -448,6 +450,19 @@ public class MobileControls : MonoBehaviour
         TouchControlsActive = true;
         JumpPressed = true;
     }
+    public void OnVehicleButton()
+    {
+        TouchControlsActive = true;
+        VehiclePressed = true;
+    }
+    public static bool ConsumeVehiclePressed()
+    {
+        bool v = VehiclePressed;
+        VehiclePressed = false;
+        return v;
+    }
+    public void OnBrakeDown() { TouchControlsActive = true; BrakeHeld = true; }
+    public void OnBrakeUp() { BrakeHeld = false; }
     public static bool ConsumeJumpPressed()
     {
         bool v = JumpPressed;

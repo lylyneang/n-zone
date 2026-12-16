@@ -1765,6 +1765,15 @@ public class MapBuilder : MonoBehaviour
             new Color(0.48f, 0.30f, 0.72f));          // purple
         Pickup(new Vector3(-64f, 0f, 34f), 122f,
                new Color(0.85f, 0.45f, 0.12f));       // orange
+        // More motorbikes (Neang: drivable, bots ride too).
+        Motorbike(new Vector3(-72f, 0f, -52f), 65f,
+                  new Color(0.85f, 0.45f, 0.12f));
+        Motorbike(new Vector3(30f, 0f, -88f), -95f,
+                  new Color(0.16f, 0.62f, 0.42f));
+        Motorbike(new Vector3(58f, 0f, 22f), 140f,
+                  new Color(0.48f, 0.30f, 0.72f));
+        Motorbike(new Vector3(-28f, 0f, 66f), 10f,
+                  new Color(0.92f, 0.72f, 0.14f));
     }
 
     void Suv(Vector3 pos, float yaw, Color paint)
@@ -2120,6 +2129,7 @@ public class MapBuilder : MonoBehaviour
         col.center = colliderCentre;
         Blob(Vector3.zero, Mathf.Max(colliderSize.x, colliderSize.z) + 1.6f,
              0.34f, root.transform);
+        root.AddComponent<VehicleController>(); // drivable (Neang)
         return root;
     }
 
