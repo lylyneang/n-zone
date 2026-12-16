@@ -505,8 +505,8 @@ public class MenuUI : MonoBehaviour
         PlayerProfile.EnsureWelcomeGrant();
         AdManager.Ensure();
         try { BuildMenu(); BuildLobbyPanels(); StyleRoundedPass(menuCanvas); }
-        try { BuildLanguagePicker(); }
         catch (Exception e) { Debug.LogException(e); }
+        try { BuildLanguagePicker(); }
         catch (Exception e) { Debug.LogException(e); }
         try { ApplyEquippedCosmetics(false); }
         catch (Exception e) { Debug.LogException(e); }
