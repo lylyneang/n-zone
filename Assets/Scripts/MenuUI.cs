@@ -2978,11 +2978,11 @@ public class MenuUI : MonoBehaviour
     {
         DefineShopItems();
         var panel = MakeLobbyPanel("shop", "shop_bag");
-        // Balances.
-        // Pills inside panel edge, clear of tabs below
-        // (Neang 2026-12-17: gems pill crossed panel edge).
+        // Balances: coins top-left, gems top-right
+        // (Neang 2026-12-17), below the title band and clear
+        // of the tabs below; both inside the panel edge.
         var coins = MakeBalancePill(panel, "ShopCoinsPill", false,
-            new Vector2(0.5f, 0.5f), new Vector2(215f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(-425f, 192f));
         shopCoinsText = coins.value;
         var gems = MakeBalancePill(panel, "ShopGemsPill", true,
             new Vector2(0.5f, 0.5f), new Vector2(425f, 192f));
@@ -2996,25 +2996,24 @@ public class MenuUI : MonoBehaviour
                 () => OpenLobbyPanel("currency"));
         }
         // Neang 2026-12-16: duplicate Wardrobe/Shop/Inventory
-        // section row removed — category tabs only (Inventory
-        // is a category tab below, nothing lost).
+        // section row removed — category tabs only.
+        // Neang 2026-12-17: Bag/Inventory tab deleted too;
+        // owned items still show/equip in their category tab.
         // Tabs: coins / diamonds / clothes / shoes / guns / free
-        // (wave-3 added Guns; six narrower tabs still fit the
-        // 1120-wide panel with margins).
         string[] tabs = { "coins", "gems", "clothes", "shoes",
-            "guns", "inventory", "free" };
+            "guns", "free" };
         string[] tabKeys = { "shop_coins_tab", "shop_gems_tab",
             "shop_clothes_tab", "shop_shoes_tab", "shop_guns_tab",
-            "inventory", "shop_free_tab" };
+            "shop_free_tab" };
         string[] tabIcons = { "coins", "gems", "clothes", "shoes",
-            "fire", "wardrobe", "ad" };
+            "fire", "ad" };
         for (int i = 0; i < tabs.Length; i++)
         {
             string tab = tabs[i];
-            float x = -462f + i * 154f;
+            float x = -440f + i * 176f;
             var btn = MakeLocalizedButton(panel, "ShopTab_" + tab,
                 tabKeys[i], 20, ButtonDark, new Vector2(0.5f, 0.5f),
-                new Vector2(x, 136f), new Vector2(148f, 50f),
+                new Vector2(x, 136f), new Vector2(168f, 50f),
                 () => ShopSelectTab(tab), 29f);
             var tabLabel = labels[labels.Count - 1];
             var tabLabelRt = tabLabel.Text.transform.parent
@@ -3023,11 +3022,11 @@ public class MenuUI : MonoBehaviour
             {
                 // Label box right of the icon, inside the tab
                 // (was full-width shifted +24: text clipped).
-                tabLabelRt.anchoredPosition = new Vector2(18f, 0f);
-                tabLabelRt.sizeDelta = new Vector2(104f, 44f);
+                tabLabelRt.anchoredPosition = new Vector2(20f, 0f);
+                tabLabelRt.sizeDelta = new Vector2(122f, 44f);
             }
             MakeRealIcon(btn.gameObject, tabIcons[i],
-                new Vector2(-54f, 0f), 34f);
+                new Vector2(-62f, 0f), 34f);
             shopTabButtons[tab] = btn;
         }
         // Item cards (all tabs; filtered by ShopSelectTab).
