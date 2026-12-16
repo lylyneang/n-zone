@@ -1613,19 +1613,23 @@ public class MenuUI : MonoBehaviour
             new Color(0.45f, 0.85f, 1f), new Vector2(1f, 0.5f),
             new Vector2(-16f, 0f), new Vector2(28f, 34f));
 
-        // N ZONE title, right of the counters (reference layout).
+        // N ZONE title left-of-centre, clear of the profile
+        // card (ends x=288) and the coin bar (starts x=778)
+        // at 1280 reference width (Neang 2026-12-16: logo and
+        // coins overlapped). Title box 400..660, subtitle
+        // 360..700 — no overlap either side.
         MakeText(menuCanvas, "TitleShadow", "N ZONE", 42,
             new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0.5f, 1f), new Vector2(63f, -31f), new Vector2(300f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(-107f, -31f), new Vector2(260f, 54f));
         MakeText(menuCanvas, "TitleGlow", "N ZONE", 42,
             new Color(0.98f, 0.62f, 0.18f, 0.45f),
-            new Vector2(0.5f, 1f), new Vector2(60f, -25f), new Vector2(300f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(-110f, -25f), new Vector2(260f, 54f));
         MakeText(menuCanvas, "Title", "N ZONE", 42,
             new Color(1f, 0.96f, 0.88f),
-            new Vector2(0.5f, 1f), new Vector2(60f, -28f), new Vector2(300f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(-110f, -28f), new Vector2(260f, 54f));
         MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 17, AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(60f, -66f),
-            new Vector2(380f, 30f), 26f);
+            new Vector2(0.5f, 1f), new Vector2(-110f, -66f),
+            new Vector2(340f, 30f), 26f);
 
         // TOP-RIGHT: shop (moved to left column below),
         // settings beside the language switch (Neang
