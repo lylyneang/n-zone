@@ -35,7 +35,10 @@ public static class BuildScript
         PlayerSettings.bundleVersion = "1.12.0";
         PlayerSettings.Android.bundleVersionCode = 17;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
-        PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
+        // Cast: AndroidApiLevel34 enum member is absent in the
+        // local 2022.3.21f1 editor (project targets 2022.3.62f1);
+        // the numeric value is identical on both.
+        PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34;
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -91,7 +94,7 @@ public static class BuildScript
         PlayerSettings.bundleVersion = "1.12.0";
         PlayerSettings.Android.bundleVersionCode = 17;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
-        PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
+        PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34; // see note in BuildAndroid
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
