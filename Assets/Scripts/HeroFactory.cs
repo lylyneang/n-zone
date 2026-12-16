@@ -146,6 +146,15 @@ public static class HeroFactory
                 new Vector3(0.95f, 1.025f, 0.95f));
             ApplyStylisedHeadScale(instance.transform);
         }
+        // Bots: silhouette width from build (slim Dara .. muscular
+        // Rith) so bodies differ even from behind/at distance.
+        if (name.StartsWith("BotModel_"))
+        {
+            float width = 0.90f + data.build * 0.22f;
+            Vector3 sc = instance.transform.localScale;
+            instance.transform.localScale =
+                new Vector3(sc.x * width, sc.y, sc.z * width);
+        }
 
         // --- Animator: shared blend tree, hero's own clips ---
         var animator = instance.GetComponent<Animator>();
@@ -202,7 +211,8 @@ public static class HeroFactory
                     remapped[i] = NZoneMaterials.Invisible();
                     continue;
                 }
-                if (IsFeaturedHero(data.characterName) &&
+                if (!name.StartsWith("BotModel_") &&
+                    IsFeaturedHero(data.characterName) &&
                     lower.EndsWith("_gear"))
                 {
                     // Round 3 streetwear: hide the tactical vest/
@@ -216,6 +226,23 @@ public static class HeroFactory
                 Texture2D tex = mats[i] != null
                     ? mats[i].mainTexture as Texture2D : null;
                 if (tex == null) tex = ResolveTexture(matName, used);
+                // Bots: own distinct head/body/gear textures
+                // (Bot<Name>_* from Tools/gen_bot_textures.py) so
+                // the 5 bots look like 5 different people and
+                // selectable heroes sharing the FBX are untouched.
+                if (name.StartsWith("BotModel_"))
+                {
+                    string part = lower.EndsWith("_head") ? "head"
+                        : lower.EndsWith("_body") ? "body"
+                        : lower.EndsWith("_gear") ? "gear" : null;
+                    if (part != null)
+                    {
+                        var botTex = Resources.Load<Texture2D>(
+                            "Heroes/Textures/Bot" +
+                            data.characterName + "_" + part);
+                        if (botTex != null) tex = botTex;
+                    }
+                }
                 Color tint;
                 if (placeholder &&
                     PlaceholderOutfit(lower, data, out var outfitTex,

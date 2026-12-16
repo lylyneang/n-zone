@@ -2,7 +2,7 @@
 // HUD: HP, armour, ammo, alive, kills, zone timer, minimap, pause,
 // victory/defeat screens, Khmer/English toggle. Landscape phone layout.
 //
-// Khmer labels are pre-shaped sprites (see KhmerSprites — legacy UI
+// Non-English labels are pre-shaped sprites (LocalizedSprites — legacy UI
 // Text cannot shape Khmer), shown next to Latin-digit values when
 // the language is Khmer. In English the value Text carries the full
 // "HP: 100/100" string and the label sprite is hidden. MenuUI builds
@@ -210,6 +210,7 @@ public class HUD : MonoBehaviour
     bool renderedKhmer, renderedAmmoKhmer, renderedCountsKhmer;
     bool renderedZoneKhmer, renderedWallsKhmer, renderedWeaponKhmer;
     bool renderedKnown;
+    Language renderedLang = Language.Khmer;
     int renderedHp = -999, renderedMaxHp, renderedArmour;
     int renderedMag = -999, renderedReserve;
     int renderedAlive = -999, renderedKills;
@@ -224,7 +225,10 @@ public class HUD : MonoBehaviour
     float shownVignetteAlpha = -1f;
     public float HurtVignetteAlpha => shownVignetteAlpha < 0f ? 0f : shownVignetteAlpha;
 
-    static bool Khmer => Localization.Current == Language.Khmer;
+    // True when labels show as sprites (every non-English
+    // language); value texts then carry only ": <numbers>".
+    static bool Khmer => Localization.Current != Language.English;
+    static Language SpriteLang => Localization.Current;
 
     void Awake()
     {
@@ -243,21 +247,31 @@ public class HUD : MonoBehaviour
     // every cached value in the new language.
     public void RefreshLanguage()
     {
+        renderedLang = SpriteLang;
         renderedKnown = false;
         renderedHp = renderedMag = renderedAlive = -999;
         renderedZoneSec = renderedWalls = -999;
         renderedWeaponKnown = false;
-        SetLabel(hpLabel); SetLabel(ammoLabel); SetLabel(aliveLabel);
-        SetLabel(killLabel); SetLabel(zoneLabel); SetLabel(wallLabel);
-        SetLabel(endStatsLabel);
+        SetLabel(hpLabel, "health"); SetLabel(ammoLabel, "ammo");
+        SetLabel(aliveLabel, "alive"); SetLabel(killLabel, "kills");
+        SetLabel(zoneLabel, "zone"); SetLabel(wallLabel, "wall");
+        SetLabel(endStatsLabel, "kills");
         ApplyHealth(); ApplyAmmo(); ApplyCounts(); ApplyZone(); ApplyWalls();
         ApplyWeapon(); ApplyReloading();
         ApplyEndTitle(); ApplyEndStats();
     }
 
-    static void SetLabel(Image label)
+    static void SetLabel(Image label, string key)
     {
-        if (label != null) label.gameObject.SetActive(Khmer && label.sprite != null);
+        if (label == null) return;
+        label.sprite = LocalizedSprites.GetCurrent(key);
+        label.gameObject.SetActive(Khmer && label.sprite != null);
+        // Sprite aspect differs per language; keep the pill snug.
+        var le = label.GetComponent<UnityEngine.UI.LayoutElement>();
+        if (le != null && label.sprite != null &&
+            le.preferredHeight > 0f)
+            le.preferredWidth = le.preferredHeight *
+                label.sprite.rect.width / label.sprite.rect.height;
     }
 
     public void RefreshHealth(int hp, int max, int armour)
@@ -396,8 +410,7 @@ public class HUD : MonoBehaviour
         string key = "weapon_" + lastWeapon.ToString().ToLowerInvariant();
         if (weaponLabel != null)
         {
-            weaponLabel.sprite = KhmerSprites.Get(key);
-            SetLabel(weaponLabel);
+            SetLabel(weaponLabel, key);
             // Sprite aspect differs per weapon; keep the pill snug.
             if (weaponLabelLayout == null)
                 weaponLabelLayout = weaponLabel
@@ -956,10 +969,11 @@ public class HUD : MonoBehaviour
     {
         if (endTitleKey == null) return;
         bool showSprite = Khmer && endTitleImage != null &&
-                          KhmerSprites.Get(endTitleKey) != null;
+                          LocalizedSprites.GetCurrent(endTitleKey) != null;
         if (endTitleImage != null)
         {
-            endTitleImage.sprite = KhmerSprites.Get(endTitleKey);
+            endTitleImage.sprite =
+                LocalizedSprites.GetCurrent(endTitleKey);
             endTitleImage.gameObject.SetActive(showSprite);
         }
         if (endTitleText != null)

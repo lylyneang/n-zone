@@ -1,19 +1,26 @@
 // N Zone — Localization.cs
-// English + Khmer UI strings, switchable at runtime from the menu
-// EN/ខ្មែរ toggle and persisted across restarts in PlayerPrefs
-// (nzone_language; default Khmer — Lyly's language first).
+// Six UI languages: English, Khmer, Vietnamese, Thai, Indonesian,
+// Chinese. Switchable at runtime from the language picker and
+// persisted across restarts in PlayerPrefs (nzone_language;
+// default Khmer — Lyly's language first). Enum values are stable:
+// English=0, Khmer=1 (old saves), then Vietnamese/Thai/
+// Indonesian/Chinese.
 //
-// Khmer is displayed as pre-shaped sprites (KhmerSprites) because
-// Unity 2022.3 legacy Text/TMP cannot shape Khmer complex script;
-// the km table below is the source text those sprites were rendered
-// from (Tools/gen_khmer_sprites.py) and must stay in sync with
-// Assets/Resources/KhmerText/*.png. Every key here has a sprite
-// except "title" (N ZONE is Latin in both languages) and the
-// char_* name sprites (name + gender, rendered earlier).
+// Every non-English language is displayed as pre-shaped sprites
+// (LocalizedSprites) because Unity 2022.3 legacy Text/TMP cannot
+// shape Khmer/Thai complex script and the built-in font has no
+// CJK/Vietnamese glyphs. Khmer sprites: Tools/gen_khmer_sprites.py
+// -> Resources/KhmerText. VI/TH/ID/ZH sprites + string tables:
+// Tools/gen_localized_sprites.py (Tools/translations.py) ->
+// Resources/TextVi|TextTh|TextId|TextZh + LocalizationExtra.cs.
 using System.Collections.Generic;
 using UnityEngine;
 
-public enum Language { English, Khmer }
+public enum Language
+{
+    English = 0, Khmer = 1, Vietnamese = 2, Thai = 3,
+    Indonesian = 4, Chinese = 5
+}
 
 public static class Localization
 {
@@ -37,9 +44,9 @@ public static class Localization
     {
         if (loaded) return;
         loaded = true;
-        current = PlayerPrefs.GetInt(PrefsKey, (int)Language.Khmer)
-                  == (int)Language.English
-            ? Language.English : Language.Khmer;
+        int saved = PlayerPrefs.GetInt(PrefsKey, (int)Language.Khmer);
+        current = saved >= 0 && saved <= (int)Language.Chinese
+            ? (Language)saved : Language.Khmer;
     }
 
     // Re-read the persisted choice (used by the play test to prove
@@ -50,16 +57,47 @@ public static class Localization
         EnsureLoaded();
     }
 
+    // Cycles through all six languages (HUD quick button); the
+    // lobby/settings language button opens the picker instead.
     public static void Toggle()
     {
-        Current = Current == Language.Khmer
-            ? Language.English : Language.Khmer;
+        Current = (Language)(((int)Current + 1) % 6);
     }
+
+    public static readonly Language[] All =
+    {
+        Language.English, Language.Khmer, Language.Vietnamese,
+        Language.Thai, Language.Indonesian, Language.Chinese
+    };
+
+    // Short code shown on the language button / sprite folder key.
+    public static string Code(Language lang) => lang switch
+    {
+        Language.English => "en",
+        Language.Khmer => "km",
+        Language.Vietnamese => "vi",
+        Language.Thai => "th",
+        Language.Indonesian => "id",
+        _ => "zh"
+    };
 
     // All localizable keys (play test audits both tables + sprites).
     public static IEnumerable<string> Keys => en.Keys;
     public static bool HasEnglish(string key) => en.ContainsKey(key);
     public static bool HasKhmer(string key) => km.ContainsKey(key);
+    public static bool Has(Language lang, string key) =>
+        Table(lang).ContainsKey(key);
+
+    public static Dictionary<string, string> Table(Language lang) =>
+        lang switch
+        {
+            Language.Khmer => km,
+            Language.Vietnamese => LocalizationTables.vi,
+            Language.Thai => LocalizationTables.th,
+            Language.Indonesian => LocalizationTables.id,
+            Language.Chinese => LocalizationTables.zh,
+            _ => en
+        };
 
     static readonly Dictionary<string, string> en = new Dictionary<string, string>
     {
@@ -284,6 +322,7 @@ public static class Localization
         { "ad_test", "Test Ad - reward when countdown ends" },
         { "limit_reached", "Daily limit reached" },
         { "upload_photo", "Upload Photo" },
+        { "select_language", "Select Language" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -505,17 +544,19 @@ public static class Localization
         { "ad_test", "ពាណិជ្ជកម្មសាកល្បង រង្វាន់ពេលរាប់ចប់" },
         { "limit_reached", "ដល់កំណត់ប្រចាំថ្ងៃហើយ" },
         { "upload_photo", "ដាក់រូបពីទូរស័ព្ទ" },
+        { "select_language", "ជ្រើសភាសា" },
     };
 
     public static string Get(string key)
     {
-        var table = Current == Language.Khmer ? km : en;
-        return table.TryGetValue(key, out var v) ? v : key;
+        var table = Table(Current);
+        if (table.TryGetValue(key, out var v)) return v;
+        return en.TryGetValue(key, out var e) ? e : key;
     }
 
-    // English string regardless of current language. Khmer UI text is
-    // shown as pre-shaped sprites (see KhmerSprites), so Text objects
-    // only ever need the English wording.
+    // English string regardless of current language. Non-English UI
+    // text is shown as pre-shaped sprites (see LocalizedSprites),
+    // so Text objects only ever need the English wording.
     public static string GetEnglish(string key)
         => en.TryGetValue(key, out var v) ? v : key;
 }

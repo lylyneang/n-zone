@@ -70,33 +70,37 @@ public class CharacterSelect : MonoBehaviour
             vest: new Color(0.26f, 0.28f, 0.26f), boot: new Color(0.10f, 0.10f, 0.10f),
             headgear: Headgear.None, jacket: new Color(0.28f, 0.30f, 0.28f), scarf: new Color(0.20f, 0.20f, 0.20f),
             heroAsset: "Rith", defaultOutfit: ""));
-        // Bots: 5 distinct old people (Kosal neon is a bot now).
-        botCharacters.Add(Make("Sokha", Gender.Female, new Color(0.788f, 0.553f, 0.392f), HairStyle.Ponytail, new Color(0.16f, 0.11f, 0.08f), new Color(0.52f, 0.56f, 0.60f), new Color(0.27f, 0.34f, 0.46f), "face_f1", 0.45f, 0.4f, 1.68f,
+        // Bots: 5 distinct real-human people, identities from
+        // Neang's bot portraits (Tools/gen_bot_textures.py):
+        // Sokha=white jacket/long hair, Vannak=glasses/navy,
+        // Dara=pink/short bob, Rith=mohawk/muscular red-camo,
+        // Kosal=teal hoodie/streak. Own Bot<Name>_* textures,
+        // skin/hair/clothes colours, build-width silhouettes.
+        botCharacters.Add(Make("Sokha", Gender.Female, new Color(0.90f, 0.70f, 0.55f), HairStyle.Long, new Color(0.10f, 0.08f, 0.09f), new Color(0.92f, 0.92f, 0.94f), new Color(0.20f, 0.36f, 0.62f), "face_f1", 0.45f, 0.4f, 1.68f,
             build: 0.38f, jaw: 0.30f, hairVol: 0.75f,
             accent: new Color(0.78f, 0.42f, 0.18f), backpack: new Color(0.30f, 0.38f, 0.46f),
             vest: new Color(0.46f, 0.50f, 0.54f), boot: new Color(0.86f, 0.84f, 0.80f),
-            headgear: Headgear.Cap, jacket: new Color(0.34f, 0.42f, 0.50f), scarf: new Color(0.72f, 0.36f, 0.20f)));
-        botCharacters.Add(Make("Vannak", Gender.Male, new Color(0.710f, 0.494f, 0.337f), HairStyle.Short, new Color(0.10f, 0.08f, 0.07f), new Color(0.30f, 0.30f, 0.32f), new Color(0.20f, 0.22f, 0.28f), "face_m1", 0.6f, 0.55f, 1.78f,
+            headgear: Headgear.None, jacket: new Color(0.92f, 0.92f, 0.94f), scarf: new Color(0.72f, 0.36f, 0.20f), heroAsset: "Sokha"));
+        botCharacters.Add(Make("Vannak", Gender.Male, new Color(0.72f, 0.52f, 0.38f), HairStyle.Short, new Color(0.16f, 0.12f, 0.10f), new Color(0.12f, 0.20f, 0.38f), new Color(0.10f, 0.11f, 0.14f), "face_m1", 0.6f, 0.55f, 1.78f,
             build: 0.78f, jaw: 0.82f, hairVol: 0.45f,
             accent: new Color(0.62f, 0.20f, 0.18f), backpack: new Color(0.18f, 0.19f, 0.21f),
             vest: new Color(0.28f, 0.28f, 0.30f), boot: new Color(0.82f, 0.80f, 0.76f),
-            headgear: Headgear.Boonie, jacket: new Color(0.21f, 0.22f, 0.24f), scarf: new Color(0.62f, 0.22f, 0.20f)));
-        botCharacters.Add(Make("Dara", Gender.Female, new Color(0.878f, 0.667f, 0.494f), HairStyle.Long, new Color(0.20f, 0.12f, 0.09f), new Color(0.78f, 0.73f, 0.62f), new Color(0.38f, 0.40f, 0.30f), "face_f2", 0.55f, 0.65f, 1.70f,
+            headgear: Headgear.None, jacket: new Color(0.12f, 0.20f, 0.38f), scarf: new Color(0.62f, 0.22f, 0.20f), heroAsset: "Vannak"));
+        botCharacters.Add(Make("Dara", Gender.Female, new Color(0.88f, 0.66f, 0.50f), HairStyle.Bun, new Color(0.07f, 0.06f, 0.08f), new Color(0.94f, 0.52f, 0.62f), new Color(0.10f, 0.10f, 0.12f), "face_f2", 0.55f, 0.65f, 1.70f,
             build: 0.30f, jaw: 0.22f, hairVol: 0.95f,
             accent: new Color(0.58f, 0.16f, 0.20f), backpack: new Color(0.42f, 0.44f, 0.34f),
             vest: new Color(0.72f, 0.68f, 0.56f), boot: new Color(0.88f, 0.84f, 0.76f),
-            headgear: Headgear.Headset, jacket: new Color(0.56f, 0.55f, 0.42f), scarf: new Color(0.60f, 0.20f, 0.24f)));
-        botCharacters.Add(Make("Rith", Gender.Male, new Color(0.588f, 0.376f, 0.235f), HairStyle.Buzz, new Color(0.09f, 0.07f, 0.06f), new Color(0.24f, 0.30f, 0.42f), new Color(0.22f, 0.28f, 0.40f), "face_m2", 0.35f, 0.35f, 1.74f,
+            headgear: Headgear.None, jacket: new Color(0.94f, 0.52f, 0.62f), scarf: new Color(0.60f, 0.20f, 0.24f), heroAsset: "Dara"));
+        botCharacters.Add(Make("Rith", Gender.Male, new Color(0.58f, 0.40f, 0.28f), HairStyle.Spiky, new Color(0.05f, 0.05f, 0.06f), new Color(0.72f, 0.16f, 0.14f), new Color(0.36f, 0.40f, 0.24f), "face_m2", 0.35f, 0.35f, 1.74f,
             build: 0.92f, jaw: 0.95f, hairVol: 0.15f,
             accent: new Color(0.78f, 0.52f, 0.20f), backpack: new Color(0.14f, 0.19f, 0.30f),
             vest: new Color(0.26f, 0.32f, 0.42f), boot: new Color(0.84f, 0.82f, 0.78f),
-            headgear: Headgear.Helmet, jacket: new Color(0.16f, 0.22f, 0.36f), scarf: new Color(0.74f, 0.48f, 0.22f)));
-        botCharacters.Add(Make("Kosal", Gender.Male, new Color(0.820f, 0.604f, 0.439f), HairStyle.NeonSwept, new Color(0.04f, 0.07f, 0.14f), new Color(0.05f, 0.06f, 0.08f), new Color(0.05f, 0.06f, 0.08f), "face_m1", 0.48f, 0.46f, 1.76f,
+            headgear: Headgear.None, jacket: new Color(0.72f, 0.16f, 0.14f), scarf: new Color(0.74f, 0.48f, 0.22f), camoPants: true, heroAsset: "Rith"));
+        botCharacters.Add(Make("Kosal", Gender.Male, new Color(0.80f, 0.60f, 0.44f), HairStyle.Short, new Color(0.06f, 0.16f, 0.18f), new Color(0.05f, 0.55f, 0.58f), new Color(0.08f, 0.09f, 0.11f), "face_m3", 0.48f, 0.46f, 1.76f,
             build: 0.42f, jaw: 0.45f, hairVol: 0.80f,
             accent: new Color(0f, 0.86f, 1f), backpack: new Color(0.06f, 0.08f, 0.10f),
             vest: new Color(0.08f, 0.10f, 0.13f), boot: new Color(0.05f, 0.06f, 0.08f),
-            headgear: Headgear.None, jacket: new Color(0.07f, 0.09f, 0.11f), scarf: new Color(0.07f, 0.36f, 0.40f),
-            neonTechwear: true));
+            headgear: Headgear.None, jacket: new Color(0.05f, 0.55f, 0.58f), scarf: new Color(0.07f, 0.36f, 0.40f), heroAsset: "Kosal"));
         botCharacters.Add(Make("Maly", Gender.Female, new Color(0.663f, 0.435f, 0.278f), HairStyle.Bun, new Color(0.33f, 0.21f, 0.14f), new Color(0.40f, 0.28f, 0.48f), new Color(0.42f, 0.38f, 0.33f), "face_f3", 0.65f, 0.5f, 1.66f,
             build: 0.48f, jaw: 0.42f, hairVol: 0.60f,
             accent: new Color(0.28f, 0.62f, 0.56f), backpack: new Color(0.32f, 0.26f, 0.38f),

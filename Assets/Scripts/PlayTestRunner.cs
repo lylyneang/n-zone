@@ -358,19 +358,38 @@ public class PlayTestRunner : MonoBehaviour
                 Check(menu.ShopNoticeKey == "shop_notice" &&
                       PlayerProfile.Gems == gemsBefore,
                     "buy-diamonds pack shows coming-soon, no fake gems");
-                // Watch-ad buttons: honest notice, no fake reward.
+                // Watch-ad: simulated test ad (no Game ID yet) /
+                // real rewarded once AdManager.GAME_ID_ANDROID is
+                // set. At the daily limit: limit notice, no reward.
                 menu.ShopSelectTab("free");
                 int adCoinsBefore = PlayerProfile.AdCoinsToday;
                 int adGemsBefore = PlayerProfile.AdGemsToday;
+                string today = System.DateTime.Now
+                    .ToString("yyyy-MM-dd");
+                PlayerPrefs.SetString("nzone_ad_date_coins", today);
+                PlayerPrefs.SetInt("nzone_ad_count_coins",
+                    PlayerProfile.AdCoinsDailyLimit);
+                PlayerPrefs.SetString("nzone_ad_date_gems", today);
+                PlayerPrefs.SetInt("nzone_ad_count_gems",
+                    PlayerProfile.AdGemsDailyLimit);
+                PlayerPrefs.Save();
                 menu.ShopWatchAd("coins");
-                bool adCoinsOk = menu.ShopNoticeKey == "shop_notice" &&
-                    PlayerProfile.Coins == coinsBefore &&
-                    PlayerProfile.AdCoinsToday == adCoinsBefore;
+                bool adCoinsOk =
+                    menu.ShopNoticeKey == "limit_reached" &&
+                    PlayerProfile.Coins == coinsBefore;
                 menu.ShopWatchAd("gems");
-                Check(adCoinsOk && menu.ShopNoticeKey == "shop_notice" &&
+                Check(adCoinsOk &&
+                      menu.ShopNoticeKey == "limit_reached" &&
                       PlayerProfile.Gems == gemsBefore &&
-                      PlayerProfile.AdGemsToday == adGemsBefore,
-                    "watch-ad coins/diamonds: coming-soon, no fake reward");
+                      !AdManager.HasGameId &&
+                      AdManager.Instance != null,
+                    "watch-ad at daily limit: notice, no reward; " +
+                    "AdManager present, simulated (no Game ID)");
+                PlayerPrefs.SetInt("nzone_ad_count_coins",
+                    adCoinsBefore);
+                PlayerPrefs.SetInt("nzone_ad_count_gems",
+                    adGemsBefore);
+                PlayerPrefs.Save();
                 // Insufficient gems for gold shoes (fresh item).
                 PlayerPrefs.DeleteKey("nzone_owned_shoes_gold");
                 int gemsSeed = PlayerProfile.Gems;
@@ -700,6 +719,38 @@ public class PlayTestRunner : MonoBehaviour
                     menu.OpenLobbyPanelName == "currency",
                     "opens coin/gem panel");
                 menu.CloseLobbyPanels();
+                // Currency Buy/Watch stay INSIDE the panel.
+                Press("CoinsButton");
+                Audit("CurrencyBuyCoinsButton",
+                    Press("CurrencyBuyCoinsButton") &&
+                    menu.OpenLobbyPanelName == "currency" &&
+                    menu.CurrencyPackPanelOpen &&
+                    menu.CurrencyPackKind == "coins",
+                    "buy coins packs inside currency panel");
+                int coinsB3 = PlayerProfile.Coins;
+                Audit("CurrencyPackButton0",
+                    Press("CurrencyPackButton0") &&
+                    menu.OpenLobbyPanelName == "currency" &&
+                    PlayerProfile.Coins == coinsB3,
+                    "pack tap: notice, no fake purchase, stays");
+                Audit("CurrencyPackBackButton",
+                    Press("CurrencyPackBackButton") &&
+                    !menu.CurrencyPackPanelOpen &&
+                    menu.OpenLobbyPanelName == "currency",
+                    "back to currency cards");
+                Audit("CurrencyBuyGemsButton",
+                    Press("CurrencyBuyGemsButton") &&
+                    menu.OpenLobbyPanelName == "currency" &&
+                    menu.CurrencyPackPanelOpen &&
+                    menu.CurrencyPackKind == "gems",
+                    "buy gems packs inside currency panel");
+                Press("CurrencyPackBackButton");
+                Check(GameObject.Find("CurrencyFreeCoinsButton")
+                          != null &&
+                      GameObject.Find("CurrencyFreeGemsButton")
+                          != null,
+                    "currency watch-ad buttons inside panel");
+                menu.CloseLobbyPanels();
                 Audit("ShopButton", Press("ShopButton") &&
                     menu.OpenLobbyPanelName == "shop", "opens shop");
                 menu.CloseLobbyPanels();
@@ -788,14 +839,20 @@ public class PlayTestRunner : MonoBehaviour
                 Audit("DiffNormal", Press("DiffNormal") &&
                     menu.SelectedDifficulty == Difficulty.Normal,
                     "normal restored");
-                // Language toggle there and back.
+                // Language picker: opens, pick VI, reopen, back.
                 var langBefore = Localization.Current;
-                bool langFlip = Press("LangButton") &&
-                    Localization.Current != langBefore;
-                bool langBack = Press("LangButton") &&
+                bool pickerOpens = Press("LangButton") &&
+                    menu.LanguagePickerOpen;
+                bool pickVi = Press("LangButton_vi") &&
+                    Localization.Current == Language.Vietnamese &&
+                    !menu.LanguagePickerOpen;
+                Press("LangButton");
+                bool langBack = Press(
+                        "LangButton_" +
+                        Localization.Code(langBefore)) &&
                     Localization.Current == langBefore;
-                Audit("LangButton", langFlip && langBack,
-                    "toggles language and back");
+                Audit("LangButton", pickerOpens && pickVi && langBack,
+                    "picker opens, VI applies, back restores");
                 // Setting panel controls.
                 Press("SettingsButton");
                 bool sndBefore = NZoneAudio.IsMuted;
@@ -828,12 +885,18 @@ public class PlayTestRunner : MonoBehaviour
                                    : "QualityLowButton");
                 Audit("QualityLow/MediumButton", qLow && qMed,
                     "quality switches + persists");
-                bool sLangFlip = Press("SettingLangButton") &&
-                    Localization.Current != langBefore;
-                bool sLangBack = Press("SettingLangButton") &&
+                bool sPicker = Press("SettingLangButton") &&
+                    menu.LanguagePickerOpen;
+                bool sPickTh = Press("LangButton_th") &&
+                    Localization.Current == Language.Thai;
+                Press("SettingLangButton");
+                bool sLangBack = Press(
+                        "LangButton_" +
+                        Localization.Code(langBefore)) &&
                     Localization.Current == langBefore;
-                Audit("SettingLangButton", sLangFlip && sLangBack,
-                    "language toggles and back");
+                Audit("SettingLangButton",
+                    sPicker && sPickTh && sLangBack,
+                    "picker opens, TH applies, back restores");
                 // Sliders actually drive their values.
                 var sndSlider = GameObject.Find("SoundVolumeSlider")
                     ?.GetComponent<Slider>();
@@ -918,14 +981,29 @@ public class PlayTestRunner : MonoBehaviour
                     PlayerProfile.Coins == coinsB2,
                     "coming-soon, no fake purchase");
                 Press("ShopTab_free");
+                string today2 = System.DateTime.Now
+                    .ToString("yyyy-MM-dd");
+                int adC2 = PlayerProfile.AdCoinsToday;
+                int adG2 = PlayerProfile.AdGemsToday;
+                PlayerPrefs.SetString("nzone_ad_date_coins", today2);
+                PlayerPrefs.SetInt("nzone_ad_count_coins",
+                    PlayerProfile.AdCoinsDailyLimit);
+                PlayerPrefs.SetString("nzone_ad_date_gems", today2);
+                PlayerPrefs.SetInt("nzone_ad_count_gems",
+                    PlayerProfile.AdGemsDailyLimit);
+                PlayerPrefs.Save();
+                menu.RefreshAllLabels();
                 Audit("WatchAdCoinsButton",
                     Press("WatchAdCoinsButton") &&
-                    menu.ShopNoticeKey == "shop_notice",
-                    "coming-soon notice");
+                    menu.ShopNoticeKey == "limit_reached",
+                    "daily-limit notice");
                 Audit("WatchAdGemsButton",
                     Press("WatchAdGemsButton") &&
-                    menu.ShopNoticeKey == "shop_notice",
-                    "coming-soon notice");
+                    menu.ShopNoticeKey == "limit_reached",
+                    "daily-limit notice");
+                PlayerPrefs.SetInt("nzone_ad_count_coins", adC2);
+                PlayerPrefs.SetInt("nzone_ad_count_gems", adG2);
+                PlayerPrefs.Save();
                 Audit("CloseButton(shop)", Press("CloseButton") &&
                     menu.OpenLobbyPanelName.Length == 0, "closes shop");
                 // Invite: per-friend, copy, join, create.
@@ -988,7 +1066,25 @@ public class PlayTestRunner : MonoBehaviour
                     menu.OpenLobbyPanel("currency");
                     CaptureLobbyComplete(
                         "/home/hatch/workspace/nzone-currency-panel.png");
+                    menu.OpenCurrencyPacks("coins");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-currency-packs.png");
                     menu.CloseLobbyPanels();
+                    // Lobby in all 6 languages (spelling/shaping/
+                    // clipping proof), then restore Khmer.
+                    foreach (var lang in Localization.All)
+                    {
+                        menu.SetLanguage(lang);
+                        CaptureLobbyComplete(
+                            "/home/hatch/workspace/nzone-lobby-" +
+                            Localization.Code(lang) + ".png");
+                    }
+                    menu.OpenLanguagePicker();
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-lang-picker.png",
+                        "LanguagePickerCanvas");
+                    menu.CloseLanguagePicker();
+                    menu.SetLanguage(Language.Khmer);
                     menu.SelectHero(3);
                     CaptureTo("/home/hatch/workspace/nzone-trial-lobby-bot20-fixed.png");
                     CaptureLobbyComplete(
@@ -1034,16 +1130,23 @@ public class PlayTestRunner : MonoBehaviour
             Check(mat != null && mat.shader != null && mat.shader.name.Contains("NZone"),
                 $"tiny diffuse shader material ({(mat != null && mat.shader != null ? mat.shader.name : "null")})");
 
-            // Bilingual completeness audit: every localization key
-            // has English + Khmer text and a pre-shaped Khmer sprite
-            // (except "title" — N ZONE is Latin in both languages).
+            // 6-language completeness audit: every key has text
+            // in EN/KM/VI/TH/ID/ZH and a pre-shaped sprite in
+            // every non-English language (except "title").
             int keyCount = 0, keysOk = 0, spritesOk = 0;
             foreach (var key in Localization.Keys)
             {
                 keyCount++;
-                if (Localization.HasEnglish(key) && Localization.HasKhmer(key))
-                    keysOk++;
-                if (key == "title" || KhmerSprites.Exists(key)) spritesOk++;
+                bool allText = true, allSprites = true;
+                foreach (var lang in Localization.All)
+                {
+                    if (!Localization.Has(lang, key)) allText = false;
+                    if (lang != Language.English && key != "title" &&
+                        !LocalizedSprites.Exists(lang, key))
+                        allSprites = false;
+                }
+                if (allText) keysOk++;
+                if (allSprites) spritesOk++;
             }
             string[] charKeys = { "char_lyfa", "char_roby",
                 "char_tongfa", "char_sokha", "char_vannak",
@@ -1054,8 +1157,8 @@ public class PlayTestRunner : MonoBehaviour
                 if (KhmerSprites.Exists(key)) charSprites++;
             Check(keysOk == keyCount && spritesOk == keyCount &&
                   charSprites == charKeys.Length,
-                $"bilingual keys complete ({keysOk}/{keyCount} EN+KM, " +
-                $"{spritesOk}/{keyCount} Khmer sprites, " +
+                $"6-language keys complete ({keysOk}/{keyCount} text, " +
+                $"{spritesOk}/{keyCount} sprites x5, " +
                 $"{charSprites}/{charKeys.Length} character names)");
 
             if (menu != null)
@@ -1080,7 +1183,7 @@ public class PlayTestRunner : MonoBehaviour
                       menu.LabelSpriteVisible(menu.VibrateLabelKey),
                     $"Khmer sprites on all menu/HUD/pause/loading labels " +
                     $"({kmVisible}/{khmerLabels.Length} + sound/vibrate)");
-                menu.ToggleLanguage();
+                menu.SetLanguage(Language.English);
                 int enVisible = 0;
                 foreach (var key in khmerLabels)
                     if (menu.LabelTextVisible(key)) enVisible++;
@@ -1089,19 +1192,34 @@ public class PlayTestRunner : MonoBehaviour
                       enVisible == khmerLabels.Length &&
                       menu.LabelTextVisible(menu.SoundLabelKey) &&
                       menu.LabelTextVisible(menu.VibrateLabelKey),
-                    $"English text on all labels after toggle " +
+                    $"English text on all labels " +
                     $"({enVisible}/{khmerLabels.Length} + sound/vibrate)");
+                // VI/TH/ID/ZH: play + labels show sprites.
+                foreach (var lang in new[] { Language.Vietnamese,
+                         Language.Thai, Language.Indonesian,
+                         Language.Chinese })
+                {
+                    menu.SetLanguage(lang);
+                    int vis = 0;
+                    foreach (var key in khmerLabels)
+                        if (menu.LabelSpriteVisible(key)) vis++;
+                    Check(menu.PlayLabelSpriteVisible &&
+                          vis == khmerLabels.Length,
+                        $"{lang} sprites on play + labels " +
+                        $"({vis}/{khmerLabels.Length})");
+                }
+                menu.SetLanguage(Language.English);
                 // Persistence: the choice survives a prefs reload
                 // (what a restart does).
                 Localization.ReloadFromPrefs();
                 Check(Localization.Current == Language.English,
                     "language choice persists (PlayerPrefs)");
-                menu.ToggleLanguage();
+                menu.SetLanguage(Language.Khmer);
                 Localization.ReloadFromPrefs();
                 menu.RefreshAllLabels();
                 Check(Localization.Current == Language.Khmer &&
                       menu.PlayLabelSpriteVisible,
-                    "Khmer restored + persisted after toggling back");
+                    "Khmer restored + persisted");
 
                 // Normalise to Lyfa (selection now persists;
                 // old saved heroes migrate to Lyfa).
@@ -1579,6 +1697,36 @@ public class PlayTestRunner : MonoBehaviour
                     $"4 selectable heroes Lyfa/Roby/Tongfa/Bot20 + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
                 Check(heroCount == 10 && heroesWithGear == 10,
                     $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
+                // 5 bots distinct: own Bot<Name>_* textures +
+                // portrait + distinct skin/hair/jacket colours.
+                int botTexOk = 0;
+                var botSkins = new System.Collections.Generic
+                    .HashSet<string>();
+                var botJackets = new System.Collections.Generic
+                    .HashSet<string>();
+                if (rosterSel != null)
+                    foreach (var bot in rosterSel.BotRoster())
+                    {
+                        botSkins.Add(bot.skinTone.ToString());
+                        botJackets.Add(bot.jacketColor.ToString());
+                        bool tex = true;
+                        foreach (string part in new[] { "head",
+                                 "body", "gear" })
+                            tex &= Resources.Load<Texture2D>(
+                                "Heroes/Textures/Bot" +
+                                bot.characterName + "_" + part)
+                                != null;
+                        tex &= Resources.Load<Texture2D>(
+                            "Bots/bot_" +
+                            bot.characterName.ToLowerInvariant())
+                            != null;
+                        if (tex) botTexOk++;
+                    }
+                Check(botTexOk == 5 && botSkins.Count == 5 &&
+                      botJackets.Count == 5,
+                    $"5 bots distinct textures/portraits/skin/" +
+                    $"jackets ({botTexOk}/5, skins " +
+                    $"{botSkins.Count}, jackets {botJackets.Count})");
                 // Sculpted factory: all six slots build with their
                 // OWN licensed hero asset (no placeholder fallback),
                 // clips present.
@@ -1935,15 +2083,21 @@ public class PlayTestRunner : MonoBehaviour
             var menuLang = FindObjectOfType<MenuUI>();
             if (menuLang != null && hud != null)
             {
-                menuLang.ToggleLanguage(); // -> English
+                menuLang.SetLanguage(Language.English);
                 bool enHud = hud.hpText.text.Contains("HP") &&
                              hud.weaponText.text.Length > 0;
-                menuLang.ToggleLanguage(); // -> Khmer
+                menuLang.SetLanguage(Language.Thai);
+                bool thHud = hud.hpLabel != null &&
+                             hud.hpLabel.gameObject.activeSelf &&
+                             hud.hpLabel.sprite ==
+                                 LocalizedSprites.Get(
+                                     Language.Thai, "health");
+                menuLang.SetLanguage(Language.Khmer);
                 bool kmHud = hud.hpLabel != null &&
                              hud.hpLabel.gameObject.activeSelf;
-                Check(enHud && kmHud &&
+                Check(enHud && thHud && kmHud &&
                       Localization.Current == Language.Khmer,
-                    "in-match HUD toggles English <-> Khmer");
+                    "in-match HUD EN text / TH sprite / KM sprite");
             }
             else Check(false, "menu/HUD present for language test");
 

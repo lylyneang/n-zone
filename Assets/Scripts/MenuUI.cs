@@ -14,9 +14,10 @@
 // shown on the loading screen (screenshot-able) with Continue/Menu
 // buttons instead of hanging forever.
 //
-// Khmer text: legacy UI Text cannot shape Khmer complex script, so
-// Khmer labels are pre-shaped sprites (see KhmerSprites). English
-// uses normal Text. The EN/ខ្មែរ toggle switches both ways.
+// Localized text: legacy UI Text cannot shape Khmer/Thai and has
+// no CJK/Vietnamese glyphs, so every non-English label is a
+// pre-shaped sprite (see LocalizedSprites). English uses normal
+// Text. Six languages via the language picker (EN/KM/VI/TH/ID/ZH).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -283,6 +284,20 @@ public class MenuUI : MonoBehaviour
     Text currencyGemsText;
     Text currencyAdCoinsLimitText;
     Text currencyAdGemsLimitText;
+    Button currencyFreeCoinsButton;
+    Button currencyFreeGemsButton;
+    GameObject currencyPackPanel;
+    LocalizedLabel currencyPackTitle;
+    LocalizedLabel currencyNotice;
+    bool currencyNoticeVisible;
+    readonly List<(Button btn, LocalizedLabel label, Text price)>
+        currencyPackButtons =
+            new List<(Button, LocalizedLabel, Text)>();
+    string currencyPackKind = "coins";
+    GameObject langPickerCanvas;
+    GameObject langPickerPanel;
+    readonly Dictionary<Language, Button> langPickerButtons =
+        new Dictionary<Language, Button>();
     GameObject shopDetailIcon;
     LocalizedLabel shopDetailName;
     Text shopDetailPrice;
@@ -418,30 +433,43 @@ public class MenuUI : MonoBehaviour
         {
             Key = key;
             EnglishText = englishText;
-            if (Image != null)
-            {
-                Image.sprite = KhmerSprites.Get(key);
-                if (Image.sprite != null && ImageHeight > 0f)
-                {
-                    float aspect = Image.sprite.rect.width /
-                                   Image.sprite.rect.height;
-                    float w = Mathf.Min(ImageHeight * aspect, Size.x);
-                    var rt = Image.GetComponent<RectTransform>();
-                    if (rt != null) rt.sizeDelta = new Vector2(w, w / aspect);
-                }
-            }
             Refresh();
         }
 
         public void Refresh()
         {
-            bool km = Localization.Current == Language.Khmer &&
-                      Image != null && Image.sprite != null;
-            if (Image != null) Image.gameObject.SetActive(km);
+            // Non-English: pre-shaped sprite for the CURRENT
+            // language, resized to fit the container (long VI/ID
+            // strings shrink instead of clipping). English: Text.
+            if (Image != null)
+                Image.sprite = LocalizedSprites.GetCurrent(Key);
+            bool sprite = Localization.Current != Language.English &&
+                          Image != null && Image.sprite != null;
+            if (Image != null)
+            {
+                Image.gameObject.SetActive(sprite);
+                if (sprite && ImageHeight > 0f)
+                {
+                    float aspect = Image.sprite.rect.width /
+                                   Image.sprite.rect.height;
+                    float maxW = Size.x;
+                    var parentRt = Image.transform.parent != null
+                        ? Image.transform.parent
+                            .GetComponent<RectTransform>() : null;
+                    if (parentRt != null && parentRt.sizeDelta.x > 0f)
+                        maxW = Mathf.Min(maxW, parentRt.sizeDelta.x);
+                    float w = Mathf.Min(ImageHeight * aspect, maxW);
+                    var rt = Image.GetComponent<RectTransform>();
+                    if (rt != null)
+                        rt.sizeDelta = new Vector2(w, w / aspect);
+                }
+            }
             if (Text != null)
             {
-                Text.gameObject.SetActive(!km);
-                if (!km) Text.text = EnglishText ?? Localization.GetEnglish(Key);
+                Text.gameObject.SetActive(!sprite);
+                if (!sprite)
+                    Text.text = EnglishText ??
+                                Localization.GetEnglish(Key);
             }
         }
     }
@@ -475,7 +503,10 @@ public class MenuUI : MonoBehaviour
         // Each section guarded: even if HUD/loading construction hit
         // a problem, the menu itself must still appear.
         PlayerProfile.EnsureWelcomeGrant();
+        AdManager.Ensure();
         try { BuildMenu(); BuildLobbyPanels(); StyleRoundedPass(menuCanvas); }
+        try { BuildLanguagePicker(); }
+        catch (Exception e) { Debug.LogException(e); }
         catch (Exception e) { Debug.LogException(e); }
         try { ApplyEquippedCosmetics(false); }
         catch (Exception e) { Debug.LogException(e); }
@@ -511,6 +542,7 @@ public class MenuUI : MonoBehaviour
     void Update()
     {
         UpdatePanelAnimation();
+        UpdateBannerVisibility();
         UpdateDebugOverlay();
         if (fpsText != null)
         {
@@ -1208,7 +1240,7 @@ public class MenuUI : MonoBehaviour
         var imageGO = new GameObject("KhmerImage");
         imageGO.transform.SetParent(container.transform, false);
         var image = imageGO.AddComponent<Image>();
-        image.sprite = KhmerSprites.Get(key);
+        image.sprite = LocalizedSprites.GetCurrent(key);
         image.color = color;
         image.preserveAspect = true;
         image.raycastTarget = false;
@@ -1286,7 +1318,7 @@ public class MenuUI : MonoBehaviour
         var labelGO = new GameObject("KhmerLabel");
         labelGO.transform.SetParent(container.transform, false);
         var label = labelGO.AddComponent<Image>();
-        label.sprite = KhmerSprites.Get(key);
+        label.sprite = LocalizedSprites.GetCurrent(key);
         label.color = Color.white;
         label.preserveAspect = true;
         label.raycastTarget = false;
@@ -1610,7 +1642,7 @@ public class MenuUI : MonoBehaviour
         StyleRounded(settingsButton, SlateTop, SlateBottom, SoftTrim);
         langButton = MakeLocalizedButton(menuCanvas, "LangButton", "lang", 20,
             ButtonDark, new Vector2(1f, 1f), new Vector2(-50f, -42f),
-            new Vector2(92f, 64f), ToggleLanguage, 31f);
+            new Vector2(92f, 64f), OpenLanguagePicker, 31f);
         StyleRounded(langButton, TealTop, TealBottom, SoftTrim);
 
         // Invite button under Profile (Neang 2026-12-16;
@@ -2534,7 +2566,7 @@ public class MenuUI : MonoBehaviour
         var langBtn = MakeLocalizedButton(panel, "SettingLangButton",
             "lang", 24, ButtonDark, new Vector2(0.5f, 0.5f),
             new Vector2(-175f, rows[3]), new Vector2(260f, 56f),
-            ToggleLanguage, 38f);
+            OpenLanguagePicker, 38f);
         StyleRounded(langBtn, TealTop, TealBottom, GoldTrim);
 
         // Right column: toggles + quality.
@@ -3439,6 +3471,7 @@ public class MenuUI : MonoBehaviour
             inviteNoticeLabel.Text.gameObject.SetActive(false);
             inviteNoticeLabel.Image.gameObject.SetActive(false);
         }
+        ApplyCurrencyNoticeVisibility();
     }
 
     public void ShopPressAction()
@@ -3483,13 +3516,7 @@ public class MenuUI : MonoBehaviour
         RefreshProfile();
     }
 
-    public void ShopWatchAd(string kind)
-    {
-        // Rewarded-ad SDK not connected yet: honest notice, no
-        // fake reward, daily count unchanged.
-        ShowShopNotice("shop_notice");
-        RefreshShop();
-    }
+    public void ShopWatchAd(string kind) => WatchAdReward(kind);
 
     void RefreshShop()
     {
@@ -3846,6 +3873,112 @@ public class MenuUI : MonoBehaviour
             out currencyAdCoinsLimitText);
         MakeCurrencyCard(panel, false, 282f,
             out currencyAdGemsLimitText);
+        BuildCurrencyPackPanel(panel);
+    }
+
+    // Buy Coins / Buy Gems INSIDE the currency panel (Neang: do
+    // not jump to the Shop panel). Pack list overlays the two
+    // cards; tapping a pack shows the honest coming-soon notice
+    // (no IAP/store account yet — never fake a purchase).
+    void BuildCurrencyPackPanel(GameObject panel)
+    {
+        currencyPackPanel = MakePanel(panel, "CurrencyPackPanel",
+            new Color(0.03f, 0.04f, 0.16f, 0.98f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -40f),
+            new Vector2(1040f, 500f));
+        currencyPackTitle = MakeLocalizedLabel(currencyPackPanel,
+            "CurrencyPackTitle", "buy_coins", 30, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 205f),
+            new Vector2(700f, 52f), 42f);
+        for (int i = 0; i < 4; i++)
+        {
+            int index = i;
+            float x = -390f + i * 260f;
+            var btn = MakeLocalizedButton(currencyPackPanel,
+                "CurrencyPackButton" + i, "pack_coins_100", 24,
+                ButtonDark, new Vector2(0.5f, 0.5f),
+                new Vector2(x, 60f), new Vector2(240f, 170f),
+                () => CurrencyBuyPack(index), 36f);
+            StyleRounded(btn, ShopTop, ShopBottom, GoldTrim);
+            var label = labels[labels.Count - 1];
+            label.Text.transform.parent.GetComponent<RectTransform>()
+                .anchoredPosition = new Vector2(0f, 42f);
+            MakeRealIcon(btn.gameObject, "coins",
+                new Vector2(0f, -38f), 72f);
+            var price = MakeText(btn.gameObject, "CurrencyPackPrice",
+                "$0.99", 26, AccentGold, new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -68f), new Vector2(220f, 40f));
+            currencyPackButtons.Add((btn, label, price));
+        }
+        currencyNotice = MakeLocalizedLabel(currencyPackPanel,
+            "CurrencyNotice", "shop_notice", 21,
+            new Color(1f, 0.88f, 0.70f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -78f), new Vector2(980f, 44f), 32f);
+        currencyNotice.Text.gameObject.SetActive(false);
+        currencyNotice.Image.gameObject.SetActive(false);
+        var backBtn = MakeLocalizedButton(currencyPackPanel,
+            "CurrencyPackBackButton", "back", 24, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -185f),
+            new Vector2(300f, 62f),
+            () => currencyPackPanel.SetActive(false), 36f);
+        StyleRounded(backBtn, SlateTop, SlateBottom, SoftTrim);
+        currencyPackPanel.SetActive(false);
+    }
+
+    public void OpenCurrencyPacks(string kind)
+    {
+        currencyPackKind = kind;
+        currencyNoticeVisible = false;
+        if (currencyPackTitle != null)
+            currencyPackTitle.SetKey(
+                kind == "gems" ? "buy_gems" : "buy_coins");
+        string[] keys = kind == "gems"
+            ? new[] { "pack_gems_10", "pack_gems_60",
+                      "pack_gems_140", "pack_gems_360" }
+            : new[] { "pack_coins_100", "pack_coins_550",
+                      "pack_coins_1200", "pack_coins_3000" };
+        string[] prices = { "$0.99", "$4.99", "$9.99", "$19.99" };
+        for (int i = 0; i < currencyPackButtons.Count; i++)
+        {
+            currencyPackButtons[i].label.SetKey(keys[i]);
+            currencyPackButtons[i].price.text = prices[i];
+        }
+        ApplyCurrencyNoticeVisibility();
+        if (currencyPackPanel != null)
+        {
+            currencyPackPanel.SetActive(true);
+            currencyPackPanel.transform.SetAsLastSibling();
+        }
+    }
+
+    public bool CurrencyPackPanelOpen =>
+        currencyPackPanel != null && currencyPackPanel.activeSelf;
+    public string CurrencyPackKind => currencyPackKind;
+
+    public void CurrencyBuyPack(int index)
+    {
+        // Real-money packs: UI only until store accounts + IAP
+        // SDK exist. Honest notice inside this panel.
+        ShowCurrencyNotice("shop_notice");
+    }
+
+    void ShowCurrencyNotice(string key)
+    {
+        if (currencyNotice == null) return;
+        currencyNoticeVisible = true;
+        currencyNotice.SetKey(key);
+        ApplyCurrencyNoticeVisibility();
+    }
+
+    void ApplyCurrencyNoticeVisibility()
+    {
+        if (currencyNotice == null) return;
+        bool sprite = Localization.Current != Language.English &&
+                      currencyNotice.Image.sprite != null;
+        currencyNotice.Text.gameObject.SetActive(
+            currencyNoticeVisible && !sprite);
+        currencyNotice.Image.gameObject.SetActive(
+            currencyNoticeVisible && sprite);
     }
 
     void MakeCurrencyCard(GameObject parent, bool coins, float x,
@@ -3880,8 +4013,9 @@ public class MenuUI : MonoBehaviour
             coins ? "watch_ad_coins" : "watch_ad_gems10", 24,
             PlayBottom, new Vector2(0.5f, 0.5f),
             new Vector2(x, -188f), new Vector2(420f, 60f),
-            () => { OpenLobbyPanel("shop");
-                    ShopSelectTab("free"); }, 36f);
+            () => WatchAdReward(coins ? "coins" : "gems"), 36f);
+        if (coins) currencyFreeCoinsButton = freeBtn;
+        else currencyFreeGemsButton = freeBtn;
         StyleRounded(freeBtn,
             new Color(0.20f, 0.45f, 0.95f, 1f),
             new Color(0.08f, 0.22f, 0.72f, 1f), GoldTrim);
@@ -3891,8 +4025,7 @@ public class MenuUI : MonoBehaviour
             coins ? "buy_coins" : "buy_gems", 24, ButtonDark,
             new Vector2(0.5f, 0.5f), new Vector2(x, -256f),
             new Vector2(420f, 56f),
-            () => { OpenLobbyPanel("shop");
-                    ShopSelectTab(coins ? "coins" : "gems"); }, 36f);
+            () => OpenCurrencyPacks(coins ? "coins" : "gems"), 36f);
         if (coins)
             StyleRounded(buyBtn,
                 new Color(0.85f, 0.55f, 0.14f, 1f),
@@ -3921,6 +4054,15 @@ public class MenuUI : MonoBehaviour
             currencyAdGemsLimitText.text =
                 PlayerProfile.AdGemsToday + " / " +
                 PlayerProfile.AdGemsDailyLimit;
+        if (currencyFreeCoinsButton != null)
+            currencyFreeCoinsButton.interactable = !simAdRunning &&
+                PlayerProfile.AdCoinsToday <
+                    PlayerProfile.AdCoinsDailyLimit;
+        if (currencyFreeGemsButton != null)
+            currencyFreeGemsButton.interactable = !simAdRunning &&
+                PlayerProfile.AdGemsToday <
+                    PlayerProfile.AdGemsDailyLimit;
+        ApplyCurrencyNoticeVisibility();
         RefreshProfile();
     }
 
@@ -3961,10 +4103,12 @@ public class MenuUI : MonoBehaviour
         inviteRewardsNotice.Text.gameObject.SetActive(false);
         inviteRewardsNotice.Image.gameObject.SetActive(false);
         // Simulated ad overlay (test ad until a real SDK).
-        simAdOverlay = MakePanel(panel, "SimAdOverlay",
+        // Overlay lives on the menu canvas (not inside one panel)
+        // so Watch Ads works from currency / invite / shop alike.
+        simAdOverlay = MakePanel(menuCanvas, "SimAdOverlay",
             new Color(0.01f, 0.02f, 0.08f, 0.96f),
             new Vector2(0.5f, 0.5f), Vector2.zero,
-            new Vector2(1120f, 620f));
+            new Vector2(1280f, 720f));
         MakeLocalizedLabel(simAdOverlay, "SimAdLabel", "ad_test",
             28, Color.white, new Vector2(0.5f, 0.5f),
             new Vector2(0f, 70f), new Vector2(900f, 50f), 38f);
@@ -4055,10 +4199,10 @@ public class MenuUI : MonoBehaviour
     {
         if (inviteRewardsNotice == null) return;
         inviteRewardsNotice.SetKey(key);
-        inviteRewardsNotice.Text.gameObject.SetActive(
-            Localization.Current == Language.English);
-        inviteRewardsNotice.Image.gameObject.SetActive(
-            Localization.Current == Language.Khmer);
+        bool sprite = Localization.Current != Language.English &&
+                      inviteRewardsNotice.Image.sprite != null;
+        inviteRewardsNotice.Text.gameObject.SetActive(!sprite);
+        inviteRewardsNotice.Image.gameObject.SetActive(sprite);
     }
 
     public void InviteClaimDownloadBonus()
@@ -4108,7 +4252,14 @@ public class MenuUI : MonoBehaviour
         ShowInviteRewardsNotice("copied");
     }
 
-    public void InviteWatchAd(string kind)
+    public void InviteWatchAd(string kind) => WatchAdReward(kind);
+
+    // One rewarded flow for currency / invite / shop panels.
+    // Real Unity Ads rewarded when a Game ID is set and an ad is
+    // loaded; otherwise the clearly-labelled simulated test ad
+    // (current state: N Zone has no Game ID yet — see AdManager).
+    // Reward only on completion; daily limits always enforced.
+    public void WatchAdReward(string kind)
     {
         if (simAdRunning) return;
         int today = kind == "gems" ? PlayerProfile.AdGemsToday
@@ -4119,17 +4270,46 @@ public class MenuUI : MonoBehaviour
         if (today >= limit)
         {
             ShowInviteRewardsNotice("limit_reached");
-            RefreshInviteRewardsPanel();
+            ShowCurrencyNotice("limit_reached");
+            ShowShopNotice("limit_reached");
+            RefreshAdPanels();
             return;
         }
+        if (AdManager.Ensure().ShowRewarded(ok =>
+            {
+                if (ok) GrantAdReward(kind);
+                RefreshAdPanels();
+            }))
+            return;
         StartCoroutine(SimulatedAd(kind));
+    }
+
+    void GrantAdReward(string kind)
+    {
+        if (PlayerProfile.RecordAdWatch(kind))
+        {
+            if (kind == "gems") PlayerProfile.AddGems(10);
+            else PlayerProfile.AddCoins(50);
+        }
+        RefreshAdPanels();
+    }
+
+    void RefreshAdPanels()
+    {
+        RefreshInviteRewardsPanel();
+        RefreshCurrencyPanel();
+        RefreshShop();
     }
 
     IEnumerator SimulatedAd(string kind)
     {
         simAdRunning = true;
-        RefreshInviteRewardsPanel();
-        if (simAdOverlay != null) simAdOverlay.SetActive(true);
+        RefreshAdPanels();
+        if (simAdOverlay != null)
+        {
+            simAdOverlay.SetActive(true);
+            simAdOverlay.transform.SetAsLastSibling();
+        }
         for (int i = 3; i >= 1; i--)
         {
             if (simAdCountdownText != null)
@@ -4138,12 +4318,7 @@ public class MenuUI : MonoBehaviour
         }
         if (simAdOverlay != null) simAdOverlay.SetActive(false);
         simAdRunning = false;
-        if (PlayerProfile.RecordAdWatch(kind))
-        {
-            if (kind == "gems") PlayerProfile.AddGems(10);
-            else PlayerProfile.AddCoins(50);
-        }
-        RefreshInviteRewardsPanel();
+        GrantAdReward(kind);
     }
 
     // ---------- Invite Friends screen ----------
@@ -5653,6 +5828,116 @@ public class MenuUI : MonoBehaviour
         RefreshAllLabels();
     }
 
+    public void SetLanguage(Language lang)
+    {
+        Localization.Current = lang;
+        RefreshAllLabels();
+        RefreshLanguagePicker();
+    }
+
+    // ---------- language picker (6 languages) ----------
+    // Own canvas above menu/HUD so it works from the lobby,
+    // settings and the pause panel. Each button shows the
+    // language's native name sprite (always readable).
+    void BuildLanguagePicker()
+    {
+        langPickerCanvas = MakeCanvas("LanguagePickerCanvas", 40);
+        var dim = MakePanel(langPickerCanvas, "LanguagePickerDim",
+            new Color(0.01f, 0.02f, 0.08f, 0.72f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(1280f, 720f));
+        dim.GetComponent<Image>().raycastTarget = true;
+        var dimBtn = dim.AddComponent<Button>();
+        dimBtn.onClick.AddListener(CloseLanguagePicker);
+        langPickerPanel = MakePanel(langPickerCanvas,
+            "LanguagePickerPanel",
+            new Color(0.05f, 0.06f, 0.24f, 0.98f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(760f, 560f));
+        StyleRounded(langPickerPanel.GetComponent<Image>(),
+            SlateTop, SlateBottom, GoldTrim);
+        MakeLocalizedLabel(langPickerPanel, "LanguagePickerTitle",
+            "select_language", 32, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 228f),
+            new Vector2(640f, 56f), 44f);
+        var langs = Localization.All;
+        for (int i = 0; i < langs.Length; i++)
+        {
+            var lang = langs[i];
+            float x = (i % 2 == 0) ? -185f : 185f;
+            float y = 140f - (i / 2) * 110f;
+            var btn = MakePanelButton(langPickerPanel,
+                "LangButton_" + Localization.Code(lang), ButtonDark,
+                new Vector2(0.5f, 0.5f), new Vector2(x, y),
+                new Vector2(340f, 92f),
+                () => { SetLanguage(lang); CloseLanguagePicker(); });
+            StyleRounded(btn, SlateTop, SlateBottom, SoftTrim);
+            var nameGO = new GameObject("LangName");
+            nameGO.transform.SetParent(btn.transform, false);
+            var nameImg = nameGO.AddComponent<Image>();
+            nameImg.sprite = LocalizedSprites.LangName(lang);
+            nameImg.preserveAspect = true;
+            nameImg.raycastTarget = false;
+            float aspect = nameImg.sprite != null
+                ? nameImg.sprite.rect.width /
+                  nameImg.sprite.rect.height : 2f;
+            float w = Mathf.Min(44f * aspect, 300f);
+            Rect(nameGO, new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(w, w / aspect));
+            langPickerButtons[lang] = btn;
+        }
+        var closeBtn = MakeLocalizedButton(langPickerPanel,
+            "LanguagePickerClose", "close", 24, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -228f),
+            new Vector2(300f, 62f), CloseLanguagePicker, 36f);
+        StyleRounded(closeBtn, TealTop, TealBottom, GoldTrim);
+        langPickerCanvas.SetActive(false);
+        RefreshLanguagePicker();
+    }
+
+    void RefreshLanguagePicker()
+    {
+        foreach (var pair in langPickerButtons)
+        {
+            if (pair.Key == Localization.Current)
+                StyleRounded(pair.Value, PlayTop, PlayBottom,
+                    GoldTrim);
+            else
+                StyleRounded(pair.Value, SlateTop, SlateBottom,
+                    SoftTrim);
+        }
+    }
+
+    public bool LanguagePickerOpen =>
+        langPickerCanvas != null && langPickerCanvas.activeSelf;
+
+    public void OpenLanguagePicker()
+    {
+        if (langPickerCanvas == null) return;
+        RefreshLanguagePicker();
+        langPickerCanvas.SetActive(true);
+    }
+
+    public void CloseLanguagePicker()
+    {
+        if (langPickerCanvas != null)
+            langPickerCanvas.SetActive(false);
+    }
+
+    // Banner gate: lobby only, no panel/picker open, never in a
+    // match or on the loading screen. Bottom-centre native banner
+    // sits between the bottom-left buttons and PLAY.
+    bool lastBannerAllowed;
+    void UpdateBannerVisibility()
+    {
+        bool allowed = MenuVisible && !loading &&
+                       string.IsNullOrEmpty(openPanelName) &&
+                       !LanguagePickerOpen;
+        if (allowed == lastBannerAllowed) return;
+        lastBannerAllowed = allowed;
+        AdManager.Ensure().SetBannerAllowed(allowed);
+    }
+
     public void RefreshAllLabels()
     {
         foreach (var label in labels) label.Refresh();
@@ -6655,7 +6940,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(300f, 48f), 36f);
         MakeLocalizedButton(pauseCard, "HudLangButton", "lang", 25,
             ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(172f, -16f),
-            new Vector2(330f, 68f), ToggleLanguage, 40f);
+            new Vector2(330f, 68f), OpenLanguagePicker, 40f);
         MakeLocalizedLabel(pauseCard, "HudQualityLabel", "quality", 25,
             Color.white, new Vector2(0.5f, 0.5f), new Vector2(-172f, -96f),
             new Vector2(300f, 48f), 36f);
