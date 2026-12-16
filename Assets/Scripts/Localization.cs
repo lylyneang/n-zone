@@ -125,7 +125,7 @@ public static class Localization
         { "best", "Best" }, { "achievements", "Achievements" },
         { "favourite_hero", "Favourite Hero" },
         { "char_lyfa", "Lyfa" }, { "char_roby", "Roby" },
-        { "char_tongfa", "Tongfa" }, { "char_bot20", "Bot 20" },
+        { "char_tongfa", "Tongfa" }, { "char_bot20", "Toyfa" },
         { "edit_name", "Edit Name" },
         { "sound_volume", "Sound Volume" },
         { "music_volume", "Music Volume" },
@@ -244,6 +244,11 @@ public static class Localization
         { "item_shoes_green", "Green Volt Shoes" },
         { "item_shoes_silver", "Silver Shoes" },
         { "item_shoes_glow", "Glow Sole Shoes" },
+        { "item_shoes_future_black", "Future Black Shoes" },
+        { "item_shoes_white_violet", "White Violet Shoes" },
+        { "item_shoes_orange_future", "Orange Future Shoes" },
+        { "item_shoes_red_tactical", "Red Tactical Shoes" },
+        { "item_shoes_teal_khmer", "Khmer Teal Gold Shoes" },
         { "unequipped", "Unequipped" },
         // Wave-3 gun skins (shop Guns tab, slot "gun").
         { "shop_guns_tab", "Guns" },
@@ -255,6 +260,13 @@ public static class Localization
         { "item_gun_violet", "Violet Gun" },
         { "item_gun_teal", "Teal Gun" },
         { "item_gun_neon", "Kosal Neon Gun" },
+        { "item_gun_red_shotgun", "Red Shotgun" },
+        { "item_gun_blue_sniper", "Blue Sniper" },
+        { "item_gun_orange_rifle", "Orange Rifle" },
+        { "item_gun_teal_smg", "Teal Gold SMG" },
+        { "item_gun_dragon_sniper", "Dragon Sniper" },
+        { "item_gun_khmer_rifle", "Khmer Gold Rifle" },
+        { "item_gun_violet_rifle", "Violet Rifle" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -318,7 +330,7 @@ public static class Localization
         { "best", "ល្អបំផុត" }, { "achievements", "សមិទ្ធផល" },
         { "favourite_hero", "តួអង្គសំណព្វ" },
         { "char_lyfa", "លីហ្វា" }, { "char_roby", "រ៉ូប៊ី" },
-        { "char_tongfa", "តុងហ្វា" }, { "char_bot20", "បត ២០" },
+        { "char_tongfa", "តុងហ្វា" }, { "char_bot20", "តូយហ្វា" },
         { "edit_name", "ប្តូរឈ្មោះ" },
         { "sound_volume", "កម្រិតសំឡេង" },
         { "music_volume", "សំឡេងភ្លេង" },
@@ -437,6 +449,11 @@ public static class Localization
         { "item_shoes_green", "ស្បែកជើងបៃតង" },
         { "item_shoes_silver", "ស្បែកជើងប្រាក់" },
         { "item_shoes_glow", "ស្បែកជើងភ្លើងខៀវ" },
+        { "item_shoes_future_black", "ស្បែកជើងខ្មៅអនាគត" },
+        { "item_shoes_white_violet", "ស្បែកជើងសស្វាយ" },
+        { "item_shoes_orange_future", "ស្បែកជើងទឹកក្រូចអនាគត" },
+        { "item_shoes_red_tactical", "ស្បែកជើងក្រហមយោធា" },
+        { "item_shoes_teal_khmer", "ស្បែកជើងខ្មែរខៀវមាស" },
         { "unequipped", "ដោះចេញហើយ" },
         // Wave-3 gun skins (shop Guns tab, slot "gun").
         { "shop_guns_tab", "កាំភ្លើង" },
@@ -448,6 +465,13 @@ public static class Localization
         { "item_gun_violet", "កាំភ្លើងស្វាយ" },
         { "item_gun_teal", "កាំភ្លើងខៀវបៃតង" },
         { "item_gun_neon", "កាំភ្លើងភ្លើងខៀវកុសល" },
+        { "item_gun_red_shotgun", "កាំភ្លើងបាញ់រាយក្រហម" },
+        { "item_gun_blue_sniper", "កាំភ្លើងឆ្មក់ខៀវ" },
+        { "item_gun_orange_rifle", "កាំភ្លើងវែងទឹកក្រូច" },
+        { "item_gun_teal_smg", "កាំភ្លើងខ្លីខៀវមាស" },
+        { "item_gun_dragon_sniper", "កាំភ្លើងឆ្មក់នាគ" },
+        { "item_gun_khmer_rifle", "កាំភ្លើងខ្មែរមាស" },
+        { "item_gun_violet_rifle", "កាំភ្លើងវែងស្វាយ" },
     };
 
     public static string Get(string key)

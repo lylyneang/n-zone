@@ -106,6 +106,31 @@ public static class GunSkins
             EmissionStrength = 1.65f,
             CardTint = new Color(0f, 0.75f, 0.95f),
         },
+
+        // Neang 2026-12-16: 7 new picture guns (only guns in shop).
+        new GunSkinDef { Id = "gun_red_shotgun", Key = "item_gun_red_shotgun",
+            MetalTint = new Color(2.8f,0.7f,0.7f), PolymerTint = new Color(3.2f,0.8f,0.8f),
+            AccentTint = new Color(1.2f,1.2f,1.2f), CardTint = new Color(0.80f,0.22f,0.22f) },
+        new GunSkinDef { Id = "gun_blue_sniper", Key = "item_gun_blue_sniper",
+            MetalTint = new Color(0.8f,1.4f,3.0f), PolymerTint = new Color(0.7f,1.2f,3.2f),
+            AccentTint = new Color(0.6f,2.2f,2.8f), CardTint = new Color(0.20f,0.45f,0.90f) },
+        new GunSkinDef { Id = "gun_orange_rifle", Key = "item_gun_orange_rifle",
+            MetalTint = new Color(3.2f,1.5f,0.6f), PolymerTint = new Color(3.4f,1.6f,0.7f),
+            AccentTint = new Color(1.2f,1.2f,1.2f), CardTint = new Color(0.95f,0.50f,0.15f) },
+        new GunSkinDef { Id = "gun_teal_smg", Key = "item_gun_teal_smg",
+            MetalTint = new Color(0.6f,2.4f,2.2f), PolymerTint = new Color(0.5f,2.6f,2.4f),
+            AccentTint = new Color(3.6f,2.6f,0.8f), CardTint = new Color(0.10f,0.70f,0.65f) },
+        new GunSkinDef { Id = "gun_dragon_sniper", Key = "item_gun_dragon_sniper",
+            MetalTint = new Color(3.0f,0.8f,0.6f), PolymerTint = new Color(3.2f,1.0f,0.6f),
+            AccentTint = new Color(4.4f,3.2f,0.9f), Emission = new Color(0.5f,0.15f,0.05f),
+            EmissionStrength = 0.4f, CardTint = new Color(0.85f,0.30f,0.15f) },
+        new GunSkinDef { Id = "gun_khmer_rifle", Key = "item_gun_khmer_rifle",
+            MetalTint = new Color(0.7f,0.7f,0.8f), PolymerTint = new Color(0.6f,0.6f,0.7f),
+            AccentTint = new Color(4.4f,3.2f,0.9f), Emission = new Color(0.45f,0.32f,0.08f),
+            EmissionStrength = 0.35f, CardTint = new Color(0.45f,0.38f,0.20f) },
+        new GunSkinDef { Id = "gun_violet_rifle", Key = "item_gun_violet_rifle",
+            MetalTint = new Color(2.0f,1.2f,3.2f), PolymerTint = new Color(2.2f,1.4f,3.4f),
+            AccentTint = new Color(0.8f,2.4f,2.8f), CardTint = new Color(0.60f,0.40f,0.90f) },
     };
 
     public static GunSkinDef ById(string id)

@@ -228,6 +228,7 @@ public class MenuUI : MonoBehaviour
         public string BadgeKey; // featured/popular/best_value/""
         // Wave-2 variety fields.
         public string Style;    // hat/shirt style name ("" = plain)
+        public string Picture;  // Resources picture (gun cards)
         public bool Pattern;    // camo pattern (shirt/pants)
         public bool Cargo;      // cargo pockets (pants)
         public bool Shorts;     // shorts look (pants)
@@ -2124,7 +2125,7 @@ public class MenuUI : MonoBehaviour
             if (fav != null)
                 profileFavHeroLabel.SetKey(
                     "char_" + fav.characterName.ToLowerInvariant(),
-                    fav.characterName + "  •  " +
+                    DisplayName(fav.characterName) + "  •  " +
                     (fav.gender == Gender.Male ? "Male" : "Female"));
         }
         foreach (var (key, badge, state) in achievementBadges)
@@ -2370,6 +2371,7 @@ public class MenuUI : MonoBehaviour
                 Tab = "guns", Slot = GunSkins.Slot, Icon = "fire",
                 Currency = currency, Price = price,
                 Tint = skin.CardTint, Style = skin.Id,
+                Picture = "GunCards/" + skin.Id,
                 BadgeKey = badge });
         void Shoe(string id, string key, int price, Color upper,
                   Color sole, Color stripe,
@@ -2379,6 +2381,7 @@ public class MenuUI : MonoBehaviour
                 Slot = "shoes", Icon = "shoes", Currency = currency,
                 Price = price, Tint = CardTint(upper), Shoes = upper,
                 Sole = sole, Stripe = stripe, Glow = glow,
+                Picture = "ShoeCards/" + id,
                 BadgeKey = badge });
         // Coin packs (real money, UI only for now).
         Add(new ShopItem { Id = "pack_coins_100", Key = "pack_coins_100",
@@ -2615,70 +2618,43 @@ public class MenuUI : MonoBehaviour
             Currency = "coins", Price = 150,
             Tint = new Color(0.12f, 0.62f, 0.60f),
             Scarf = new Color(0.10f, 0.58f, 0.56f) });
-        // Shoes (12 total: upper/sole/stripe combos).
-        Shoe("shoes_red", "item_shoes_red", 250,
-            new Color(0.85f, 0.20f, 0.16f),
-            new Color(0.95f, 0.95f, 0.93f),
-            new Color(0.98f, 0.80f, 0.30f), badge: "featured");
-        Shoe("shoes_teal", "item_shoes_teal", 250,
-            new Color(0.08f, 0.62f, 0.62f),
-            new Color(0.95f, 0.95f, 0.93f),
-            new Color(0.88f, 0.22f, 0.18f));
-        Shoe("shoes_violet", "item_shoes_violet", 300,
+        // Neang 2026-12-16: 5 new picture shoe pairs only
+        // (old shoe art removed from shop).
+        Shoe("shoes_future_black", "item_shoes_future_black", 350,
+            new Color(0.09f, 0.09f, 0.12f),
+            new Color(0.15f, 0.15f, 0.20f),
+            new Color(0.10f, 0.85f, 0.95f), badge: "popular");
+        Shoe("shoes_white_violet", "item_shoes_white_violet", 380,
+            new Color(0.94f, 0.94f, 0.96f),
             new Color(0.52f, 0.30f, 0.85f),
-            new Color(0.14f, 0.12f, 0.20f),
-            new Color(0.10f, 0.85f, 0.80f));
-        Shoe("shoes_gold", "item_shoes_gold", 25,
-            new Color(0.92f, 0.68f, 0.20f),
-            new Color(0.98f, 0.95f, 0.88f),
-            new Color(0.62f, 0.16f, 0.14f),
-            currency: "gems", badge: "best_value");
-        Shoe("shoes_white", "item_shoes_white", 240,
-            new Color(0.94f, 0.94f, 0.92f),
-            new Color(0.82f, 0.24f, 0.20f),
-            new Color(0.16f, 0.38f, 0.72f));
-        Shoe("shoes_black", "item_shoes_black", 280,
-            new Color(0.09f, 0.09f, 0.11f),
-            new Color(0.20f, 0.20f, 0.24f),
-            new Color(0.88f, 0.20f, 0.16f));
-        Shoe("shoes_blue", "item_shoes_blue", 260,
-            new Color(0.14f, 0.42f, 0.82f),
-            new Color(0.95f, 0.97f, 0.98f),
-            new Color(0.10f, 0.85f, 0.80f));
-        Shoe("shoes_orange", "item_shoes_orange", 260,
+            new Color(0.70f, 0.45f, 0.95f));
+        Shoe("shoes_orange_future", "item_shoes_orange_future", 400,
             new Color(0.92f, 0.48f, 0.12f),
-            new Color(0.14f, 0.12f, 0.14f),
-            new Color(0.98f, 0.85f, 0.25f));
-        Shoe("shoes_pink", "item_shoes_pink", 260,
-            new Color(0.92f, 0.52f, 0.66f),
-            new Color(0.98f, 0.95f, 0.94f),
-            new Color(0.52f, 0.30f, 0.85f));
-        Shoe("shoes_green", "item_shoes_green", 280,
-            new Color(0.30f, 0.78f, 0.28f),
-            new Color(0.12f, 0.14f, 0.12f),
-            new Color(0.95f, 0.95f, 0.90f));
-        Shoe("shoes_silver", "item_shoes_silver", 18,
-            new Color(0.78f, 0.80f, 0.84f),
-            new Color(0.16f, 0.38f, 0.72f),
-            new Color(0.95f, 0.72f, 0.25f), currency: "gems");
-        Shoe("shoes_glow_cyan", "item_shoes_glow", 30,
-            new Color(0.07f, 0.09f, 0.12f),
-            new Color(0f, 0.82f, 0.98f),
-            new Color(0f, 0.88f, 1f), currency: "gems",
-            glow: true, badge: "featured");
+            new Color(0.12f, 0.12f, 0.14f),
+            new Color(0.98f, 0.70f, 0.20f));
+        Shoe("shoes_red_tactical", "item_shoes_red_tactical", 420,
+            new Color(0.80f, 0.18f, 0.16f),
+            new Color(0.12f, 0.12f, 0.14f),
+            new Color(0.95f, 0.80f, 0.30f), badge: "featured");
+        Shoe("shoes_teal_khmer", "item_shoes_teal_khmer", 30,
+            new Color(0.08f, 0.62f, 0.60f),
+            new Color(0.95f, 0.72f, 0.25f),
+            new Color(0.98f, 0.82f, 0.35f),
+            currency: "gems", badge: "best_value");
         // Wave-3 gun skins (new Guns tab, slot "gun", 8): the
         // equipped skin recolours held + loot guns (GunSkins).
-        GunSkinItem(GunSkins.ById("gun_default"), 0);
-        GunSkinItem(GunSkins.ById("gun_desert"), 350);
-        GunSkinItem(GunSkins.ById("gun_jungle"), 400);
-        GunSkinItem(GunSkins.ById("gun_crimson"), 450);
-        GunSkinItem(GunSkins.ById("gun_gold"), 40,
-            currency: "gems", badge: "best_value");
-        GunSkinItem(GunSkins.ById("gun_violet"), 500,
+        // Neang 2026-12-16: old gun pictures deleted from shop;
+        // only his 7 new guns remain.
+        GunSkinItem(GunSkins.ById("gun_orange_rifle"), 550);
+        GunSkinItem(GunSkins.ById("gun_red_shotgun"), 600);
+        GunSkinItem(GunSkins.ById("gun_teal_smg"), 650,
             badge: "popular");
-        GunSkinItem(GunSkins.ById("gun_teal"), 450);
-        GunSkinItem(GunSkins.ById("gun_neon"), 60,
+        GunSkinItem(GunSkins.ById("gun_violet_rifle"), 700);
+        GunSkinItem(GunSkins.ById("gun_blue_sniper"), 800);
+        GunSkinItem(GunSkins.ById("gun_dragon_sniper"), 80,
             currency: "gems", badge: "featured");
+        GunSkinItem(GunSkins.ById("gun_khmer_rifle"), 90,
+            currency: "gems", badge: "best_value");
     }
 
     void BuildShopPanel()
@@ -2755,14 +2731,32 @@ public class MenuUI : MonoBehaviour
             StyleRounded(card,
                 Color.Lerp(item.Tint, Color.black, 0.42f),
                 Color.Lerp(item.Tint, Color.black, 0.70f), SoftTrim);
-            var icon = MakeRealIcon(card.gameObject, item.Icon,
-                new Vector2(0f, 30f), 84f);
-            var iconImg = icon.GetComponent<Image>();
-            if (iconImg != null && item.Slot != "pack")
-                iconImg.color = Color.Lerp(Color.white, item.Tint,
-                    item.Slot == "gun" ? 0.60f
-                    : item.Slot == "hat" || item.Slot == "hair" ||
-                    item.Slot == "pants" ? 0.45f : 0.35f);
+            var picTex = string.IsNullOrEmpty(item.Picture)
+                ? null : Resources.Load<Texture2D>(item.Picture);
+            GameObject icon;
+            if (picTex != null)
+            {
+                icon = MakePanel(card.gameObject, "GunPicture",
+                    Color.white, new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, 30f), new Vector2(190f, 78f));
+                var pi = icon.GetComponent<Image>();
+                pi.sprite = Sprite.Create(picTex,
+                    new Rect(0, 0, picTex.width, picTex.height),
+                    new Vector2(0.5f, 0.5f), 100f);
+                pi.preserveAspect = true;
+                pi.raycastTarget = false;
+            }
+            else
+            {
+                icon = MakeRealIcon(card.gameObject, item.Icon,
+                    new Vector2(0f, 30f), 84f);
+                var iconImg = icon.GetComponent<Image>();
+                if (iconImg != null && item.Slot != "pack")
+                    iconImg.color = Color.Lerp(Color.white, item.Tint,
+                        item.Slot == "gun" ? 0.60f
+                        : item.Slot == "hat" || item.Slot == "hair" ||
+                        item.Slot == "pants" ? 0.45f : 0.35f);
+            }
             MakeLocalizedLabel(card.gameObject, "ShopItemName", item.Key,
                 19, Color.white, new Vector2(0.5f, 0.5f),
                 new Vector2(0f, -26f), new Vector2(198f, 38f), 27f);
@@ -3199,14 +3193,32 @@ public class MenuUI : MonoBehaviour
             // Swap the preview picture for the selected item.
             var parent = shopDetailIcon.transform.parent;
             Destroy(shopDetailIcon);
-            shopDetailIcon = MakeRealIcon(parent.gameObject, sel.Icon,
-                new Vector2(355f, 48f), 190f);
-            var img = shopDetailIcon.GetComponent<Image>();
-            if (img != null && sel.Slot != "pack")
-                img.color = Color.Lerp(Color.white, sel.Tint,
-                    sel.Slot == "gun" ? 0.60f
-                    : sel.Slot == "hat" || sel.Slot == "hair" ||
-                    sel.Slot == "pants" ? 0.45f : 0.35f);
+            var selPic = string.IsNullOrEmpty(sel.Picture)
+                ? null : Resources.Load<Texture2D>(sel.Picture);
+            if (selPic != null)
+            {
+                shopDetailIcon = MakePanel(parent.gameObject,
+                    "GunDetailPicture", Color.white,
+                    new Vector2(0.5f, 0.5f), new Vector2(355f, 48f),
+                    new Vector2(310f, 150f));
+                var pi = shopDetailIcon.GetComponent<Image>();
+                pi.sprite = Sprite.Create(selPic,
+                    new Rect(0, 0, selPic.width, selPic.height),
+                    new Vector2(0.5f, 0.5f), 100f);
+                pi.preserveAspect = true;
+                pi.raycastTarget = false;
+            }
+            else
+            {
+                shopDetailIcon = MakeRealIcon(parent.gameObject,
+                    sel.Icon, new Vector2(355f, 48f), 190f);
+                var img = shopDetailIcon.GetComponent<Image>();
+                if (img != null && sel.Slot != "pack")
+                    img.color = Color.Lerp(Color.white, sel.Tint,
+                        sel.Slot == "gun" ? 0.60f
+                        : sel.Slot == "hat" || sel.Slot == "hair" ||
+                        sel.Slot == "pants" ? 0.45f : 0.35f);
+            }
             shopDetailIcon.SetActive(shopTab != "free");
         }
         shopDetailName?.SetKey(sel.Key);
@@ -4259,12 +4271,14 @@ public class MenuUI : MonoBehaviour
         // unchanged). Other heroes keep their 3D lobby model.
         var oldPic = lobbyStage.transform.Find("Bot20LobbyPicture");
         if (oldPic != null) DestroyImmediate(oldPic.gameObject);
-        if (data.characterName == "Bot20")
+        // All 4 heroes: realistic full-body picture centre-stage
+        // (Neang 2026-12-16: Bots 8/9/10 pictures, names kept).
         {
+
             // Fully deactivate: renderer.enabled=false alone left
             // the 3D model visible in front of the picture.
             lobbyHero.SetActive(false);
-            var picTex = Resources.Load<Texture2D>("hero_bot20_full");
+            var picTex = Resources.Load<Texture2D>("hero_" + data.characterName.ToLowerInvariant() + "_full");
             if (picTex != null)
             {
                 var quad = new GameObject("Bot20LobbyPicture");
@@ -4272,7 +4286,7 @@ public class MenuUI : MonoBehaviour
                 quad.transform.localPosition = new Vector3(0f, 1.06f, 3.10f);
                 quad.transform.localRotation = Quaternion.identity;
                 quad.AddComponent<MeshFilter>().sharedMesh =
-                    MeshGen.Quad(0.96f, 2.12f); // 580x1280 cutout aspect
+                    MeshGen.Quad(2.12f * picTex.width / picTex.height, 2.12f);
                 var qr = quad.AddComponent<MeshRenderer>();
                 var template = Resources.Load<Material>("NZoneTransparent");
                 if (template != null)
@@ -4739,13 +4753,17 @@ public class MenuUI : MonoBehaviour
         if (HUD.Instance != null) HUD.Instance.RefreshLanguage();
     }
 
+    // Display name only (internal id stays Bot20 for saves).
+    static string DisplayName(string n) =>
+        n == "Bot20" ? "Toyfa" : n;
+
     void RefreshCharName()
     {
         if (charLabel == null || characterSelect == null || characterSelect.Selected == null)
             return;
         var d = characterSelect.Selected;
         string key = "char_" + d.characterName.ToLowerInvariant();
-        string english = d.characterName + "  •  " +
+        string english = DisplayName(d.characterName) + "  •  " +
             (d.gender == Gender.Male ? "Male" : "Female");
         charLabel.SetKey(key, english);
         RefreshProfile();
@@ -4830,7 +4848,7 @@ public class MenuUI : MonoBehaviour
         if (profileHeroLabel != null)
             profileHeroLabel.SetKey("char_" +
                 d.characterName.ToLowerInvariant(),
-                d.characterName + "  •  " +
+                DisplayName(d.characterName) + "  •  " +
                 (d.gender == Gender.Male ? "Male" : "Female"));
     }
 

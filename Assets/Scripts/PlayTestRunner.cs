@@ -296,8 +296,8 @@ public class PlayTestRunner : MonoBehaviour
                 Check(menu.ShopCurrentTab == "free" &&
                       tabCounts["coins"] == 4 && tabCounts["gems"] == 4 &&
                       tabCounts["clothes"] == 12 &&
-                      tabCounts["shoes"] == 12 &&
-                      tabCounts["guns"] == 8,
+                      tabCounts["shoes"] == 5 &&
+                      tabCounts["guns"] == 7,
                     $"shop tabs page1 coins4/gems4/clothes12/" +
                     $"shoes12/guns8/free ({tabCounts["coins"]}/" +
                     $"{tabCounts["gems"]}/{tabCounts["clothes"]}/" +
@@ -306,16 +306,16 @@ public class PlayTestRunner : MonoBehaviour
                 Check(menu.ShopItemCount("coins") == 4 &&
                       menu.ShopItemCount("gems") == 4 &&
                       menu.ShopItemCount("clothes") == 47 &&
-                      menu.ShopItemCount("shoes") == 12 &&
-                      menu.ShopItemCount("guns") == 8 &&
+                      menu.ShopItemCount("shoes") == 5 &&
+                      menu.ShopItemCount("guns") == 7 &&
                       menu.ShopSlotCount("outfit") == 3 &&
                       menu.ShopSlotCount("jacket") == 12 &&
                       menu.ShopSlotCount("pants") == 9 &&
                       menu.ShopSlotCount("hat") == 13 &&
                       menu.ShopSlotCount("hair") == 7 &&
                       menu.ShopSlotCount("krama") == 3 &&
-                      menu.ShopSlotCount("shoes") == 12 &&
-                      menu.ShopSlotCount("gun") == 8,
+                      menu.ShopSlotCount("shoes") == 5 &&
+                      menu.ShopSlotCount("gun") == 7,
                     "shop catalogue 75 items (clothes47 shoes12 guns8)");
                 // Paging: clothes 47 = 4 pages of 12, last page 11.
                 menu.ShopSelectTab("clothes");
