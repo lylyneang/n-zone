@@ -54,6 +54,7 @@ public class PlayTestRunner : MonoBehaviour
     float playerAnimTimeAtStart = -1f;
     float lobbyAnimTimeAtStart = -1f;
     int lobbyPanelStep;
+    bool shootCaptured;
     float[] botAnimTimesAtStart;
     Vector3 hudMoveStart;
     int hudAmmoBefore;
@@ -967,6 +968,8 @@ public class PlayTestRunner : MonoBehaviour
                         "/home/hatch/workspace/nzone-lobby-social.png");
                     CaptureLobbyComplete(
                         "/home/hatch/workspace/nzone-lobby-hero-glow.png");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-lobby-hero-light.png");
                     menu.OpenLobbyPanel("invite");
                     menu.SelectSocialTab("mail");
                     CaptureLobbyComplete(
@@ -1181,6 +1184,7 @@ public class PlayTestRunner : MonoBehaviour
             if (hasGraphics)
             {
                 // Tour the new lobby panels for screenshots, then Play.
+                if (menu != null) { menu.SelectHero(0); menu.SetLobbyTimeForTest(3.30f); }
                 phase = 5;
                 phaseT = 0f;
                 lobbyPanelStep = 0;
@@ -1195,6 +1199,12 @@ public class PlayTestRunner : MonoBehaviour
                 phase = 1;
                 phaseT = 0f;
             }
+        }
+        else if (phase == 5 && !shootCaptured)
+        {
+            shootCaptured = true;
+            if (hasGraphics) CaptureLobbyComplete(
+                "/home/hatch/workspace/nzone-lobby-hero-shoot.png");
         }
         else if (phase == 5 && phaseT > 0.45f)
         {

@@ -63,6 +63,7 @@ public class MenuUI : MonoBehaviour
     public string VibrateLabelKey =>
         vibrateLabels.Count > 0 ? vibrateLabels[0].Key : "";
     public bool LobbyReady { get; private set; }
+    public void SetLobbyTimeForTest(float t) { lobbyTime = t; }
     public string LobbyHeroName { get; private set; } = "";
     public bool LobbyBackdropPresent =>
         lobbyStage != null &&
@@ -147,6 +148,22 @@ public class MenuUI : MonoBehaviour
     Material lobbyGlowMat;
     Material lobbyHaloMat;
     Material lobbyMuzzleMat;
+    // Hero-attached light (Neang correction 2026-12-16): rim
+    // silhouette + highlight sweep ON the hero, contact shadow.
+    Transform lobbyRim;
+    Material lobbyRimMat;
+    Transform lobbySweep;
+    Material lobbySweepMat;
+    Transform lobbyShadow;
+    Material lobbyShadowMat;
+    Texture2D lobbyPicTex;
+    float lobbyPicW = 1f;
+    // Layered gun overlay: hand holds gun, raises + shoots.
+    Transform lobbyGunPivot;
+    Material lobbyGunMat;
+    Material lobbyFlashMat;
+    Transform lobbyShell;
+    Material lobbyShellMat;
     Transform lobbyRing;
     Transform lobbyRing2;
     float heroSwitchT = 1f;
@@ -526,56 +543,137 @@ public class MenuUI : MonoBehaviour
                 heroSwitchT = Mathf.Min(1f,
                     heroSwitchT + Time.unscaledDeltaTime * 2.6f);
                 float ease = 1f - Mathf.Pow(1f - heroSwitchT, 3f);
-                float bob = Mathf.Sin(lobbyTime * 1.6f) * 0.035f;
-                // Raise-gun cycle («ចលនាលើកកាំភ្លើង», 4.2 s):
-                // picture hero cannot move arm alone, so whole
-                // hero lifts + tilts gun-side up + muzzle glow.
-                float cyc = lobbyTime % 4.2f;
-                float raise = cyc < 1.0f ? 0f
-                    : cyc < 1.6f ? Mathf.SmoothStep(0f, 1f, (cyc - 1.0f) / 0.6f)
-                    : cyc < 2.6f ? 1f
-                    : cyc < 3.2f ? 1f - Mathf.SmoothStep(0f, 1f, (cyc - 2.6f) / 0.6f)
-                    : 0f;
-                lobbyPic.localPosition = new Vector3(
-                    (1f - ease) * 0.55f - raise * 0.04f,
-                    1.06f + bob + raise * 0.07f, 3.10f);
-                lobbyPic.localRotation = Quaternion.Euler(
-                    0f, 0f, raise * 6f);
+                // Human idle (Neang: like a real person): slow
+                // breathing ~4 s, weight-shift sway, micro
+                // body movement. Cutout is one picture, so this
+                // is layered transform motion, not joint anim.
+                float breath = Mathf.Sin(lobbyTime * 1.57f);
+                float sway = Mathf.Sin(lobbyTime * 0.45f);
+                float micro = Mathf.Sin(lobbyTime * 0.9f + 1.3f);
+                // Raise-gun cycle 5.5 s, natural timing:
+                // anticipation dip, smooth raise, hold with
+                // micro tremor, slower lower.
+                float cyc = lobbyTime % 5.5f;
+                float raise;
+                if (cyc < 1.4f) raise = 0f;
+                else if (cyc < 1.7f)
+                    raise = -0.12f * Mathf.Sin((cyc - 1.4f) / 0.3f * Mathf.PI);
+                else if (cyc < 2.6f)
+                {
+                    float t = (cyc - 1.7f) / 0.9f;
+                    raise = t * t * (3f - 2f * t);
+                }
+                else if (cyc < 4.0f)
+                    raise = 1f + Mathf.Sin(lobbyTime * 7f) * 0.008f;
+                else if (cyc < 5.1f)
+                {
+                    float t = (cyc - 4.0f) / 1.1f;
+                    raise = 1f - t * t * (3f - 2f * t);
+                }
+                else raise = 0f;
+                float hx = (1f - ease) * 0.55f + sway * 0.022f
+                    - raise * 0.035f;
+                float hy = 1.06f + breath * 0.012f + raise * 0.065f;
+                lobbyPic.localPosition = new Vector3(hx, hy, 3.10f);
+                lobbyPic.localRotation = Quaternion.Euler(0f,
+                    sway * 1.2f, sway * 0.7f + micro * 0.25f + raise * 5f);
                 if (lobbyMuzzleMat != null)
                     lobbyMuzzleMat.color = new Color(1f, 0.85f, 0.45f,
-                        raise * (0.55f + pulse * 0.35f));
-                float breathe = 1f + Mathf.Sin(lobbyTime * 1.6f) * 0.012f
-                    + raise * 0.03f;
-                float sc = breathe * (0.82f + 0.18f * ease);
-                lobbyPic.localScale = new Vector3(sc, sc, 1f);
+                        Mathf.Max(0f, raise) * (0.45f + pulse * 0.3f));
+                // Breathing chest: taller + slightly narrower
+                // on inhale, like a real torso.
+                float sc = (0.82f + 0.18f * ease)
+                    * (1f + Mathf.Max(0f, raise) * 0.025f);
+                lobbyPic.localScale = new Vector3(
+                    sc * (1f - breath * 0.006f),
+                    sc * (1f + breath * 0.010f), 1f);
                 if (lobbyPicMat != null)
                     lobbyPicMat.color = new Color(1f, 1f, 1f, ease);
+                // Rim light follows hero with slight lag (depth).
+                if (lobbyRim != null)
+                {
+                    lobbyRim.localPosition = new Vector3(
+                        hx + sway * 0.010f, hy + 0.008f, 3.13f);
+                    lobbyRim.localRotation = lobbyPic.localRotation;
+                    float rs = sc * 1.025f;
+                    lobbyRim.localScale = new Vector3(
+                        rs * (1f - breath * 0.006f),
+                        rs * (1f + breath * 0.010f), 1f);
+                    if (lobbyRimMat != null)
+                        lobbyRimMat.color = new Color(1.4f, 2.6f, 3.0f,
+                            ease * (0.35f + pulse * 0.18f
+                                + Mathf.Max(0f, raise) * 0.15f));
+                }
+                // Highlight sweep across the body every ~6 s.
+                if (lobbySweep != null)
+                {
+                    float st = (lobbyTime % 6f) / 6f;
+                    float sx = Mathf.Lerp(-0.75f, 0.75f, st);
+                    lobbySweep.localPosition =
+                        new Vector3(hx + sx, hy, 3.04f);
+                    if (lobbySweepMat != null)
+                        lobbySweepMat.color = new Color(0.75f, 0.95f, 1f,
+                            ease * 0.20f * Mathf.Sin(st * Mathf.PI));
+                }
+                // Contact shadow shrinks as hero lifts.
+                if (lobbyShadow != null)
+                {
+                    float lift = Mathf.Max(0f, raise);
+                    lobbyShadow.localPosition =
+                        new Vector3(hx, 0.045f, 3.06f);
+                    lobbyShadow.localScale = Vector3.one
+                        * (1f - lift * 0.12f);
+                    if (lobbyShadowMat != null)
+                        lobbyShadowMat.color = new Color(0f, 0f, 0.05f,
+                            ease * (0.55f - lift * 0.15f));
+                }
+                // Gun overlay: shoulder pivot raises the gun,
+                // fires 3 shots in the hold (flash, recoil
+                // kick, shell eject), then lowers.
+                if (lobbyGunPivot != null)
+                {
+                    float r01 = Mathf.Clamp01(raise);
+                    float shot = 0f;
+                    foreach (float st0 in new[] { 2.85f, 3.25f, 3.65f })
+                    {
+                        float dt = cyc - st0;
+                        if (dt >= 0f && dt < 0.22f)
+                            shot = Mathf.Max(shot, 1f - dt / 0.22f);
+                    }
+                    lobbyGunPivot.localPosition = new Vector3(
+                        hx + 0.20f - shot * 0.035f,
+                        hy - 0.02f + r01 * 0.30f + shot * 0.012f, 3.03f);
+                    lobbyGunPivot.localRotation = Quaternion.Euler(
+                        0f, 0f, Mathf.Lerp(-52f, -4f, r01)
+                        + shot * 4f + sway * 0.7f);
+                    if (lobbyGunMat != null)
+                        lobbyGunMat.color = new Color(1f, 1f, 1f,
+                            0f); // overlay hidden: hand cannot move in cutout
+                    if (lobbyFlashMat != null)
+                        lobbyFlashMat.color = new Color(1f, 0.75f, 0.3f,
+                            shot * 0.95f);
+                    if (lobbyShell != null)
+                    {
+                        float dt = cyc - 3.25f;
+                        bool flying = dt >= 0f && dt < 0.55f;
+                        lobbyShell.localPosition = new Vector3(
+                            hx + 0.30f + dt * 0.55f,
+                            hy + 0.40f + dt * 0.75f - dt * dt * 2.4f,
+                            3.02f);
+                        lobbyShell.localRotation = Quaternion.Euler(
+                            0f, 0f, dt * 540f);
+                        if (lobbyShellMat != null)
+                            lobbyShellMat.color = new Color(1f, 0.8f, 0.3f,
+                                flying ? 1f : 0f);
+                    }
+                }
             }
-            if (lobbyGlowMat != null)
-                lobbyGlowMat.color = new Color(0.35f, 0.85f, 1f,
-                    0.42f + pulse * 0.26f);
-            if (lobbyHaloMat != null)
-                lobbyHaloMat.color = new Color(0.62f, 0.35f, 1f,
-                    0.26f + (1f - pulse) * 0.18f);
             if (lobbyRing != null)
                 lobbyRing.localRotation =
                     Quaternion.Euler(0f, lobbyTime * 36f, 0f);
             if (lobbyRing2 != null)
                 lobbyRing2.localRotation =
                     Quaternion.Euler(0f, -lobbyTime * 24f, 0f);
-            for (int i = 0; i < lobbySparkles.Count; i++)
-            {
-                if (lobbySparkles[i] == null) continue;
-                Vector3 b = lobbySparkleBase[i];
-                float rise = (lobbyTime * 0.14f + i * 0.37f) % 1f;
-                lobbySparkles[i].localPosition = b + new Vector3(
-                    Mathf.Sin(lobbyTime * 1.3f + i * 2.1f) * 0.08f,
-                    rise * 1.5f, 0f);
-                float tw = 0.6f + 0.4f * Mathf.Sin(
-                    lobbyTime * 3.4f + i * 1.9f);
-                lobbySparkles[i].localScale =
-                    Vector3.one * tw * (1f - rise * 0.5f);
-            }
             // Drifting golden motes (fireflies/dust) around the hero.
             for (int i = 0; i < lobbyMotes.Count; i++)
             {
@@ -4946,6 +5044,8 @@ public class MenuUI : MonoBehaviour
                 qr.receiveShadows = false;
                 lobbyPic = quad.transform;
                 lobbyPicMat = qr.sharedMaterial;
+                lobbyPicTex = picTex;
+                lobbyPicW = 2.12f * picTex.width / picTex.height;
                 heroSwitchT = 0f; // pop-in on hero switch
             }
         }
@@ -4956,14 +5056,17 @@ public class MenuUI : MonoBehaviour
             lobbyHeroDriver.animator.SetFloat("Speed", 0f); // AimIdle
     }
 
-    // Light around centre hero: cyan core glow + purple halo
-    // behind picture, two rotating neon rings at feet, rising
-    // sparkles. Unlit transparent quads only (phone-cheap).
+    // Light ON the hero (Neang correction 2026-12-16: not in
+    // the background): rim silhouette following the cutout
+    // shape, a soft highlight sweep across the body, contact
+    // shadow under the feet. No background halo/glow/sparkles.
     void BuildHeroLight()
     {
         if (lobbyStage == null) return;
         foreach (string n in new[] { "HeroGlow", "HeroHalo",
-                 "HeroRing", "HeroRing2", "HeroMuzzleGlow" })
+                 "HeroRing", "HeroRing2", "HeroMuzzleGlow",
+                 "HeroRim", "HeroSweep", "HeroShadow",
+                 "HeroGunPivot", "HeroShell" })
         {
             var old = lobbyStage.transform.Find(n);
             if (old != null) DestroyImmediate(old.gameObject);
@@ -4972,20 +5075,52 @@ public class MenuUI : MonoBehaviour
             if (sp != null) DestroyImmediate(sp.gameObject);
         lobbySparkles.Clear();
         lobbySparkleBase.Clear();
-        var halo = LobbyPart("HeroHalo", MeshGen.Quad(3.6f, 3.6f),
-            new Vector3(0f, 1.15f, 3.42f), Vector3.one, "sunGlow",
-            new Color(0.62f, 0.35f, 1f, 0.35f),
+        lobbyGlowMat = null;
+        lobbyHaloMat = null;
+        // Rim: same cutout texture, slightly larger, cyan tint,
+        // just behind the hero -> edge light follows silhouette.
+        if (lobbyPicTex != null)
+        {
+            var rim = new GameObject("HeroRim");
+            rim.transform.SetParent(lobbyStage.transform, false);
+            rim.transform.localPosition = new Vector3(0f, 1.06f, 3.13f);
+            rim.AddComponent<MeshFilter>().sharedMesh =
+                MeshGen.Quad(lobbyPicW, 2.12f);
+            var rr = rim.AddComponent<MeshRenderer>();
+            var template = Resources.Load<Material>("NZoneTransparent");
+            if (template != null)
+            {
+                var mat = new Material(template)
+                    { name = "HeroRimMat",
+                      color = new Color(0.35f, 0.9f, 1f, 0.55f) };
+                mat.mainTexture = lobbyPicTex;
+                rr.sharedMaterial = mat;
+                lobbyRimMat = mat;
+            }
+            rr.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            rr.receiveShadows = false;
+            lobbyRim = rim.transform;
+        }
+        // Highlight sweep: narrow soft light band passing over
+        // the hero body (in front of the cutout).
+        var sweep = LobbyPart("HeroSweep", MeshGen.Quad(0.55f, 2.3f),
+            new Vector3(-0.7f, 1.06f, 3.04f), Vector3.one, "sunGlow",
+            new Color(0.75f, 0.95f, 1f, 0f),
+            NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 12f));
+        var sr = sweep.GetComponent<MeshRenderer>();
+        sr.sharedMaterial = new Material(sr.sharedMaterial);
+        lobbySweepMat = sr.sharedMaterial;
+        lobbySweep = sweep.transform;
+        // Contact shadow: dark soft ellipse at the feet.
+        var shadow = LobbyPart("HeroShadow", MeshGen.Quad(1.15f, 0.30f),
+            new Vector3(0f, 0.045f, 3.06f), Vector3.one, "sunGlow",
+            new Color(0f, 0f, 0.05f, 0.55f),
             NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
-        var hr = halo.GetComponent<MeshRenderer>();
-        hr.sharedMaterial = new Material(hr.sharedMaterial);
-        lobbyHaloMat = hr.sharedMaterial;
-        var glow = LobbyPart("HeroGlow", MeshGen.Quad(2.5f, 2.5f),
-            new Vector3(0f, 1.10f, 3.32f), Vector3.one, "sunGlow",
-            new Color(0.35f, 0.85f, 1f, 0.45f),
-            NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
-        var gr = glow.GetComponent<MeshRenderer>();
-        gr.sharedMaterial = new Material(gr.sharedMaterial);
-        lobbyGlowMat = gr.sharedMaterial;
+        var shr = shadow.GetComponent<MeshRenderer>();
+        shr.sharedMaterial = new Material(shr.sharedMaterial);
+        lobbyShadowMat = shr.sharedMaterial;
+        lobbyShadow = shadow.transform;
         var muzzle = LobbyPart("HeroMuzzleGlow",
             MeshGen.Quad(0.85f, 0.85f),
             new Vector3(0.58f, 0.95f, 3.02f), Vector3.one, "sunGlow",
@@ -4994,31 +5129,69 @@ public class MenuUI : MonoBehaviour
         var mr = muzzle.GetComponent<MeshRenderer>();
         mr.sharedMaterial = new Material(mr.sharedMaterial);
         lobbyMuzzleMat = mr.sharedMaterial;
+        // Gun overlay pivoting at the shoulder: raises with
+        // the hero, muzzle flash + recoil + shell when firing.
+        var pivot = new GameObject("HeroGunPivot");
+        pivot.transform.SetParent(lobbyStage.transform, false);
+        pivot.transform.localPosition = new Vector3(0.16f, 1.42f, 3.03f);
+        lobbyGunPivot = pivot.transform;
+        var gunTex = Resources.Load<Texture2D>("GunCards/gun_orange_rifle");
+        if (gunTex != null)
+        {
+            var gun = new GameObject("HeroGun");
+            gun.transform.SetParent(pivot.transform, false);
+            gun.transform.localPosition = new Vector3(0.34f, 0f, 0f);
+            gun.AddComponent<MeshFilter>().sharedMesh =
+                MeshGen.Quad(0.85f, 0.85f * gunTex.height / gunTex.width);
+            var grr = gun.AddComponent<MeshRenderer>();
+            var template = Resources.Load<Material>("NZoneTransparent");
+            if (template != null)
+            {
+                var mat = new Material(template)
+                    { name = "HeroGunMat",
+                      color = new Color(1f, 1f, 1f, 0f) };
+                mat.mainTexture = gunTex;
+                grr.sharedMaterial = mat;
+                lobbyGunMat = mat;
+            }
+            grr.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            grr.receiveShadows = false;
+            // Muzzle flash at barrel tip.
+            var flash = new GameObject("HeroFlash");
+            flash.transform.SetParent(pivot.transform, false);
+            flash.transform.localPosition = new Vector3(0.28f, -0.34f, -0.01f);
+            flash.AddComponent<MeshFilter>().sharedMesh =
+                MeshGen.Quad(0.42f, 0.42f);
+            var fr = flash.AddComponent<MeshRenderer>();
+            NZoneMaterials.Apply(flash, "sunGlow",
+                new Color(1f, 0.75f, 0.3f, 0f), Vector2.one,
+                NZMatKind.Transparent, 1f);
+            fr.sharedMaterial = new Material(fr.sharedMaterial);
+            lobbyFlashMat = fr.sharedMaterial;
+            fr.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            fr.receiveShadows = false;
+        }
+        // Ejected shell casing.
+        var shell = LobbyPart("HeroShell", MeshGen.Quad(0.045f, 0.02f),
+            new Vector3(0.3f, 1.45f, 3.02f), Vector3.one, "fabric",
+            new Color(1f, 0.8f, 0.3f, 0f),
+            NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
+        var shr2 = shell.GetComponent<MeshRenderer>();
+        shr2.sharedMaterial = new Material(shr2.sharedMaterial);
+        lobbyShellMat = shr2.sharedMaterial;
+        lobbyShell = shell.transform;
         var ring = LobbyPart("HeroRing",
             MeshGen.Torus(0.85f, 0.035f),
             new Vector3(0f, 0.07f, 3.10f), Vector3.one, "fabric",
-            new Color(0.35f, 1.15f, 1.30f));
+            new Color(0.30f, 0.85f, 1.0f));
         lobbyRing = ring.transform;
         var ring2 = LobbyPart("HeroRing2",
             MeshGen.Torus(1.08f, 0.022f),
             new Vector3(0f, 0.05f, 3.10f), Vector3.one, "fabric",
-            new Color(0.85f, 0.45f, 1.25f));
+            new Color(0.65f, 0.35f, 0.95f));
         lobbyRing2 = ring2.transform;
-        var rng = new System.Random(20261216);
-        for (int i = 0; i < 18; i++)
-        {
-            Vector3 sp = new Vector3(
-                (float)(rng.NextDouble() * 1.9 - 0.95),
-                0.15f + (float)rng.NextDouble() * 0.5f,
-                2.85f + (float)rng.NextDouble() * 0.35f);
-            var spark = LobbyPart("HeroSparkle",
-                MeshGen.Quad(0.07f, 0.07f), sp, Vector3.one, "sunGlow",
-                i % 2 == 0 ? new Color(0.55f, 0.95f, 1f, 0.9f)
-                           : new Color(0.85f, 0.60f, 1f, 0.9f),
-                NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
-            lobbySparkles.Add(spark.transform);
-            lobbySparkleBase.Add(sp);
-        }
     }
 
     GameObject LobbyPart(string name, Mesh mesh, Vector3 pos, Vector3 scale,
