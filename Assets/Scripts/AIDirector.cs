@@ -297,11 +297,13 @@ public class AIDirector : MonoBehaviour
             case DirectorState.EaseOff:
                 if (difficulty == Difficulty.Easy)       { accuracy = 0.80f; reaction = 1.20f; aggression = 0.90f; }
                 else if (difficulty == Difficulty.Hard)  { accuracy = 0.65f; reaction = 1.35f; aggression = 0.82f; }
+                else if (difficulty == Difficulty.ProPlus) { accuracy = 0.72f; reaction = 1.25f; aggression = 0.90f; }
                 else                                     { accuracy = 0.72f; reaction = 1.30f; aggression = 0.85f; }
                 break;
             case DirectorState.PushHard:
                 if (difficulty == Difficulty.Easy)       { accuracy = 1.15f; reaction = 0.90f; aggression = 1.07f; }
                 else if (difficulty == Difficulty.Hard)  { accuracy = 1.45f; reaction = 0.75f; aggression = 1.15f; }
+                else if (difficulty == Difficulty.ProPlus) { accuracy = 1.55f; reaction = 0.68f; aggression = 1.22f; }
                 else                                     { accuracy = 1.30f; reaction = 0.82f; aggression = 1.12f; }
                 break;
             default: // Neutral

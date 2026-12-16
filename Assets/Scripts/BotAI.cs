@@ -66,12 +66,12 @@ public class BotAI : MonoBehaviour
     // Expected Normal AR time-to-kill at 15 m: ~4.5 s of
     // continuous exposure + 1.5 s reaction; Easy ~11 s; Hard ~2 s.
     public static float BotDamageScaleFor(int skill) =>
-        skill == 1 ? 0.35f : skill == 2 ? 0.50f : 0.65f;
+        skill == 1 ? 0.35f : skill == 2 ? 0.50f : skill == 3 ? 0.65f : 0.78f;
     public static float BotMissChanceFor(int skill, float dist) =>
-        Mathf.Clamp((skill == 1 ? 0.65f : skill == 2 ? 0.50f : 0.32f) +
+        Mathf.Clamp((skill == 1 ? 0.65f : skill == 2 ? 0.50f : skill == 3 ? 0.32f : 0.20f) +
                     Mathf.Clamp01(dist / 60f) * 0.25f, MissFloor, 0.90f);
     public static float BotBurstDutyFor(int skill) =>
-        skill == 1 ? 0.35f : skill == 2 ? 0.42f : 0.52f;
+        skill == 1 ? 0.35f : skill == 2 ? 0.42f : skill == 3 ? 0.52f : 0.64f;
     int burstShotsLeft;
     float burstPauseUntil;
 
@@ -83,7 +83,7 @@ public class BotAI : MonoBehaviour
     float stateTimer;
     float healTimer;
     float seenTimer; // how long the player has been continuously visible
-    int skillLevel = 1; // 1 easy, 2 normal, 3 hard — set by GameManager difficulty
+    int skillLevel = 4; // 1 easy, 2 normal, 3 hard, 4 Pro Plus (default) — set by GameManager difficulty
 
     // Steering state.
     float speed = 5f;
@@ -95,6 +95,20 @@ public class BotAI : MonoBehaviour
     float sidestepTimer;
     Vector3 sidestepDir;
     float footstepTimer;
+    ZoneManager zone;
+    float hopTimer, hopPhase; // Pro Plus jump-strafe
+    Vector3 coverTarget; float coverUntil;
+    float grenadeAt, smokeAt, meleeAt, peekTimer, baseY;
+    bool revivedOnce; BotAI reviveTarget; float reviveTimer;
+    Vector3[] climbPath; int climbIdx;
+    bool ProPlus => skillLevel == 4;
+    // Known cover spots (cars, building, houses, market) for Pro Plus.
+    static readonly Vector3[] CoverSpots = {
+        new Vector3(52,0,-31), new Vector3(73,0,-50), new Vector3(64,0,-40),
+        new Vector3(9,0,-34), new Vector3(38,0,7), new Vector3(-52,0,-7),
+        new Vector3(-34,0,-104), new Vector3(16,0,58), new Vector3(-64,0,34),
+        new Vector3(0,0,-120), new Vector3(46,0,0), new Vector3(-46,0,0),
+        new Vector3(0,0,46), new Vector3(0,0,-46) };
     const float MapBound = 185f; // map is 400x400, keep bots inside
 
     // Memory state (sightings only — see fairness note above).
@@ -357,13 +371,15 @@ public class BotAI : MonoBehaviour
     {
         personality = p;
         player = playerTransform;
-        skillLevel = difficulty == Difficulty.Easy ? 1 : difficulty == Difficulty.Normal ? 2 : 3;
+        skillLevel = difficulty == Difficulty.Easy ? 1 : difficulty == Difficulty.Normal ? 2 : difficulty == Difficulty.Hard ? 3 : 4;
         speed = personality == BotPersonality.Rusher ? 6.5f : 5f;
+        if (skillLevel == 4) speed *= 1.12f; // Pro Plus pace
         // Per-bot pace variation +-8% (deterministic, no RNG use).
         speedVariation = 0.92f + ((GetInstanceID() & 15) / 15f) * 0.16f;
         driver = GetComponentInChildren<HeroAnimatorDriver>();
         attackRange = personality == BotPersonality.Sniper ? 50f : 25f;
         sightRange = personality == BotPersonality.Sniper ? 60f : 40f;
+        if (skillLevel == 4) { attackRange *= 1.15f; sightRange *= 1.15f; }
         hasTarget = false;
         state = BotState.Looting;
         stateTimer = 0f;
@@ -436,13 +452,40 @@ public class BotAI : MonoBehaviour
         if (rushCount > 0 && Time.time - lastRushTime > PatternMemory) rushCount = 0;
 
         // Low HP: retreat and heal, like a real player would.
-        if (health.CurrentHealth < 30 && state != BotState.Retreating && state != BotState.Healing)
+        if (health.CurrentHealth < (skillLevel == 4 ? 42 : 30) && state != BotState.Retreating && state != BotState.Healing)
         {
             state = BotState.Retreating;
             stateTimer = 0f;
             hasTarget = false;
             searching = false;
         }
+
+        // Zone-aware (all difficulties, vital on Pro Plus): outside
+        // the safe zone or about to be caught by the shrink, run
+        // inside first — fighting/looting waits.
+        if (zone == null) zone = FindObjectOfType<ZoneManager>();
+        if (zone != null && zone.CurrentRadius < 175f)
+        {
+            float dz = Vector2.Distance(
+                new Vector2(transform.position.x, transform.position.z),
+                new Vector2(zone.Centre.x, zone.Centre.z));
+            float margin = zone.IsShrinking ? 14f : 4f;
+            if (dz > zone.CurrentRadius - margin)
+            {
+                Vector3 toCentre = zone.Centre - transform.position;
+                toCentre.y = 0f;
+                float runTo = Mathf.Max(4f, zone.CurrentRadius * 0.55f);
+                SetTarget(zone.Centre - toCentre.normalized *
+                          Mathf.Min(runTo, dz * 0.6f));
+                speedScale = 1.15f;
+                MoveTowardTarget(2f);
+                if (canSee && distToPlayer < EffectiveAttackRange)
+                    FireAtPlayer(distToPlayer);
+                return;
+            }
+        }
+
+        if (ProPlus && ExtraAbilities(canSee, distToPlayer)) return;
 
         stateTimer += Time.deltaTime;
         crouchTarget = 0f; proneTarget = 0f;
@@ -640,6 +683,64 @@ public class BotAI : MonoBehaviour
             }
         }
 
+        // Pro Plus weapon-range behaviour + peek + drop-shot.
+        if (ProPlus && weapon != null && weapon.Current != null)
+        {
+            var wt = weapon.Current.type;
+            if ((wt == WeaponType.Shotgun || wt == WeaponType.SMG) &&
+                distToPlayer > 11f)
+            { SetTarget(lastSeenPlayerPos); MoveTowardTarget(8f);
+              repositioned = true; }
+            else if ((wt == WeaponType.Sniper || wt == WeaponType.DMR) &&
+                     distToPlayer < 20f)
+            {
+                Vector3 back = transform.position - lastSeenPlayerPos;
+                back.y = 0f;
+                Step(back.normalized, faceMovement: false);
+                repositioned = true;
+            }
+            // Drop-shot: hit recently at close range -> go prone burst.
+            if (health.TimeSinceDamage < 0.8f && distToPlayer < 16f &&
+                Random.value < 0.03f)
+                proneTarget = 1f;
+            // Peek cycle at cover: crouch, rise, fire, crouch.
+            peekTimer -= Time.deltaTime;
+            if (peekTimer <= 0f) peekTimer = Random.Range(1.4f, 2.4f);
+            if (peekTimer > 0.9f && health.CurrentHealth < 70)
+                crouchTarget = 1f;
+        }
+
+        // Pro Plus: when hurt or reloading, break to nearest cover
+        // instead of standing in the open; jump-strafe in bursts.
+        if (skillLevel == 4 && !repositioned &&
+            (health.CurrentHealth < 55 ||
+             (weapon != null && weapon.IsReloading)))
+        {
+            if (Time.time > coverUntil)
+            {
+                float best = 1e9f;
+                foreach (var c in CoverSpots)
+                {
+                    float d = HorizontalDistance(transform.position, c);
+                    if (d < best) { best = d; coverTarget = c; }
+                }
+                coverUntil = Time.time + 2.5f;
+            }
+            if (HorizontalDistance(transform.position, coverTarget) > 2.2f)
+            {
+                SetTarget(coverTarget);
+                MoveTowardTarget(2.2f);
+                repositioned = true;
+            }
+            else crouchTarget = 1f;
+        }
+        if (skillLevel == 4 && distToPlayer < 18f)
+        {
+            hopTimer -= Time.deltaTime;
+            if (hopTimer <= 0f && Random.value < 0.5f)
+            { hopPhase = 0.001f; hopTimer = Random.Range(1.6f, 3.2f); }
+        }
+
         // Move-and-shoot (Lyly run-and-shoot): standing bots no
         // longer plant like statues while firing — short lateral
         // strafe bursts at combat pace, facing (and firing at)
@@ -741,10 +842,18 @@ public class BotAI : MonoBehaviour
             Vector3 away = pos - other.transform.position;
             away.y = 0f;
             float d = away.magnitude;
-            if (d > 0.01f && d < 1.2f)
-                pos += away / d * (1.2f - d) * 0.6f;
+            float sepR = ProPlus ? 2.4f : 1.2f;
+            if (d > 0.01f && d < sepR)
+                pos += away / d * (sepR - d) * 0.6f;
         }
-        pos.y = 0f; // flat ground everywhere on the Phnom map
+        // Pro Plus hop: brief jump arc while strafing/fighting.
+        if (hopPhase > 0f)
+        {
+            hopPhase += Time.deltaTime / 0.55f;
+            if (hopPhase >= 1f) hopPhase = 0f;
+        }
+        pos.y = baseY + (hopPhase > 0f
+            ? Mathf.Sin(hopPhase * Mathf.PI) * 0.85f : 0f);
         pos.x = Mathf.Clamp(pos.x, -MapBound, MapBound);
         pos.z = Mathf.Clamp(pos.z, -MapBound, MapBound);
         transform.position = pos;
@@ -859,7 +968,7 @@ public class BotAI : MonoBehaviour
         // Harder difficulty reacts faster, the director nudges it,
         // and a known rusher is anticipated slightly — but never
         // below the reaction floor.
-        float reaction = skillLevel == 1 ? 2.0f : skillLevel == 2 ? 1.5f : 1.0f;
+        float reaction = skillLevel == 1 ? 2.0f : skillLevel == 2 ? 1.5f : skillLevel == 3 ? 1.0f : 0.62f;
         reaction *= ReactionMult;
         if (AdaptedToRusher) reaction *= 0.85f;
         // Gentle opening: first 30 s bots react slower and miss
@@ -867,13 +976,13 @@ public class BotAI : MonoBehaviour
         bool earlyMatch = GameManager.Instance != null &&
                           GameManager.Instance.MatchTime < 30f;
         if (earlyMatch) reaction *= 1.4f;
-        reaction = Mathf.Max(ReactionFloor, reaction);
+        reaction = Mathf.Max(skillLevel == 4 ? 0.45f : ReactionFloor, reaction);
         if (seenTimer < reaction) return;
         // Burst fire with pauses: short bursts, then a beat to
         // re-aim — the player gets windows to move/heal/fight.
         if (Time.time < burstPauseUntil) return;
         if (burstShotsLeft <= 0)
-            burstShotsLeft = skillLevel == 1 ? 3 : skillLevel == 2 ? 4 : 6;
+            burstShotsLeft = skillLevel == 1 ? 3 : skillLevel == 2 ? 4 : skillLevel == 3 ? 6 : 8;
         // Accuracy scales with difficulty, range and the director.
         float missChance = BotMissChanceFor(skillLevel, dist);
         if (earlyMatch) missChance += 0.15f;
@@ -921,6 +1030,196 @@ public class BotAI : MonoBehaviour
             burstPauseUntil = Time.time +
                 (skillLevel == 1 ? Random.Range(0.8f, 1.2f)
                  : skillLevel == 2 ? Random.Range(0.55f, 0.9f)
-                 : Random.Range(0.35f, 0.6f));
+                 : skillLevel == 3 ? Random.Range(0.35f, 0.6f)
+                 : Random.Range(0.22f, 0.42f));
+    }
+
+    // ---------- Pro Plus extra abilities ----------
+    // Returns true when an ability took over this frame's movement.
+    bool ExtraAbilities(bool canSee, float distToPlayer)
+    {
+        // Revive a dead teammate once (channel 4 s beside them).
+        if (!revivedOnce && state != BotState.Fighting)
+        {
+            if (reviveTarget == null && allBots != null)
+                foreach (var o in allBots)
+                    if (o != null && o != this &&
+                        o.GetComponent<Health>() != null &&
+                        o.GetComponent<Health>().IsDead &&
+                        HorizontalDistance(transform.position,
+                                           o.transform.position) < 45f)
+                    { reviveTarget = o; break; }
+            if (reviveTarget != null)
+            {
+                var rh = reviveTarget.GetComponent<Health>();
+                if (rh == null || !rh.IsDead) { reviveTarget = null; }
+                else if (HorizontalDistance(transform.position,
+                             reviveTarget.transform.position) > 2.2f)
+                {
+                    SetTarget(reviveTarget.transform.position);
+                    MoveTowardTarget(2.2f);
+                    return true;
+                }
+                else
+                {
+                    crouchTarget = 1f;
+                    reviveTimer += Time.deltaTime;
+                    if (reviveTimer > 4f)
+                    {
+                        rh.Revive();
+                        foreach (var col in reviveTarget
+                                     .GetComponentsInChildren<Collider>(true))
+                            col.enabled = true;
+                        revivedOnce = true;
+                        reviveTarget = null;
+                        reviveTimer = 0f;
+                    }
+                    return true;
+                }
+            }
+        }
+
+        // Sniper climb: take the 2-story building balcony.
+        if (personality == BotPersonality.Sniper && baseY < 0.1f &&
+            state == BotState.Looting &&
+            HorizontalDistance(transform.position,
+                               new Vector3(64f, 0f, -40f)) < 55f &&
+            Random.value < 0.002f)
+        {
+            // Waypoints: door (west front) -> hall -> stairs -> upper -> balcony.
+            climbPath = new[] {
+                new Vector3(56.5f, 0f, -42.6f), new Vector3(60.5f, 0f, -42.6f),
+                new Vector3(66.8f, 0f, -44.5f), new Vector3(67.2f, 1.6f, -43.4f),
+                new Vector3(67.2f, 3.5f, -41.5f), new Vector3(62f, 3.5f, -42.6f),
+                new Vector3(58.6f, 3.5f, -42.6f) };
+            climbIdx = 0;
+        }
+        if (climbPath != null && climbIdx < climbPath.Length)
+        {
+            Vector3 wp = climbPath[climbIdx];
+            baseY = Mathf.MoveTowards(baseY, wp.y, Time.deltaTime * 2.2f);
+            SetTarget(wp);
+            if (MoveTowardTarget(0.7f)) climbIdx++;
+            if (climbIdx >= climbPath.Length) climbPath = null;
+            return true;
+        }
+
+        // Grenade: flush a camper / remembered position behind cover.
+        if (Time.time > grenadeAt && HasMemory && !canSee &&
+            HorizontalDistance(transform.position, lastSeenPlayerPos)
+                is var gd && gd > 8f && gd < 32f &&
+            (AdaptedToCamper || Random.value < 0.004f))
+        {
+            grenadeAt = Time.time + 18f;
+            StartCoroutine(ThrowGrenade(lastSeenPlayerPos));
+        }
+
+        // Smoke escape while retreating at low HP.
+        if (state == BotState.Retreating && Time.time > smokeAt)
+        {
+            smokeAt = Time.time + 20f;
+            StartCoroutine(SmokePuffs());
+        }
+
+        // Melee when very close and gun is empty/reloading.
+        if (canSee && distToPlayer < 2.3f && Time.time > meleeAt &&
+            weapon != null && (weapon.AmmoInMag <= 0 || weapon.IsReloading))
+        {
+            meleeAt = Time.time + 0.9f;
+            FacePlayer();
+            player.GetComponent<Health>()?.TakeDamage(18, "BotMelee");
+            return true;
+        }
+
+        // React to being shot from unseen direction: investigate.
+        if (!canSee && health.TimeSinceDamage < 0.4f && HasMemory &&
+            state == BotState.Looting)
+        {
+            state = BotState.Hunting; stateTimer = 0f;
+        }
+
+        // Loot a better gun nearby while looting.
+        if (state == BotState.Looting && weapon != null &&
+            weapon.Current != null &&
+            weapon.Current.type == WeaponType.Pistol)
+        {
+            LootItem best = null; float bd = 34f;
+            foreach (var li in FindObjectsOfType<LootItem>())
+            {
+                if (li == null || li.kind != LootKind.Weapon) continue;
+                float d = HorizontalDistance(transform.position,
+                                             li.transform.position);
+                if (d < bd) { bd = d; best = li; }
+            }
+            if (best != null)
+            {
+                if (bd < 1.8f)
+                {
+                    weapon.Equip(best.weaponType);
+                    weaponType = best.weaponType;
+                    Destroy(best.gameObject);
+                }
+                else { SetTarget(best.transform.position);
+                       MoveTowardTarget(1.8f); return true; }
+            }
+        }
+        return false;
+    }
+
+    System.Collections.IEnumerator ThrowGrenade(Vector3 target)
+    {
+        var g = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        g.name = "BotGrenade";
+        Destroy(g.GetComponent<Collider>());
+        g.transform.localScale = Vector3.one * 0.22f;
+        var rend = g.GetComponent<Renderer>();
+        rend.material = new Material(Shader.Find("Sprites/Default"));
+        rend.material.color = new Color(0.25f, 0.4f, 0.2f);
+        Vector3 from = transform.position + Vector3.up * 1.6f;
+        float t = 0f;
+        while (t < 1f)
+        {
+            t += Time.deltaTime / 1.1f;
+            Vector3 pos = Vector3.Lerp(from, target, t);
+            pos.y += Mathf.Sin(t * Mathf.PI) * 4.5f;
+            if (g != null) g.transform.position = pos;
+            yield return null;
+        }
+        if (g != null)
+        {
+            g.transform.localScale = Vector3.one * 3.2f;
+            rend.material.color = new Color(1f, 0.55f, 0.15f, 0.75f);
+        }
+        if (player != null)
+        {
+            float d = Vector3.Distance(player.position, target);
+            if (d < 5.5f)
+                player.GetComponent<Health>()?.TakeDamage(
+                    Mathf.RoundToInt(Mathf.Lerp(38f, 8f, d / 5.5f)),
+                    "BotGrenade");
+        }
+        NZoneAudio.PlayGunshot(WeaponType.Shotgun, target, false);
+        yield return new WaitForSeconds(0.35f);
+        if (g != null) Destroy(g);
+    }
+
+    System.Collections.IEnumerator SmokePuffs()
+    {
+        for (int i = 0; i < 7; i++)
+        {
+            var puff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            puff.name = "BotSmoke";
+            Destroy(puff.GetComponent<Collider>());
+            puff.transform.position = transform.position +
+                Vector3.up * (0.6f + i * 0.35f) +
+                new Vector3(Random.Range(-0.8f, 0.8f), 0f,
+                            Random.Range(-0.8f, 0.8f));
+            puff.transform.localScale = Vector3.one * (1.6f + i * 0.45f);
+            var rend = puff.GetComponent<Renderer>();
+            rend.material = new Material(Shader.Find("Sprites/Default"));
+            rend.material.color = new Color(0.85f, 0.88f, 0.92f, 0.42f);
+            Destroy(puff, 4.5f);
+            yield return new WaitForSeconds(0.12f);
+        }
     }
 }

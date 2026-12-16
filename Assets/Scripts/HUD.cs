@@ -353,8 +353,13 @@ public class HUD : MonoBehaviour
         if (zoneText != null)
         {
             string value = $"{sec}s  R{radius}";
+            bool danger = cachedZone != null &&
+                (cachedZone.PlayerOutside || cachedZone.IsShrinking);
+            if (danger) value = "! " + value;
             zoneText.text = Khmer ? ": " + value
                 : $"{Localization.GetEnglish("zone")}: {value}";
+            zoneText.color = danger
+                ? new Color(1f, 0.35f, 0.3f) : Color.white;
         }
     }
 

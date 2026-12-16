@@ -3,7 +3,7 @@
 // alive/kill counts, victory/defeat. Original code for N Zone only.
 using UnityEngine;
 
-public enum Difficulty { Easy, Normal, Hard }
+public enum Difficulty { Easy, Normal, Hard, ProPlus }
 public enum MatchState { Menu, Playing, Paused, Victory, Defeat }
 
 public class GameManager : MonoBehaviour
@@ -11,7 +11,7 @@ public class GameManager : MonoBehaviour
     public static GameManager Instance { get; private set; }
 
     [Header("Match")]
-    public Difficulty difficulty = Difficulty.Normal;
+    public Difficulty difficulty = Difficulty.ProPlus; // Neang: Pro Plus default
     public int totalCombatants = 6; // 1 player + 5 bots
     public float matchTimeLimit = 300f; // 6-player match pacing
 

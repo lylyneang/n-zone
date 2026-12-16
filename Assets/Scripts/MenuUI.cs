@@ -127,7 +127,7 @@ public class MenuUI : MonoBehaviour
     LocalizedLabel charLabel;
     LocalizedLabel playLabel;
     Button[] difficultyButtons;
-    Difficulty selectedDifficulty = Difficulty.Normal;
+    Difficulty selectedDifficulty = Difficulty.ProPlus;
     int selectedCharIndex;
     Button langButton;
     Button soundToggleButton;
@@ -1535,16 +1535,19 @@ public class MenuUI : MonoBehaviour
         MakeLocalizedLabel(modeCard, "DifficultyLabel", "difficulty", 15,
             new Color(0.85f, 0.90f, 1f), new Vector2(0f, 1f),
             new Vector2(58f, -52f), new Vector2(104f, 26f), 21f);
-        difficultyButtons = new Button[3];
+        difficultyButtons = new Button[4];
         difficultyButtons[0] = MakeLocalizedButton(modeCard, "DiffEasy", "easy",
-            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-112f, 30f),
-            new Vector2(104f, 46f), () => SelectDifficulty(Difficulty.Easy), 32f);
+            18, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-126f, 30f),
+            new Vector2(80f, 46f), () => SelectDifficulty(Difficulty.Easy), 28f);
         difficultyButtons[1] = MakeLocalizedButton(modeCard, "DiffNormal", "normal",
-            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(0f, 30f),
-            new Vector2(112f, 46f), () => SelectDifficulty(Difficulty.Normal), 32f);
+            18, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-42f, 30f),
+            new Vector2(84f, 46f), () => SelectDifficulty(Difficulty.Normal), 28f);
         difficultyButtons[2] = MakeLocalizedButton(modeCard, "DiffHard", "hard",
-            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(112f, 30f),
-            new Vector2(104f, 46f), () => SelectDifficulty(Difficulty.Hard), 32f);
+            18, ButtonDark, new Vector2(0.5f, 0f), new Vector2(42f, 30f),
+            new Vector2(80f, 46f), () => SelectDifficulty(Difficulty.Hard), 28f);
+        difficultyButtons[3] = MakeButton(modeCard, "DiffProPlus", "PRO+",
+            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(126f, 30f),
+            new Vector2(80f, 46f), () => SelectDifficulty(Difficulty.ProPlus));
         UpdateDifficultyButtons();
 
         var playBtn = MakeLocalizedButton(menuCanvas, "PlayButton", "play", 48,

@@ -85,7 +85,8 @@ public class MapBuilder : MonoBehaviour
         BuildSky(); BuildHorizon(); BuildGround(); BuildPaths();
         BuildGroundDetail(); BuildPhnomHill();
         BuildMarket(); BuildRiceFields(); BuildBeach();
-        BuildVillage(0, 8); BuildVegetation(0, 4); BuildVehicles(); MergeStatic();
+        BuildVillage(0, 8); BuildVegetation(0, 4); BuildVehicles();
+        BuildTwoStory(); MergeStatic();
     }
 
     public IEnumerator BuildRoutine(Action<float> progress = null)
@@ -93,7 +94,7 @@ public class MapBuilder : MonoBehaviour
         if (Built) { progress?.Invoke(1f); yield break; }
         Built = true;
         UnityEngine.Random.InitState(20261213);
-        const int units = 17; // = number of Report() calls below
+        const int units = 18; // = number of Report() calls below
         int done = 0;
         void Report() => progress?.Invoke(++done / (float)units);
 
@@ -113,6 +114,7 @@ public class MapBuilder : MonoBehaviour
             Report(); yield return null;
         }
         BuildVehicles(); Report(); yield return null;
+        BuildTwoStory(); Report(); yield return null;
         MergeStatic(); Report(); yield return null;
         Report();
     }
@@ -1750,6 +1752,360 @@ public class MapBuilder : MonoBehaviour
                   new Color(0.68f, 0.26f, 0.21f));
         TukTuk(new Vector3(-118f, 0f, 16f), 105f,
                new Color(0.22f, 0.44f, 0.68f));
+        // v1.11.0 more cars (Neang): new SUV + van shapes, new
+        // colours, parked as cover near the 2-story building,
+        // market road and north path — clear of spawns/paths.
+        Suv(new Vector3(52f, 0f, -31f), -72f,
+            new Color(0.10f, 0.55f, 0.55f));          // teal
+        Sedan(new Vector3(73f, 0f, -50f), 18f,
+              new Color(0.92f, 0.72f, 0.14f));        // yellow
+        Van(new Vector3(-34f, 0f, -104f), 88f,
+            new Color(0.30f, 0.62f, 0.30f));          // green
+        Suv(new Vector3(16f, 0f, 58f), -8f,
+            new Color(0.48f, 0.30f, 0.72f));          // purple
+        Pickup(new Vector3(-64f, 0f, 34f), 122f,
+               new Color(0.85f, 0.45f, 0.12f));       // orange
+    }
+
+    void Suv(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.12f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_Suv", pos, yaw,
+            new Vector3(2.0f, 1.85f, 4.9f), new Vector3(0f, 0.93f, 0f));
+        var t = v.transform;
+        PropBox("SuvBody", new Vector3(0f, 0.78f, 0f),
+                new Vector3(1.9f, 0.78f, 4.7f), "fabric", paint, t);
+        PropBox("SuvCabin", new Vector3(0f, 1.42f, -0.25f),
+                new Vector3(1.78f, 0.72f, 2.9f), "fabric", paint, t);
+        VehicleGlass(t, new Vector3(0f, 1.48f, 1.22f),
+                     new Vector3(1.58f, 0.58f, 0.06f),
+                     Quaternion.Euler(-16f, 0f, 0f));
+        VehicleGlass(t, new Vector3(0f, 1.48f, -1.72f),
+                     new Vector3(1.58f, 0.54f, 0.06f),
+                     Quaternion.Euler(10f, 0f, 0f));
+        for (int s = -1; s <= 1; s += 2)
+        {
+            VehicleGlass(t, new Vector3(s * 0.91f, 1.48f, -0.25f),
+                         new Vector3(0.05f, 0.52f, 2.6f));
+            PropBox("SuvMirror", new Vector3(s * 1.05f, 1.36f, 1.05f),
+                    new Vector3(0.08f, 0.24f, 0.16f), "metal",
+                    new Color(0.12f, 0.13f, 0.15f), t);
+            PropBox("SuvRoofRail", new Vector3(s * 0.72f, 1.84f, -0.25f),
+                    new Vector3(0.07f, 0.07f, 2.7f), "metal",
+                    new Color(0.58f, 0.61f, 0.65f), t);
+            Wheel(t, new Vector3(s * 0.9f, 0.46f, 1.62f), 0.46f, 0.32f);
+            Wheel(t, new Vector3(s * 0.9f, 0.46f, -1.62f), 0.46f, 0.32f);
+            PropBox("Headlight", new Vector3(s * 0.64f, 0.92f, 2.37f),
+                    new Vector3(0.44f, 0.22f, 0.07f), "vehicleGlass",
+                    new Color(1.05f, 0.95f, 0.70f), t);
+            PropBox("TailLight", new Vector3(s * 0.68f, 0.98f, -2.37f),
+                    new Vector3(0.34f, 0.30f, 0.07f), "fabric",
+                    new Color(0.85f, 0.14f, 0.10f), t);
+        }
+        PropBox("SuvGrille", new Vector3(0f, 0.82f, 2.37f),
+                new Vector3(0.84f, 0.36f, 0.07f), "metal",
+                new Color(0.16f, 0.17f, 0.19f), t);
+        PropBox("SuvBumperF", new Vector3(0f, 0.46f, 2.42f),
+                new Vector3(1.96f, 0.24f, 0.16f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("SuvBumperR", new Vector3(0f, 0.46f, -2.42f),
+                new Vector3(1.96f, 0.24f, 0.16f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        // Spare wheel on the back door.
+        var spare = Part("SuvSpare", MeshGen.TaperedCyl(0.42f, 0.42f, 0.22f, 16),
+            new Vector3(0f, 1.05f, -2.52f), Vector3.one, "fabric",
+            new Color(0.08f, 0.08f, 0.09f), Vector2.one,
+            NZMatKind.Diffuse, t);
+        spare.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        RefreshMerge(spare);
+    }
+
+    void Van(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.12f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_Van", pos, yaw,
+            new Vector3(2.0f, 2.15f, 5.3f), new Vector3(0f, 1.08f, 0f));
+        var t = v.transform;
+        PropBox("VanBody", new Vector3(0f, 1.22f, -0.35f),
+                new Vector3(1.92f, 1.72f, 4.1f), "fabric", paint, t);
+        PropBox("VanNose", new Vector3(0f, 0.82f, 2.05f),
+                new Vector3(1.86f, 0.92f, 1.05f), "fabric", paint, t,
+                Quaternion.Euler(-6f, 0f, 0f));
+        VehicleGlass(t, new Vector3(0f, 1.62f, 1.78f),
+                     new Vector3(1.64f, 0.72f, 0.06f),
+                     Quaternion.Euler(-20f, 0f, 0f));
+        for (int s = -1; s <= 1; s += 2)
+        {
+            VehicleGlass(t, new Vector3(s * 0.98f, 1.58f, 1.15f),
+                         new Vector3(0.05f, 0.58f, 1.0f));
+            VehicleGlass(t, new Vector3(s * 0.98f, 1.58f, -0.55f),
+                         new Vector3(0.05f, 0.58f, 1.5f));
+            VehicleGlass(t, new Vector3(s * 0.98f, 1.58f, -1.95f),
+                         new Vector3(0.05f, 0.58f, 0.9f));
+            PropBox("VanMirror", new Vector3(s * 1.08f, 1.44f, 1.68f),
+                    new Vector3(0.08f, 0.28f, 0.16f), "metal",
+                    new Color(0.12f, 0.13f, 0.15f), t);
+            PropBox("VanStripe", new Vector3(s * 0.97f, 0.92f, -0.35f),
+                    new Vector3(0.03f, 0.30f, 4.05f), "fabric",
+                    new Color(0.96f, 0.90f, 0.80f), t);
+            Wheel(t, new Vector3(s * 0.9f, 0.42f, 1.85f), 0.42f, 0.30f);
+            Wheel(t, new Vector3(s * 0.9f, 0.42f, -1.85f), 0.42f, 0.30f);
+            PropBox("Headlight", new Vector3(s * 0.64f, 0.88f, 2.60f),
+                    new Vector3(0.44f, 0.24f, 0.07f), "vehicleGlass",
+                    new Color(1.05f, 0.95f, 0.70f), t);
+            PropBox("TailLight", new Vector3(s * 0.76f, 1.05f, -2.42f),
+                    new Vector3(0.26f, 0.52f, 0.07f), "fabric",
+                    new Color(0.85f, 0.14f, 0.10f), t);
+        }
+        PropBox("VanGrille", new Vector3(0f, 0.78f, 2.60f),
+                new Vector3(0.80f, 0.32f, 0.07f), "metal",
+                new Color(0.16f, 0.17f, 0.19f), t);
+        PropBox("VanBumperF", new Vector3(0f, 0.44f, 2.64f),
+                new Vector3(1.96f, 0.24f, 0.16f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+        PropBox("VanBumperR", new Vector3(0f, 0.44f, -2.48f),
+                new Vector3(1.96f, 0.24f, 0.16f), "metal",
+                new Color(0.58f, 0.61f, 0.65f), t);
+    }
+
+    // ---------- 2-story building (enterable) ----------
+
+    // Neang: "អគារ ២ជាន់" — a real enterable 2-story building SE of
+    // the village at (64,-40), front facing the village (west).
+    // Ground + upper floor, interior stairs (riser 0.27 < stepOffset
+    // 0.35), door + window openings on both floors, front balcony.
+    // All walls/floors/stairs are Box() with colliders. Bots keep to
+    // the open map (no navmesh); building is off paths/spawns so
+    // their steering is unaffected.
+    void BuildTwoStory()
+    {
+        var b = new GameObject("TwoStoryBuilding");
+        b.transform.SetParent(transform, false);
+        b.transform.localPosition = new Vector3(64f, 0f, -40f);
+        b.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+        var t = b.transform;
+        const float W = 12f, D = 9f, H = 3.2f, T = 0.3f; // width/depth/floor h/wall
+        Color wall = new Color(1.08f, 0.92f, 0.72f);
+        Color trim = new Color(0.62f, 0.30f, 0.20f);
+        Blob(Vector3.zero, 17f, 0.30f, t);
+
+        // Foundation + ground floor slab.
+        Box("BldFoundation", new Vector3(0, 0.12f, 0),
+            new Vector3(W + 1.2f, 0.24f, D + 1.2f), "stone", Color.white,
+            0.5f, t);
+        Box("BldFloor1", new Vector3(0, 0.27f, 0),
+            new Vector3(W, 0.08f, D), "wood", Color.white, 0.5f, t);
+
+        // Wall segment helper: solid box with collider.
+        void Wall(Vector3 pos, Vector3 size) =>
+            Box("BldWall", pos, size, "wallPlaster", wall, 0.45f, t);
+        // Window: sill + lintel + glass + frame, opening w x 1.3.
+        void Window(Vector3 c, bool alongX)
+        {
+            float w = 1.5f, sillY = c.y - 0.65f, topY = c.y + 0.65f;
+            if (alongX)
+            {
+                Wall(new Vector3(c.x, sillY - 0.6f, c.z),
+                     new Vector3(w, 1.2f, T));
+                Wall(new Vector3(c.x, topY + 0.35f, c.z),
+                     new Vector3(w, 0.7f, T));
+                PropBox("BldGlass", c, new Vector3(w - 0.1f, 1.3f, 0.06f),
+                        "vehicleGlass", new Color(0.90f, 1f, 1.05f), t);
+                PropBox("BldWinFrame", new Vector3(c.x, c.y, c.z),
+                        new Vector3(0.08f, 1.3f, 0.1f), "woodDark",
+                        Color.white, t);
+            }
+            else
+            {
+                Wall(new Vector3(c.x, sillY - 0.6f, c.z),
+                     new Vector3(T, 1.2f, w));
+                Wall(new Vector3(c.x, topY + 0.35f, c.z),
+                     new Vector3(T, 0.7f, w));
+                PropBox("BldGlass", c, new Vector3(0.06f, 1.3f, w - 0.1f),
+                        "vehicleGlass", new Color(0.90f, 1f, 1.05f), t);
+                PropBox("BldWinFrame", new Vector3(c.x, c.y, c.z),
+                        new Vector3(0.1f, 1.3f, 0.08f), "woodDark",
+                        Color.white, t);
+            }
+        }
+
+        for (int floor = 0; floor < 2; floor++)
+        {
+            float y0 = 0.3f + floor * H;         // floor base
+            float yc = y0 + H / 2f;              // wall centre
+            float winY = y0 + 1.85f;
+            float fz = D / 2f - T / 2f, bz = -D / 2f + T / 2f;
+            float lx = -W / 2f + T / 2f, rx = W / 2f - T / 2f;
+            if (floor == 0)
+            {
+                // Front: door opening (x -3.4..-1.8) + 2 windows.
+                Wall(new Vector3(-4.7f, yc, fz), new Vector3(2.6f, H, T));
+                Wall(new Vector3(-2.6f, y0 + 2.85f, fz),
+                     new Vector3(1.6f, 0.7f, T)); // door lintel
+                Wall(new Vector3(-0.475f, yc, fz), new Vector3(2.65f, H, T));
+                Window(new Vector3(1.6f, winY, fz), true);
+                Wall(new Vector3(3.3f, yc, fz), new Vector3(1.9f, H, T));
+                Window(new Vector3(5.0f, winY, fz), true);
+                Wall(new Vector3(5.875f, yc, fz), new Vector3(0.25f, H, T));
+            }
+            else
+            {
+                // Front upper: balcony door (x -3.4..-1.8) + 2 windows.
+                Wall(new Vector3(-4.7f, yc, fz), new Vector3(2.6f, H, T));
+                Wall(new Vector3(-2.6f, y0 + 2.85f, fz),
+                     new Vector3(1.6f, 0.7f, T));
+                Wall(new Vector3(-0.475f, yc, fz), new Vector3(2.65f, H, T));
+                Window(new Vector3(1.6f, winY, fz), true);
+                Wall(new Vector3(3.3f, yc, fz), new Vector3(1.9f, H, T));
+                Window(new Vector3(5.0f, winY, fz), true);
+                Wall(new Vector3(5.875f, yc, fz), new Vector3(0.25f, H, T));
+            }
+            // Back: 3 windows.
+            Wall(new Vector3(-4.575f, yc, bz), new Vector3(2.85f, H, T));
+            Window(new Vector3(-2.4f, winY, bz), true);
+            Wall(new Vector3(0f, yc, bz), new Vector3(3.3f, H, T));
+            Window(new Vector3(2.4f, winY, bz), true);
+            Wall(new Vector3(4.575f, yc, bz), new Vector3(2.85f, H, T));
+            // Sides: 2 windows each.
+            foreach (float sx in new[] { lx, rx })
+            {
+                Wall(new Vector3(sx, yc, -3.425f), new Vector3(T, H, 2.15f));
+                Window(new Vector3(sx, winY, -1.6f), false);
+                Wall(new Vector3(sx, yc, 0f), new Vector3(T, H, 1.7f));
+                Window(new Vector3(sx, winY, 1.6f), false);
+                Wall(new Vector3(sx, yc, 3.425f), new Vector3(T, H, 2.15f));
+            }
+            // Corner pillars + floor band trim.
+            foreach (float px in new[] { -W / 2f, W / 2f })
+                foreach (float pz in new[] { -D / 2f, D / 2f })
+                    PropBox("BldPillar", new Vector3(px, yc, pz),
+                            new Vector3(0.55f, H, 0.55f), "wallPlaster",
+                            trim, t, null, true);
+            PropBox("BldBand", new Vector3(0, y0 + H - 0.12f, fz + 0.06f),
+                    new Vector3(W + 0.3f, 0.24f, 0.12f), "wallPlaster",
+                    trim, t);
+        }
+
+        // Upper floor slab with stairwell opening along back wall
+        // (stairs run x 4.6 -> 0.8 at z -3.4..-2.2).
+        float fy = 0.3f + H;
+        Box("BldFloor2", new Vector3(0, fy - 0.09f, 1.15f),
+            new Vector3(W, 0.18f, D - 2.3f), "wood", Color.white, 0.5f, t);
+        Box("BldFloor2Back", new Vector3(-2.9f, fy - 0.09f, -3.35f),
+            new Vector3(6.2f, 0.18f, 2.3f), "wood", Color.white, 0.5f, t);
+        // Stairs: 12 steps, riser 0.267, tread 0.34, width 1.2.
+        for (int i = 0; i < 12; i++)
+        {
+            float sy = 0.3f + (i + 1) * (H / 12f);
+            Box("BldStair", new Vector3(4.45f - i * 0.34f, sy - 0.09f, -2.85f),
+                new Vector3(0.36f, 0.18f, 1.25f), "woodDark",
+                Color.white, 1f, t);
+        }
+        // Stair railing (open side) + stairwell guard upstairs.
+        for (int i = 0; i < 5; i++)
+            PropBox("BldRailPost",
+                    new Vector3(4.45f - i * 0.85f,
+                                0.3f + (i * 2.5f + 1f) * (H / 12f) + 0.45f,
+                                -2.18f),
+                    new Vector3(0.07f, 0.95f, 0.07f), "woodDark",
+                    Color.white, t);
+        Beam(new Vector3(4.6f, 1.35f, -2.18f),
+             new Vector3(0.9f, fy + 0.95f, -2.18f), 0.045f,
+             "woodDark", Color.white, t);
+        for (int i = 0; i < 6; i++)
+            PropBox("BldGuardPost",
+                    new Vector3(0.85f + i * 0.78f, fy + 0.48f, -2.18f),
+                    new Vector3(0.07f, 0.96f, 0.07f), "woodDark",
+                    Color.white, t, null, true);
+        PropBox("BldGuardRail", new Vector3(2.8f, fy + 0.96f, -2.18f),
+                new Vector3(4.1f, 0.08f, 0.08f), "woodDark",
+                Color.white, t);
+
+        // Front balcony (upper): slab, posts, railing.
+        Box("BldBalcony", new Vector3(-2.6f, fy - 0.09f, D / 2f + 0.85f),
+            new Vector3(4.4f, 0.18f, 1.7f), "wood", Color.white, 0.5f, t);
+        foreach (float px in new[] { -4.6f, -0.6f })
+            PropBox("BldBalconyPost",
+                    new Vector3(px, fy / 2f, D / 2f + 1.55f),
+                    new Vector3(0.18f, fy, 0.18f), "woodDark",
+                    Color.white, t, null, true);
+        PropBox("BldBalconyRail",
+                new Vector3(-2.6f, fy + 0.95f, D / 2f + 1.62f),
+                new Vector3(4.4f, 0.08f, 0.08f), "woodDark",
+                Color.white, t, null, true);
+        for (int i = 0; i < 9; i++)
+            PropBox("BldBalconyBar",
+                    new Vector3(-4.7f + i * 0.53f, fy + 0.48f,
+                                D / 2f + 1.62f),
+                    new Vector3(0.06f, 0.95f, 0.06f), "woodDark",
+                    Color.white, t);
+        foreach (float px in new[] { -4.78f, -0.42f })
+            PropBox("BldBalconySideRail",
+                    new Vector3(px, fy + 0.95f, D / 2f + 0.85f),
+                    new Vector3(0.08f, 0.08f, 1.7f), "woodDark",
+                    Color.white, t, null, true);
+
+        // Roof: tile prism + ridge + gable infill.
+        float ry = 0.3f + 2f * H;
+        var roof = Part("BldRoof", MeshGen.Prism(W + 1.6f, 2.0f, D + 1.6f),
+            new Vector3(0, ry, 0), Vector3.one, "roofTile",
+            new Color(1.12f, 0.72f, 0.54f), new Vector2(6f, 2f),
+            NZMatKind.Diffuse, t);
+        EnsureCollider<BoxCollider>(roof);
+        PropBox("BldRidge", new Vector3(0, ry + 2.02f, 0),
+                new Vector3(0.3f, 0.14f, D + 1.7f), "roofTile",
+                trim, t);
+        foreach (float gz in new[] { D / 2f - 0.15f, -D / 2f + 0.15f })
+        {
+            var gable = Part("BldGable", MeshGen.Prism(W - 0.2f, 1.95f, 0.25f),
+                new Vector3(0, ry, gz), Vector3.one, "wallPlaster", wall,
+                new Vector2(4f, 1f), NZMatKind.Diffuse, t);
+            EnsureCollider<BoxCollider>(gable);
+        }
+
+        // Door frame + open door leaf + porch step + lanterns.
+        PropBox("BldDoorFrame", new Vector3(-3.45f, 1.5f, FrontZ()),
+                new Vector3(0.14f, 2.5f, 0.4f), "woodDark", Color.white, t);
+        PropBox("BldDoorFrame", new Vector3(-1.75f, 1.5f, FrontZ()),
+                new Vector3(0.14f, 2.5f, 0.4f), "woodDark", Color.white, t);
+        PropBox("BldDoorLeaf", new Vector3(-3.3f, 1.45f, D / 2f - 0.75f),
+                new Vector3(0.07f, 2.35f, 1.45f), "wood",
+                new Color(0.72f, 0.5f, 0.34f), t);
+        Box("BldPorchStep", new Vector3(-2.6f, 0.09f, D / 2f + 0.55f),
+            new Vector3(2.4f, 0.18f, 1.1f), "stone", Color.white, 0.5f, t);
+        Lantern(new Vector3(-4.1f, 2.5f, D / 2f + 0.35f), 1.1f, t);
+        Lantern(new Vector3(-1.1f, 2.5f, D / 2f + 0.35f), 1.1f, t);
+
+        // Interior props: crates/table downstairs, bed/crate upstairs.
+        PropBox("BldCrate", new Vector3(4.6f, 0.75f, 3.2f),
+                new Vector3(0.95f, 0.9f, 0.95f), "crate", Color.white,
+                t, Quaternion.Euler(0f, 10f, 0f), true);
+        PropBox("BldCrate", new Vector3(3.6f, 0.65f, 3.5f),
+                new Vector3(0.75f, 0.7f, 0.75f), "crate", Color.white,
+                t, Quaternion.Euler(0f, -8f, 0f), true);
+        PropBox("BldTable", new Vector3(0.5f, 1.02f, 0.5f),
+                new Vector3(2.2f, 0.1f, 1.1f), "wood", Color.white,
+                t, null, true);
+        foreach (float px in new[] { -0.45f, 1.45f })
+            foreach (float pz in new[] { 0.08f, 0.92f })
+                PropBox("BldTableLeg", new Vector3(px, 0.65f, pz),
+                        new Vector3(0.1f, 0.72f, 0.1f), "woodDark",
+                        Color.white, t);
+        Jar(new Vector3(-5.2f, 0.3f, 3.6f), 1.2f, t);
+        Basket(new Vector3(-4.4f, 0.3f, 3.7f), 1.1f, t);
+        PropBox("BldBed", new Vector3(4.2f, fy + 0.32f, 2.8f),
+                new Vector3(1.5f, 0.5f, 2.6f), "fabric",
+                new Color(0.22f, 0.52f, 0.78f), t, null, true);
+        PropBox("BldPillow", new Vector3(4.2f, fy + 0.62f, 1.85f),
+                new Vector3(1.1f, 0.18f, 0.55f), "fabric",
+                new Color(0.96f, 0.90f, 0.80f), t);
+        PropBox("BldCrateUp", new Vector3(-4.8f, fy + 0.45f, -3.4f),
+                new Vector3(0.9f, 0.9f, 0.9f), "crate", Color.white,
+                t, Quaternion.Euler(0f, 14f, 0f), true);
+        Lantern(new Vector3(0f, fy + 2.6f, 0f), 1.2f, t);
+        Lantern(new Vector3(0f, 2.9f, 0f), 1.2f, t);
+
+        float FrontZ() => D / 2f - T / 2f;
     }
 
     GameObject VehicleRoot(string name, Vector3 pos, float yaw,

@@ -15,6 +15,14 @@ public class ZoneManager : MonoBehaviour
     public float waitDuration = 16f;    // wait between phases
     public int damagePerSecond = 5;
 
+    // Phase target radii: final minutes shrink to a small circle.
+    static readonly float[] PhaseRadii = { 180f, 125f, 85f, 55f, 32f, 16f, 10f };
+    public int Phase { get; private set; }
+    public float TargetRadius => PhaseRadii[Mathf.Min(Phase, PhaseRadii.Length - 1)];
+    public bool PlayerOutside { get; private set; }
+    GameObject wall;
+    Material wallMat;
+    float shrinkFrom, shrinkTo;
     public float CurrentRadius { get; private set; }
     public Vector3 Centre { get; private set; }
     public float TimeToNextPhase { get; private set; }
@@ -50,6 +58,8 @@ public class ZoneManager : MonoBehaviour
     {
         SetCentre(centre);
         CurrentRadius = startRadius;
+        Phase = 0;
+        shrinkFrom = shrinkTo = startRadius;
         timer = waitDuration;
         TimeToNextPhase = waitDuration;
         shrinking = false;
@@ -81,11 +91,15 @@ public class ZoneManager : MonoBehaviour
 
         if (timer <= 0f)
         {
-            if (!shrinking)
+            if (!shrinking && Phase < PhaseRadii.Length - 1)
             {
                 shrinking = true;
+                Phase++;
+                shrinkFrom = CurrentRadius;
+                shrinkTo = PhaseRadii[Phase];
                 timer = phaseDuration;
-                WarnOnce(); // no-op if the 5 s warning already fired
+                warnedThisPhase = false;
+                WarnOnce();
             }
             else
             {
@@ -94,8 +108,13 @@ public class ZoneManager : MonoBehaviour
                 warnedThisPhase = false;
             }
         }
-        if (shrinking && CurrentRadius > endRadius)
-            CurrentRadius = Mathf.Max(endRadius, CurrentRadius - (startRadius - endRadius) / phaseDuration * Time.deltaTime * 0.2f);
+        if (shrinking)
+        {
+            float k = 1f - Mathf.Clamp01(timer / phaseDuration);
+            CurrentRadius = Mathf.Lerp(shrinkFrom, shrinkTo, k);
+        }
+        PlayerOutside = player != null && !IsInside(player.position);
+        UpdateWall();
 
         if (HUD.Instance != null) HUD.Instance.RefreshZone(TimeToNextPhase, CurrentRadius);
 
@@ -104,7 +123,7 @@ public class ZoneManager : MonoBehaviour
         // — QA sweep 2026-12-14). Accumulate fractional damage:
         // CeilToInt(5 * dt) was 1 HP per FRAME (~60 dps). Flat
         // (XZ) distance so hill height never counts as outside.
-        damageAccumulator += damagePerSecond * Time.deltaTime;
+        damageAccumulator += (damagePerSecond + Phase * 3) * Time.deltaTime;
         int whole = Mathf.FloorToInt(damageAccumulator);
         if (whole > 0)
         {
@@ -129,6 +148,68 @@ public class ZoneManager : MonoBehaviour
                     bh.TakeDamage(whole, "Zone");
             }
         }
+    }
+
+    // Visible zone wall: transparent cyan cylinder + ground ring,
+    // rebuilt only by scaling a unit cylinder (cheap, no textures).
+    void UpdateWall()
+    {
+        if (wall == null)
+        {
+            wall = new GameObject("ZoneWall");
+            var mf = wall.AddComponent<MeshFilter>();
+            mf.sharedMesh = BuildCylinderMesh(64);
+            wallMat = new Material(Shader.Find("Sprites/Default"));
+            wallMat.color = new Color(0.15f, 0.85f, 1f, 0.22f);
+            var rend = wall.AddComponent<MeshRenderer>();
+            rend.sharedMaterial = wallMat;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
+        wall.transform.position = new Vector3(Centre.x, 0f, Centre.z);
+        wall.transform.localScale = new Vector3(CurrentRadius, 60f, CurrentRadius);
+        if (wallMat != null)
+            wallMat.color = PlayerOutside
+                ? new Color(1f, 0.25f, 0.2f, 0.20f)
+                : new Color(0.15f, 0.85f, 1f, shrinking ? 0.20f : 0.13f);
+    }
+
+    static Mesh BuildCylinderMesh(int seg)
+    {
+        var verts = new System.Collections.Generic.List<Vector3>();
+        var tris = new System.Collections.Generic.List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float a = i / (float)seg * Mathf.PI * 2f;
+            verts.Add(new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)));
+            verts.Add(new Vector3(Mathf.Cos(a), 1f, Mathf.Sin(a)));
+        }
+        for (int i = 0; i < seg; i++)
+        {
+            int b = i * 2;
+            tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+            tris.Add(b + 1); tris.Add(b + 2); tris.Add(b + 3);
+            // back faces so the wall is visible from inside too
+            tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+            tris.Add(b + 1); tris.Add(b + 3); tris.Add(b + 2);
+        }
+        var mesh = new Mesh { name = "ZoneWall" };
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    // Test/screenshot hook: jump straight to a shrink phase.
+    public void ForcePhase(int phase, float radius)
+    {
+        Phase = Mathf.Clamp(phase, 0, PhaseRadii.Length - 1);
+        CurrentRadius = radius;
+        shrinkFrom = radius;
+        shrinkTo = PhaseRadii[Phase];
+        shrinking = true;
+        timer = phaseDuration * 0.5f;
+        UpdateWall();
     }
 
     public bool IsInside(Vector3 pos)
