@@ -12,7 +12,7 @@ public class GameManager : MonoBehaviour
 
     [Header("Match")]
     public Difficulty difficulty = Difficulty.ProPlus; // Neang: Pro Plus default
-    public int totalCombatants = 6; // 1 player + 5 bots
+    public int totalCombatants = 11; // 1 player + 10 bots // 1 player + 5 bots
     public float matchTimeLimit = 300f; // 6-player match pacing
 
     public MatchState State { get; private set; } = MatchState.Menu;
@@ -31,7 +31,7 @@ public class GameManager : MonoBehaviour
         if (GetComponent<AntiCheat>() == null) gameObject.AddComponent<AntiCheat>();
         // Hand-written scene YAML serialises the old 12; Lyly's
         // design is 1 player + 5 bots = 6, forced here.
-        totalCombatants = 6;
+        totalCombatants = 11; // 1 player + 10 bots
         aliveCount = totalCombatants;
     }
 
