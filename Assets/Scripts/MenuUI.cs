@@ -1613,24 +1613,23 @@ public class MenuUI : MonoBehaviour
             new Color(0.45f, 0.85f, 1f), new Vector2(1f, 0.5f),
             new Vector2(-16f, 0f), new Vector2(28f, 34f));
 
-        // N ZONE title in the free top space between the
-        // profile card (ends x=288) and the coins pill
-        // (moved top-right, starts x=778) at 1280 reference
-        // width (Neang 2026-12-16: logo and coins overlapped).
-        // Title centre x=460, box 330..590, subtitle
-        // 290..630 — clear both sides.
+        // N ZONE title CENTRE top (Neang 2026-12-17).
+        // At 1280 reference: title box 510..770, clear of
+        // profile card (ends x=288) and coins pill (starts
+        // x=778). Subtitle narrowed to 250 so it also
+        // clears the coins pill.
         MakeText(menuCanvas, "TitleShadow", "N ZONE", 42,
             new Color(0f, 0f, 0f, 0.55f),
-            new Vector2(0.5f, 1f), new Vector2(-177f, -31f), new Vector2(260f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(3f, -31f), new Vector2(260f, 54f));
         MakeText(menuCanvas, "TitleGlow", "N ZONE", 42,
             new Color(0.98f, 0.62f, 0.18f, 0.45f),
-            new Vector2(0.5f, 1f), new Vector2(-180f, -25f), new Vector2(260f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(0f, -25f), new Vector2(260f, 54f));
         MakeText(menuCanvas, "Title", "N ZONE", 42,
             new Color(1f, 0.96f, 0.88f),
-            new Vector2(0.5f, 1f), new Vector2(-180f, -28f), new Vector2(260f, 54f));
+            new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(260f, 54f));
         MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 17, AccentGold,
-            new Vector2(0.5f, 1f), new Vector2(-180f, -66f),
-            new Vector2(340f, 30f), 26f);
+            new Vector2(0.5f, 1f), new Vector2(0f, -66f),
+            new Vector2(250f, 30f), 26f);
 
         // TOP-RIGHT: shop (moved to left column below),
         // settings beside the language switch (Neang
@@ -1787,7 +1786,7 @@ public class MenuUI : MonoBehaviour
         // left/right menu button IDENTICAL size (252x64),
         // aligned columns, even spacing, like the reference.
         var colSize = new Vector2(252f, 64f);
-        float[] rowY = { 210f, 132f, 54f, -24f }; // down a little (Neang)
+        float[] rowY = { 174f, 96f, 18f, -60f }; // down a bit more (Neang 2026-12-17)
         string[] leftCol = { "InviteRewardsButton", "ShopButton",
             "SocialButton" };
         for (int i = 0; i < leftCol.Length; i++)
@@ -1846,19 +1845,21 @@ public class MenuUI : MonoBehaviour
             new Vector2(-158f, 192f), new Vector2(300f, 96f));
         var playT = menuCanvas.transform.Find("PlayButton");
         if (playT != null) playT.SetAsLastSibling();
-        // Hero name pill + dots just above the banner strip.
+        // Hero name pill + dots just above the banner strip,
+        // down a bit more (Neang 2026-12-17): pill bottom
+        // 148, dots 138 — still above the 126 banner strip.
         Move("HeroNamePill", new Vector2(0.5f, 0f),
-            new Vector2(0f, 196f), new Vector2(350f, 56f));
+            new Vector2(0f, 176f), new Vector2(350f, 56f));
         Move("CharLabel", new Vector2(0.5f, 0f),
-            new Vector2(0f, 211f), new Vector2(330f, 26f));
+            new Vector2(0f, 191f), new Vector2(330f, 26f));
         Move("CharName", new Vector2(0.5f, 0f),
-            new Vector2(0f, 183f), new Vector2(330f, 38f));
+            new Vector2(0f, 163f), new Vector2(330f, 38f));
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
             {
                 var rt = heroDots[i].GetComponent<RectTransform>();
                 rt.anchoredPosition = new Vector2(
-                    rt.anchoredPosition.x, 158f);
+                    rt.anchoredPosition.x, 138f);
             }
         RefreshProfile();
     }
@@ -1991,9 +1992,9 @@ public class MenuUI : MonoBehaviour
             name == "settings" || name == "controls" ? "settings" :
             name == "invite" || name == "invite_rewards"
                 ? "invite" : "wardrobe";
-        MakeRealIcon(panel, titleIcon, new Vector2(-492f, 262f), 72f);
+        MakeRealIcon(panel, titleIcon, new Vector2(-492f, 268f), 58f); // clear of gold band (Neang 2026-12-17)
         var closeBtn = MakeLocalizedButton(panel, "CloseButton", "close", 22,
-            ButtonRed, new Vector2(1f, 1f), new Vector2(-76f, -48f),
+            ButtonRed, new Vector2(1f, 1f), new Vector2(-84f, -48f),
             new Vector2(124f, 54f), CloseLobbyPanels, 34f);
         StyleRounded(closeBtn, new Color(0.92f, 0.38f, 0.24f),
             new Color(0.70f, 0.18f, 0.12f), GoldTrim);
@@ -2978,11 +2979,13 @@ public class MenuUI : MonoBehaviour
         DefineShopItems();
         var panel = MakeLobbyPanel("shop", "shop_bag");
         // Balances.
+        // Pills inside panel edge, clear of tabs below
+        // (Neang 2026-12-17: gems pill crossed panel edge).
         var coins = MakeBalancePill(panel, "ShopCoinsPill", false,
-            new Vector2(0.5f, 0.5f), new Vector2(245f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(215f, 192f));
         shopCoinsText = coins.value;
         var gems = MakeBalancePill(panel, "ShopGemsPill", true,
-            new Vector2(0.5f, 0.5f), new Vector2(470f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(425f, 192f));
         shopGemsText = gems.value;
         // Tapping a balance pill opens the coin/gem panel.
         foreach (var pill in new[] { coins.pill, gems.pill })
@@ -3011,15 +3014,20 @@ public class MenuUI : MonoBehaviour
             float x = -462f + i * 154f;
             var btn = MakeLocalizedButton(panel, "ShopTab_" + tab,
                 tabKeys[i], 20, ButtonDark, new Vector2(0.5f, 0.5f),
-                new Vector2(x, 142f), new Vector2(148f, 56f),
-                () => ShopSelectTab(tab), 31f);
+                new Vector2(x, 136f), new Vector2(148f, 50f),
+                () => ShopSelectTab(tab), 29f);
             var tabLabel = labels[labels.Count - 1];
             var tabLabelRt = tabLabel.Text.transform.parent
                 .GetComponent<RectTransform>();
             if (tabLabelRt != null)
-                tabLabelRt.anchoredPosition += new Vector2(24f, 0f);
+            {
+                // Label box right of the icon, inside the tab
+                // (was full-width shifted +24: text clipped).
+                tabLabelRt.anchoredPosition = new Vector2(18f, 0f);
+                tabLabelRt.sizeDelta = new Vector2(104f, 44f);
+            }
             MakeRealIcon(btn.gameObject, tabIcons[i],
-                new Vector2(-52f, 0f), 40f);
+                new Vector2(-54f, 0f), 34f);
             shopTabButtons[tab] = btn;
         }
         // Item cards (all tabs; filtered by ShopSelectTab).
