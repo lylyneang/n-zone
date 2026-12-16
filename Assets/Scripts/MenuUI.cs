@@ -1727,7 +1727,7 @@ public class MenuUI : MonoBehaviour
         // bottom-left holds the merged SocialButton instead.
         var diffCard = MakePanel(menuCanvas, "DifficultyCard",
             new Color(0.05f, 0.14f, 0.20f, 0.92f),
-            new Vector2(1f, 0f), new Vector2(-182f, 172f),
+            new Vector2(1f, 0f), new Vector2(-182f, 244f),
             new Vector2(348f, 84f));
         diffCard.GetComponent<Image>().raycastTarget = false;
         StyleRounded(diffCard.GetComponent<Image>(),
@@ -1838,33 +1838,35 @@ public class MenuUI : MonoBehaviour
             Refit(n);
         // Bottom bar panel (reference): wide bar holding mode
         // card left, hero picture cards centre, PLAY right.
+        // Neang 2026-12-16: no big empty dark bar — panel
+        // only behind the 4 hero cards (mode card deleted).
         var bottomBar = MakePanel(menuCanvas, "BottomBar",
             new Color(0.03f, 0.06f, 0.20f, 0.88f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 66f),
-            new Vector2(1248f, 124f));
+            new Vector2(0.5f, 0f), new Vector2(-30f, 138f),
+            new Vector2(540f, 124f));
         bottomBar.GetComponent<Image>().raycastTarget = false;
         StyleRounded(bottomBar.GetComponent<Image>(),
             new Color(0.08f, 0.10f, 0.34f, 0.90f),
             new Color(0.03f, 0.04f, 0.20f, 0.90f),
             new Color(0.25f, 0.85f, 1f, 0.85f));
         Move("PlayButton", new Vector2(1f, 0f),
-            new Vector2(-158f, 66f), new Vector2(300f, 96f));
+            new Vector2(-158f, 138f), new Vector2(300f, 96f));
         // PLAY stays on top of the bar, right end.
         var playT = menuCanvas.transform.Find("PlayButton");
         if (playT != null) playT.SetAsLastSibling();
         // Hero name pill + dots above the bar.
         Move("HeroNamePill", new Vector2(0.5f, 0f),
-            new Vector2(0f, 178f), new Vector2(350f, 56f));
+            new Vector2(0f, 250f), new Vector2(350f, 56f));
         Move("CharLabel", new Vector2(0.5f, 0f),
-            new Vector2(0f, 193f), new Vector2(330f, 26f));
+            new Vector2(0f, 265f), new Vector2(330f, 26f));
         Move("CharName", new Vector2(0.5f, 0f),
-            new Vector2(0f, 165f), new Vector2(330f, 38f));
+            new Vector2(0f, 237f), new Vector2(330f, 38f));
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
             {
                 var rt = heroDots[i].GetComponent<RectTransform>();
                 rt.anchoredPosition = new Vector2(
-                    rt.anchoredPosition.x, 140f);
+                    rt.anchoredPosition.x, 212f);
             }
         // Bottom bar: 3 hero picture cards centre, PLAY
         // bottom-right. Lyly: "រូបភាព hero ដាក់រូបភាពខ្ញុំ
@@ -1884,7 +1886,7 @@ public class MenuUI : MonoBehaviour
             var btn = MakePanelButton(menuCanvas,
                 "HeroPortrait" + i, ButtonDark,
                 new Vector2(0.5f, 0f),
-                new Vector2(-30f + (i - 1.5f) * 128f, 66f),
+                new Vector2(-30f + (i - 1.5f) * 128f, 138f),
                 new Vector2(120f, 116f), () => SelectHero(idx));
             StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
             heroPortraits.Add(btn.GetComponent<Image>());
@@ -3026,10 +3028,10 @@ public class MenuUI : MonoBehaviour
         var panel = MakeLobbyPanel("shop", "shop_bag");
         // Balances.
         var coins = MakeBalancePill(panel, "ShopCoinsPill", false,
-            new Vector2(0.5f, 0.5f), new Vector2(-400f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(245f, 192f));
         shopCoinsText = coins.value;
         var gems = MakeBalancePill(panel, "ShopGemsPill", true,
-            new Vector2(0.5f, 0.5f), new Vector2(-175f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(470f, 192f));
         shopGemsText = gems.value;
         // Tapping a balance pill opens the coin/gem panel.
         foreach (var pill in new[] { coins.pill, gems.pill })
@@ -3039,48 +3041,26 @@ public class MenuUI : MonoBehaviour
             pb.onClick.AddListener(
                 () => OpenLobbyPanel("currency"));
         }
-        // Section tabs (merged Wardrobe / Shop / Inventory):
-        // Wardrobe -> clothes, Shop -> coins, Inventory -> owned
-        // items only. Category tabs below stay as they were.
-        string[] sections = { "wardrobe", "shop", "inventory" };
-        string[] sectionTabs = { "clothes", "coins", "inventory" };
-        string[] sectionIcons = { "wardrobe", "shop", "wardrobe" };
-        for (int i = 0; i < sections.Length; i++)
-        {
-            string section = sections[i];
-            string target = sectionTabs[i];
-            float sx = 62f + i * 176f;
-            var sbtn = MakeLocalizedButton(panel,
-                "ShopSection_" + section, section, 20, ButtonDark,
-                new Vector2(0.5f, 0.5f), new Vector2(sx, 192f),
-                new Vector2(170f, 52f),
-                () => ShopSelectTab(target), 31f);
-            var sLabel = labels[labels.Count - 1];
-            var sLabelRt = sLabel.Text.transform.parent
-                .GetComponent<RectTransform>();
-            if (sLabelRt != null)
-                sLabelRt.anchoredPosition += new Vector2(24f, 0f);
-            MakeRealIcon(sbtn.gameObject, sectionIcons[i],
-                new Vector2(-62f, 0f), 44f);
-            shopSectionButtons[section] = sbtn;
-        }
+        // Neang 2026-12-16: duplicate Wardrobe/Shop/Inventory
+        // section row removed — category tabs only (Inventory
+        // is a category tab below, nothing lost).
         // Tabs: coins / diamonds / clothes / shoes / guns / free
         // (wave-3 added Guns; six narrower tabs still fit the
         // 1120-wide panel with margins).
         string[] tabs = { "coins", "gems", "clothes", "shoes",
-            "guns", "free" };
+            "guns", "inventory", "free" };
         string[] tabKeys = { "shop_coins_tab", "shop_gems_tab",
             "shop_clothes_tab", "shop_shoes_tab", "shop_guns_tab",
-            "shop_free_tab" };
+            "inventory", "shop_free_tab" };
         string[] tabIcons = { "coins", "gems", "clothes", "shoes",
-            "fire", "ad" };
+            "fire", "wardrobe", "ad" };
         for (int i = 0; i < tabs.Length; i++)
         {
             string tab = tabs[i];
-            float x = -440f + i * 176f;
+            float x = -462f + i * 154f;
             var btn = MakeLocalizedButton(panel, "ShopTab_" + tab,
                 tabKeys[i], 20, ButtonDark, new Vector2(0.5f, 0.5f),
-                new Vector2(x, 142f), new Vector2(170f, 56f),
+                new Vector2(x, 142f), new Vector2(148f, 56f),
                 () => ShopSelectTab(tab), 31f);
             var tabLabel = labels[labels.Count - 1];
             var tabLabelRt = tabLabel.Text.transform.parent
@@ -3088,7 +3068,7 @@ public class MenuUI : MonoBehaviour
             if (tabLabelRt != null)
                 tabLabelRt.anchoredPosition += new Vector2(24f, 0f);
             MakeRealIcon(btn.gameObject, tabIcons[i],
-                new Vector2(-62f, 0f), 44f);
+                new Vector2(-52f, 0f), 40f);
             shopTabButtons[tab] = btn;
         }
         // Item cards (all tabs; filtered by ShopSelectTab).
