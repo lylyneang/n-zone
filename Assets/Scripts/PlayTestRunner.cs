@@ -789,10 +789,9 @@ public class PlayTestRunner : MonoBehaviour
                     menu.OpenLobbyPanelName == "shop" &&
                     menu.ShopCurrentTab == "clothes",
                     "wardrobe section tab");
-                Audit("ShopTab_inventory",
-                    Press("ShopTab_inventory") &&
-                    menu.ShopCurrentTab == "inventory",
-                    "inventory section tab");
+                // Bag/Inventory tab deleted (Neang 2026-12-17).
+                Check(GameObject.Find("ShopTab_inventory") == null,
+                    "bag/inventory tab deleted");
                 Audit("ShopTab_coins",
                     Press("ShopTab_coins") &&
                     menu.ShopCurrentTab == "coins",
@@ -801,9 +800,9 @@ public class PlayTestRunner : MonoBehaviour
                       GameObject.Find("InventoryButton") == null,
                     "wardrobe/inventory lobby buttons merged away");
                 menu.CloseLobbyPanels();
-                Audit("PresetButton", Press("PresetButton") &&
-                    menu.OpenLobbyPanelName == "settings",
-                    "opens setting");
+                // Organize/Preset button deleted (Neang 2026-12-16).
+                Check(GameObject.Find("PresetButton") == null,
+                    "organize button deleted");
                 menu.CloseLobbyPanels();
                 // Invite rewards (Neang 2026-12-16): button
                 // under profile, panel, claim + ad counters.

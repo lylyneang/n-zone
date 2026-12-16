@@ -6161,7 +6161,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(286f, -52f),
             TextAnchor.MiddleLeft);
         var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 20, 22f,
-            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(382f, -52f),
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(462f, -52f),
             TextAnchor.MiddleLeft);
 
         // Setting gear on the right, next below the gun panel
