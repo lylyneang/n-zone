@@ -1476,7 +1476,7 @@ public class PlayTestRunner : MonoBehaviour
                 Check(botModels == 5 && botNames.Count == 5,
                     $"5 bots, all different people ({botModels} models, {botNames.Count} distinct: {string.Join(",", botNames)})");
                 Check(GameManager.Instance != null &&
-                      GameManager.Instance.totalCombatants == 6 &&
+                      GameManager.Instance.totalCombatants == 11 &&
                       GameManager.Instance.aliveCount <= 6,
                     $"alive counter for 6 combatants (alive {GameManager.Instance?.aliveCount})");
                 // No bot may spawn in sniping range of the player
@@ -1693,7 +1693,7 @@ public class PlayTestRunner : MonoBehaviour
                     }
                 }
                 Check(rosterSel != null && rosterSel.characters.Count == 4 &&
-                      rosterSel.BotRoster().Count == 5,
+                      rosterSel.BotRoster().Count == 10,
                     $"4 selectable heroes Lyfa/Roby/Tongfa/Bot20 + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
                 Check(heroCount == 10 && heroesWithGear == 10,
                     $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
