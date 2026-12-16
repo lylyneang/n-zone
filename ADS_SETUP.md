@@ -1,7 +1,7 @@
 # N Zone — Unity Ads setup (banner + rewarded only)
 
-State at v1.12.0: SDK integrated, **no Game ID yet**, so the game
-shows the clearly-labelled simulated test ad and no banner.
+State: SDK integrated, Android Game ID 800535026 set, placements
+BP_Rewarded_Android + BP_Banner_Android Active, TestMode ON.
 No interstitial anywhere, by design.
 
 ## To go live (dashboard, ~10 minutes)
