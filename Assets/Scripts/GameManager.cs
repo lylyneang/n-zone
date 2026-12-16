@@ -18,6 +18,8 @@ public class GameManager : MonoBehaviour
     public MatchState State { get; private set; } = MatchState.Menu;
     public int aliveCount { get; private set; }
     public int killCount { get; private set; }
+    public int headshotCount { get; private set; }
+    public int damageDealt { get; private set; }
     public float MatchTime { get; private set; }
 
     void Awake()
@@ -42,6 +44,8 @@ public class GameManager : MonoBehaviour
         State = MatchState.Playing;
         aliveCount = totalCombatants;
         killCount = 0;
+        headshotCount = 0;
+        damageDealt = 0;
         MatchTime = 0f;
         matchRecorded = false;
         matchStarted = true;
@@ -58,6 +62,14 @@ public class GameManager : MonoBehaviour
         // stayed at zero even when a bot died.)
         killCount++;
         if (HUD.Instance != null) HUD.Instance.RefreshCounts(aliveCount, killCount);
+    }
+
+    // Real end-screen stats: damage the player dealt and
+    // killing headshots (WeaponSystem reports each landed hit).
+    public void RegisterHit(int dealt, bool headshotKill)
+    {
+        if (dealt > 0) damageDealt += dealt;
+        if (headshotKill) headshotCount++;
     }
 
     public void RegisterDeath(bool playerDied)
@@ -78,7 +90,12 @@ public class GameManager : MonoBehaviour
             matchRecorded = true;
             matchStarted = false;
             int placement = victory ? 1 : Mathf.Max(2, aliveCount);
-            PlayerProfile.RecordMatch(victory, killCount, placement);
+            var reward = PlayerProfile.RecordMatch(victory, killCount, placement);
+            if (HUD.Instance != null)
+                HUD.Instance.ShowEndScreen(victory, killCount, MatchTime,
+                    headshotCount, damageDealt,
+                    reward.coins, reward.xp, reward.gems);
+            return;
         }
         if (HUD.Instance != null) HUD.Instance.ShowEndScreen(victory, killCount, MatchTime);
     }

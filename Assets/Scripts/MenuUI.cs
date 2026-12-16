@@ -103,6 +103,10 @@ public class MenuUI : MonoBehaviour
     GameObject hudCanvas;
     GameObject loadingCanvas;
     Text progressText;
+    RectTransform loadingFill;
+    LocalizedLabel tipLabel;
+    float tipTimer;
+    int tipIndex;
     Text errorText;
     Text debugText;
     float debugTimer;
@@ -422,9 +426,26 @@ public class MenuUI : MonoBehaviour
               if (loadingCanvas != null) loadingCanvas.SetActive(false); }
         catch (Exception e) { Debug.LogException(e); }
         RefreshAllLabels();
+        // Replay from the end screen: jump straight into a new
+        // match at the same difficulty (loading screen shows).
+        if (PlayerPrefs.GetInt("nzone_autostart", 0) == 1)
+        {
+            PlayerPrefs.SetInt("nzone_autostart", 0);
+            PlayerPrefs.Save();
+            selectedDifficulty = (Difficulty)Mathf.Clamp(
+                PlayerPrefs.GetInt("nzone_autostart_diff", 1), 0, 2);
+            StartCoroutine(AutoStartMatch());
+        }
         // Lobby 3D stage loads AFTER the UI's first frames so the
         // lobby UI is on screen immediately even on the Vivo Y21.
         StartCoroutine(BuildLobbyStage());
+    }
+
+    System.Collections.IEnumerator AutoStartMatch()
+    {
+        yield return null;
+        yield return null;
+        PressPlay();
     }
 
     void Update()
@@ -553,8 +574,21 @@ public class MenuUI : MonoBehaviour
             lastStepKey = stepKey;
             stepLabel.SetKey(stepKey);
         }
-        progressText.text = $"{Mathf.RoundToInt(progressValue * 100f)}%{dots}" +
+        progressText.text = $"{Mathf.RoundToInt(progressValue * 100f)}%" +
             (stall > 3f ? $"  ({stall:0}s)" : "");
+        if (loadingFill != null)
+        {
+            float w = 760f * Mathf.Clamp01(progressValue);
+            loadingFill.sizeDelta = new Vector2(w, 22f);
+            loadingFill.anchoredPosition = new Vector2(-380f + w * 0.5f, 0f);
+        }
+        tipTimer += Time.unscaledDeltaTime;
+        if (tipTimer > 4f && tipLabel != null)
+        {
+            tipTimer = 0f;
+            tipIndex = (tipIndex + 1) % 3;
+            tipLabel.SetKey("tip" + (tipIndex + 1));
+        }
     }
 
     // Diagnostics line (camera/player position, HP, enabled
@@ -630,48 +664,100 @@ public class MenuUI : MonoBehaviour
         lastProgressTime = Time.realtimeSinceStartup;
     }
 
+    // Neon loading screen (Neang design 2026-12-16): purple/cyan
+    // city art background, code UI on top — real progress bar,
+    // percent, current step and a rotating gameplay tip.
     void BuildLoading()
     {
         loadingCanvas = MakeCanvas("LoadingCanvas", 30);
+        var bgTex = Resources.Load<Texture2D>("loading_bg");
         var loadBg = MakePanel(loadingCanvas, "Background",
-            new Color(0.02f, 0.07f, 0.09f, 1f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
-        StyleRounded(loadBg.GetComponent<Image>(),
-            new Color(0.10f, 0.22f, 0.28f), new Color(0.02f, 0.06f, 0.09f),
-            new Color(0f, 0f, 0f, 0f));
-        var loadCard = MakePanel(loadingCanvas, "LoadingCard",
-            new Color(0.03f, 0.10f, 0.13f, 0.92f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -40f),
-            new Vector2(880f, 560f));
-        StyleRounded(loadCard.GetComponent<Image>(),
-            new Color(0.05f, 0.30f, 0.34f, 0.96f),
-            new Color(0.02f, 0.11f, 0.16f, 0.96f), GoldTrim);
-        MakePanel(loadingCanvas, "AccentBar", AccentGold,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 168f), new Vector2(420f, 5f));
-        MakeText(loadingCanvas, "Title", "N ZONE", 56, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(700f, 90f));
-        MakeLocalizedLabel(loadingCanvas, "LoadingLabel", "loading", 32, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(700f, 64f), 46f);
-        progressText = MakeText(loadingCanvas, "ProgressText", "0%", 26,
-            new Color(0.9f, 0.9f, 0.9f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -45f), new Vector2(700f, 40f));
-        stepLabel = MakeLocalizedLabel(loadingCanvas, "StepLabel", "step_start",
-            24, AccentGold, new Vector2(0.5f, 0.5f), new Vector2(0f, -88f),
-            new Vector2(500f, 40f), 34f);
+            new Color(0.05f, 0.03f, 0.14f, 1f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1400f, 800f));
+        if (bgTex != null)
+        {
+            var img = loadBg.GetComponent<Image>();
+            img.sprite = Sprite.Create(bgTex,
+                new Rect(0, 0, bgTex.width, bgTex.height),
+                new Vector2(0.5f, 0.5f));
+            img.color = Color.white;
+            img.preserveAspect = false;
+        }
+        loadBg.GetComponent<Image>().raycastTarget = false;
+        var shade = MakePanel(loadingCanvas, "LoadingShade",
+            new Color(0.02f, 0.01f, 0.08f, 0.35f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1400f, 800f));
+        shade.GetComponent<Image>().raycastTarget = false;
+        MakeText(loadingCanvas, "Title", "N ZONE", 44,
+            new Color(0.55f, 0.97f, 1f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -52f), new Vector2(700f, 70f));
+        // Tip card bottom-left.
+        var tipCard = MakePanel(loadingCanvas, "TipCard",
+            new Color(0.04f, 0.03f, 0.16f, 0.82f),
+            new Vector2(0f, 0f), new Vector2(238f, 168f),
+            new Vector2(430f, 104f));
+        StyleRounded(tipCard.GetComponent<Image>(),
+            new Color(0.10f, 0.06f, 0.30f, 0.88f),
+            new Color(0.03f, 0.02f, 0.14f, 0.88f), GoldTrim);
+        tipCard.GetComponent<Image>().raycastTarget = false;
+        MakeLocalizedLabel(tipCard, "TipTitle", "tip", 24,
+            new Color(0.55f, 0.97f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(-150f, 28f), new Vector2(120f, 40f), 32f);
+        tipLabel = MakeLocalizedLabel(tipCard, "TipText", "tip1", 21,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -18f), new Vector2(404f, 52f), 34f);
+        // Bottom progress bar.
+        var barCard = MakePanel(loadingCanvas, "LoadingBarCard",
+            new Color(0.04f, 0.03f, 0.16f, 0.88f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 62f),
+            new Vector2(1180f, 104f));
+        StyleRounded(barCard.GetComponent<Image>(),
+            new Color(0.12f, 0.06f, 0.34f, 0.92f),
+            new Color(0.03f, 0.02f, 0.16f, 0.92f), GoldTrim);
+        barCard.GetComponent<Image>().raycastTarget = false;
+        MakeLocalizedLabel(barCard, "LoadingLabel", "loading", 26,
+            new Color(0.55f, 0.97f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(-478f, 14f), new Vector2(200f, 44f), 36f);
+        var track = MakePanel(barCard, "LoadingTrack",
+            new Color(0.05f, 0.04f, 0.20f, 0.95f),
+            new Vector2(0.5f, 0.5f), new Vector2(30f, 14f),
+            new Vector2(760f, 22f));
+        track.GetComponent<Image>().raycastTarget = false;
+        var fill = MakePanel(track, "LoadingFill",
+            new Color(0.25f, 0.90f, 1f, 1f),
+            new Vector2(0.5f, 0.5f), new Vector2(-380f, 0f),
+            new Vector2(0f, 22f));
+        fill.GetComponent<Image>().raycastTarget = false;
+        loadingFill = fill.GetComponent<RectTransform>();
+        progressText = MakeText(barCard, "ProgressText", "0%", 34,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(492f, 14f), new Vector2(150f, 48f));
+        stepLabel = MakeLocalizedLabel(barCard, "StepLabel", "step_start",
+            20, new Color(0.80f, 0.75f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(30f, -30f), new Vector2(700f, 36f), 28f);
         var errLabel = MakeLocalizedLabel(loadingCanvas, "ErrorTitle", "error", 30,
             new Color(1f, 0.45f, 0.4f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -115f), new Vector2(500f, 48f), 40f);
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(500f, 48f), 40f);
         errorTitle = errLabel.Text.transform.parent.gameObject;
         errorText = MakeText(loadingCanvas, "ErrorText", "", 22,
             new Color(1f, 0.6f, 0.55f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -200f), new Vector2(1050f, 110f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(1050f, 110f));
         continueButton = MakeLocalizedButton(loadingCanvas, "ContinueButton", "continue",
-            30, ButtonGreen, new Vector2(0.5f, 0.5f), new Vector2(-175f, -300f),
+            30, ButtonGreen, new Vector2(0.5f, 0.5f), new Vector2(-175f, -130f),
             new Vector2(300f, 80f), ProceedToMatch, 48f);
         menuButton = MakeLocalizedButton(loadingCanvas, "MenuButton", "menu",
-            30, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(175f, -300f),
+            30, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(175f, -130f),
             new Vector2(300f, 80f), BackToMenu, 44f);
         ShowLoadingError(null);
+    }
+
+    // Screenshot/test hook: show the loading screen at a progress.
+    public void ShowLoadingForShot(float progress)
+    {
+        if (menuCanvas != null) menuCanvas.SetActive(false);
+        if (loadingCanvas != null) loadingCanvas.SetActive(true);
+        loading = true;
+        SetProgress(progress, "bots");
     }
 
     void ShowLoadingError(string message)
@@ -5720,33 +5806,120 @@ public class MenuUI : MonoBehaviour
         pausePanel.SetActive(false);
         if (hud != null) hud.pausePanel = pausePanel;
 
-        // Victory / defeat panel (hidden).
+        // Victory / defeat screen (hidden) — neon style matching
+        // Neang's design: art background, code panels with REAL
+        // stats/rewards, Continue (lobby) + Replay (new match).
         var endPanel = MakePanel(hudCanvas, "EndPanel",
-            new Color(0.01f, 0.05f, 0.07f, 0.82f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2000f, 1200f));
-        var endCard = MakePanel(endPanel, "EndCard",
-            new Color(0.03f, 0.10f, 0.13f, 0.96f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(720f, 430f));
-        StyleRounded(endCard.GetComponent<Image>(),
-            new Color(0.38f, 0.24f, 0.07f, 0.97f),
-            new Color(0.16f, 0.09f, 0.03f, 0.97f), GoldTrim);
-        var endTitleText = MakeText(endPanel, "EndTitle", "", 56, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 82f), new Vector2(580f, 86f));
+            new Color(0.03f, 0.02f, 0.10f, 1f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1400f, 800f));
+        var endBgTex = Resources.Load<Texture2D>("end_bg");
+        if (endBgTex != null)
+        {
+            var bgImg = endPanel.GetComponent<Image>();
+            bgImg.sprite = Sprite.Create(endBgTex,
+                new Rect(0, 0, endBgTex.width, endBgTex.height),
+                new Vector2(0.5f, 0.5f));
+            bgImg.color = Color.white;
+        }
+        var endShade = MakePanel(endPanel, "EndShade",
+            new Color(0.02f, 0.01f, 0.08f, 0.30f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1400f, 800f));
+        endShade.GetComponent<Image>().raycastTarget = false;
+        var endTitleText = MakeText(endPanel, "EndTitle", "", 72,
+            new Color(0.55f, 0.97f, 1f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -118f), new Vector2(800f, 100f));
         var endTitleImageGO = new GameObject("EndTitleImage");
         endTitleImageGO.transform.SetParent(endPanel.transform, false);
-        Rect(endTitleImageGO, new Vector2(0.5f, 0.5f), new Vector2(0f, 82f),
-            new Vector2(580f, 72f));
+        Rect(endTitleImageGO, new Vector2(0.5f, 1f), new Vector2(0f, -118f),
+            new Vector2(330f, 92f));
         var endTitleImage = endTitleImageGO.AddComponent<Image>();
         endTitleImage.color = Color.white;
         endTitleImage.preserveAspect = true;
         endTitleImage.raycastTarget = false;
         endTitleImageGO.SetActive(false);
-        var endStats = MakeCounter(endPanel, "EndStats", "kills", 28, 34f,
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f),
+        // Left stats card.
+        var statsCard = MakePanel(endPanel, "EndStatsCard",
+            new Color(0.04f, 0.03f, 0.16f, 0.86f),
+            new Vector2(0f, 0.5f), new Vector2(278f, 10f),
+            new Vector2(350f, 330f));
+        StyleRounded(statsCard.GetComponent<Image>(),
+            new Color(0.10f, 0.06f, 0.30f, 0.90f),
+            new Color(0.03f, 0.02f, 0.14f, 0.90f), GoldTrim);
+        statsCard.GetComponent<Image>().raycastTarget = false;
+        MakeLocalizedLabel(statsCard, "EndKillsLabel", "kills", 26,
+            new Color(0.55f, 0.97f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 122f), new Vector2(300f, 44f), 36f);
+        var endKills = MakeText(statsCard, "EndKills", "0", 64, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 62f), new Vector2(300f, 80f));
+        MakeLocalizedLabel(statsCard, "EndHeadshotsLabel", "headshots", 22,
+            new Color(0.80f, 0.75f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(-78f, -6f), new Vector2(190f, 40f), 30f);
+        var endHeadshots = MakeText(statsCard, "EndHeadshots", "0", 28,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(118f, -6f), new Vector2(90f, 42f));
+        MakeLocalizedLabel(statsCard, "EndDamageLabel", "damage", 22,
+            new Color(0.80f, 0.75f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(-78f, -58f), new Vector2(190f, 40f), 30f);
+        var endDamage = MakeText(statsCard, "EndDamage", "0", 28,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(118f, -58f), new Vector2(90f, 42f));
+        var endTime = MakeText(statsCard, "EndTime", "0:00", 26,
+            new Color(0.55f, 0.97f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -118f), new Vector2(300f, 42f));
+        // Right rewards card.
+        var rewardCard = MakePanel(endPanel, "EndRewardCard",
+            new Color(0.04f, 0.03f, 0.16f, 0.86f),
+            new Vector2(1f, 0.5f), new Vector2(-278f, 10f),
+            new Vector2(350f, 330f));
+        StyleRounded(rewardCard.GetComponent<Image>(),
+            new Color(0.16f, 0.06f, 0.34f, 0.90f),
+            new Color(0.05f, 0.02f, 0.16f, 0.90f), SoftTrim);
+        rewardCard.GetComponent<Image>().raycastTarget = false;
+        MakeLocalizedLabel(rewardCard, "EndRewardsLabel", "rewards", 26,
+            new Color(0.85f, 0.65f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 122f), new Vector2(300f, 44f), 36f);
+        var rewardCoins = MakeText(rewardCard, "EndRewardCoins", "", 32,
+            new Color(1f, 0.85f, 0.35f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 58f), new Vector2(320f, 50f));
+        var rewardXp = MakeText(rewardCard, "EndRewardXp", "", 32,
+            new Color(0.55f, 0.97f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -2f), new Vector2(320f, 50f));
+        var rewardGems = MakeText(rewardCard, "EndRewardGems", "", 32,
+            new Color(0.85f, 0.65f, 1f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -62f), new Vector2(320f, 50f));
+        // Accent bars (cyan victory / red defeat, set by HUD).
+        var accentL = MakePanel(endPanel, "EndAccentL",
+            new Color(0.25f, 0.95f, 1f, 0.95f),
+            new Vector2(0.5f, 1f), new Vector2(-330f, -118f),
+            new Vector2(180f, 6f));
+        var accentR = MakePanel(endPanel, "EndAccentR",
+            new Color(0.25f, 0.95f, 1f, 0.95f),
+            new Vector2(0.5f, 1f), new Vector2(330f, -118f),
+            new Vector2(180f, 6f));
+        accentL.GetComponent<Image>().raycastTarget = false;
+        accentR.GetComponent<Image>().raycastTarget = false;
+        var endStats = MakeCounter(endPanel, "EndStats", "kills", 20, 24f,
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f), new Vector2(0f, -60f),
             TextAnchor.MiddleCenter);
-        MakeLocalizedButton(endPanel, "PlayAgainButton", "play_again", 30, ButtonGreen,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -84f), new Vector2(300f, 80f),
-            () => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex), 48f);
+        var continueBtn = MakeLocalizedButton(endPanel, "ContinueButton", "continue",
+            34, new Color(0.05f, 0.55f, 0.75f, 0.96f),
+            new Vector2(0.5f, 0f), new Vector2(-262f, 114f), new Vector2(470f, 92f),
+            () => SceneManager.LoadScene(
+                SceneManager.GetActiveScene().buildIndex), 52f);
+        StyleRounded(continueBtn, TealTop, TealBottom, GoldTrim);
+        var replayBtn = MakeLocalizedButton(endPanel, "PlayAgainButton", "play_again",
+            34, new Color(0.45f, 0.15f, 0.85f, 0.96f),
+            new Vector2(0.5f, 0f), new Vector2(262f, 114f), new Vector2(470f, 92f),
+            () =>
+            {
+                PlayerPrefs.SetInt("nzone_autostart", 1);
+                PlayerPrefs.SetInt("nzone_autostart_diff",
+                    (int)selectedDifficulty);
+                PlayerPrefs.Save();
+                SceneManager.LoadScene(
+                    SceneManager.GetActiveScene().buildIndex);
+            }, 52f);
+        StyleRounded(replayBtn, InviteTop, InviteBottom, SoftTrim);
         endPanel.SetActive(false);
         if (hud != null)
         {
@@ -5755,6 +5928,16 @@ public class MenuUI : MonoBehaviour
             hud.endTitleImage = endTitleImage;
             hud.endStatsLabel = endStats.label;
             hud.endStatsText = endStats.value;
+            hud.endKillsText = endKills;
+            hud.endHeadshotsText = endHeadshots;
+            hud.endDamageText = endDamage;
+            hud.endTimeText = endTime;
+            hud.endRewardCoinsText = rewardCoins;
+            hud.endRewardXpText = rewardXp;
+            hud.endRewardGemsText = rewardGems;
+            hud.endAccentImages.Clear();
+            hud.endAccentImages.Add(accentL.GetComponent<Image>());
+            hud.endAccentImages.Add(accentR.GetComponent<Image>());
             // Do NOT hand langButton to HUD: HUD.Awake runs after
             // this and would add a second toggle listener, making
             // the lobby language button toggle twice (= no change).

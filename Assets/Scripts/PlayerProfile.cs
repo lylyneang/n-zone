@@ -95,7 +95,7 @@ public static class PlayerProfile
     // Record one finished match. Called exactly once per match by
     // GameManager.EndMatch (guarded there). Rewards: XP and coins
     // for playing/kills/winning, +1 gem for a win.
-    public static void RecordMatch(bool victory, int kills, int placement)
+    public static (int xp, int coins, int gems) RecordMatch(bool victory, int kills, int placement)
     {
         placement = Mathf.Clamp(placement, 1, 6);
         PlayerPrefs.SetInt("nzone_stat_matches", Matches + 1);
@@ -111,6 +111,7 @@ public static class PlayerProfile
         PlayerPrefs.SetInt("nzone_coins", Coins + coinGain);
         if (victory) PlayerPrefs.SetInt("nzone_gems", Gems + 1);
         PlayerPrefs.Save();
+        return (xpGain, coinGain, victory ? 1 : 0);
     }
 
     // Favourite hero = most matches started with that hero.

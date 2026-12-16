@@ -218,6 +218,8 @@ public class WeaponSystem : MonoBehaviour
                 }
                 if (isPlayer && dealt > 0)
                 {
+                    GameManager.Instance?.RegisterHit(dealt,
+                        headshot && health != null && health.IsDead);
                     HUD.Instance?.ShowDamageNumber(dealt, hit.point,
                                                    health.IsDead);
                     if (HUD.Instance != null)

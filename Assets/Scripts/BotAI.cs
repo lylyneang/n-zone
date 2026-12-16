@@ -328,8 +328,29 @@ public class BotAI : MonoBehaviour
                     ? weapon.Current.type : WeaponType.AR);
             ClearMemoryAndPattern();
             GameManager.Instance?.RegisterDeath(false);
+            StartCoroutine(CorpseCleanup());
         };
         lastPos = transform.position;
+    }
+
+    // Neang 2026-12-16: dead bots left a black box behind.
+    // Corpse falls (animator), blob shadow off at once, then the
+    // body sinks and hides — only the bright loot crate remains.
+    System.Collections.IEnumerator CorpseCleanup()
+    {
+        foreach (Transform t in GetComponentsInChildren<Transform>(true))
+            if (t.name == "BlobShadow") t.gameObject.SetActive(false);
+        yield return new WaitForSeconds(1.6f);
+        float sink = 0f;
+        var start = transform.position;
+        while (sink < 1f)
+        {
+            sink += Time.deltaTime * 0.8f;
+            transform.position = start + Vector3.down * (sink * 1.4f);
+            yield return null;
+        }
+        foreach (var rend in GetComponentsInChildren<Renderer>(true))
+            rend.enabled = false;
     }
 
     public void Init(BotPersonality p, Difficulty difficulty, Transform playerTransform)

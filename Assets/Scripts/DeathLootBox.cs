@@ -51,16 +51,18 @@ public class DeathLootBox : MonoBehaviour
             rend.receiveShadows = false;
         }
         // Crate body + lid + metal bands + gold trim (original).
+        // Bright crate art + boosted colour: the old wood texture
+        // read as a black box on Neang's phone (2026-12-16).
         Part("CrateBody", MeshGen.SoftBox(0.85f, 0.55f, 0.65f, 0.25f),
-             new Vector3(0f, 0.32f, 0f), Vector3.one, "wood",
-             new Color(1.08f, 0.96f, 0.80f));
+             new Vector3(0f, 0.32f, 0f), Vector3.one, "crate",
+             new Color(1.45f, 1.25f, 1.0f));
         Part("CrateLid", MeshGen.SoftBox(0.92f, 0.16f, 0.72f, 0.3f),
-             new Vector3(0f, 0.66f, 0f), Vector3.one, "woodDark",
-             Color.white);
+             new Vector3(0f, 0.66f, 0f), Vector3.one, "crate",
+             new Color(1.30f, 1.05f, 0.75f));
         for (int s = -1; s <= 1; s += 2)
             Part("CrateBand", MeshGen.Box(0.07f, 0.58f, 0.68f),
                  new Vector3(s * 0.30f, 0.34f, 0f), Vector3.one,
-                 "metal", new Color(0.62f, 0.65f, 0.70f));
+                 "metal", new Color(1.25f, 0.95f, 0.35f));
         Part("CrateLatch", MeshGen.Box(0.16f, 0.20f, 0.06f),
              new Vector3(0f, 0.55f, 0.36f), Vector3.one, "metal",
              new Color(1.05f, 0.78f, 0.30f));

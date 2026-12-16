@@ -38,6 +38,16 @@ public class HUD : MonoBehaviour
     public Image endTitleImage;
     public Text endStatsText;
     public Image endStatsLabel;
+    // Neon victory/defeat screen (MenuUI builds, HUD fills).
+    public Text endKillsText;
+    public Text endHeadshotsText;
+    public Text endDamageText;
+    public Text endTimeText;
+    public Text endRewardCoinsText;
+    public Text endRewardXpText;
+    public Text endRewardGemsText;
+    public readonly List<Image> endAccentImages = new List<Image>();
+    int endHeadshots, endDamage, endCoinGain, endXpGain, endGemGain;
     public Text weaponText;
     public Image weaponLabel;
     public GameObject reloadIndicator;  // container, toggled while reloading
@@ -914,12 +924,25 @@ public class HUD : MonoBehaviour
         }
     }
 
-    public void ShowEndScreen(bool victory, int kills, float time)
+    public void ShowEndScreen(bool victory, int kills, float time) =>
+        ShowEndScreen(victory, kills, time, 0, 0, 0, 0, 0);
+
+    public void ShowEndScreen(bool victory, int kills, float time,
+        int headshots, int damage, int coinGain, int xpGain, int gemGain)
     {
         lastKills = kills;
         endTitleKey = victory ? "victory" : "defeat";
         endTime = time;
+        endHeadshots = headshots; endDamage = damage;
+        endCoinGain = coinGain; endXpGain = xpGain; endGemGain = gemGain;
         if (endPanel != null) endPanel.SetActive(true);
+        // Victory = cyan neon, defeat = red/purple neon.
+        var accent = victory
+            ? new Color(0.25f, 0.95f, 1f, 0.95f)
+            : new Color(1f, 0.30f, 0.45f, 0.95f);
+        foreach (var img in endAccentImages)
+            if (img != null) img.color = accent;
+        if (endTitleText != null) endTitleText.color = accent;
         ApplyEndTitle();
         ApplyEndStats();
     }
@@ -943,10 +966,22 @@ public class HUD : MonoBehaviour
 
     void ApplyEndStats()
     {
-        if (endStatsText == null) return;
         string time = $"{Mathf.FloorToInt(endTime / 60)}:{Mathf.FloorToInt(endTime % 60):00}";
-        endStatsText.text = Khmer
-            ? $": {lastKills}   {time}"
-            : $"{Localization.GetEnglish("kills")}: {lastKills}   {time}";
+        if (endStatsText != null)
+            endStatsText.text = Khmer
+                ? $": {lastKills}   {time}"
+                : $"{Localization.GetEnglish("kills")}: {lastKills}   {time}";
+        if (endKillsText != null) endKillsText.text = lastKills.ToString();
+        if (endHeadshotsText != null)
+            endHeadshotsText.text = endHeadshots.ToString();
+        if (endDamageText != null) endDamageText.text = endDamage.ToString();
+        if (endTimeText != null) endTimeText.text = time;
+        if (endRewardCoinsText != null)
+            endRewardCoinsText.text = "+" + endCoinGain + "  COINS";
+        if (endRewardXpText != null)
+            endRewardXpText.text = "+" + endXpGain + "  XP";
+        if (endRewardGemsText != null)
+            endRewardGemsText.text = endGemGain > 0
+                ? "+" + endGemGain + "  GEM" : "";
     }
 }
