@@ -6657,6 +6657,11 @@ public class MenuUI : MonoBehaviour
         var reloadGO = MakeCircle(hudCanvas, "ReloadButton", ButtonDark,
             new Vector2(1f, 0f), new Vector2(-272f, 218f),
             new Vector2(82f, 82f));
+        MakeCircle(reloadGO, "HudRing",
+            new Color(1f, 1f, 1f, 0.70f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(82f, 82f), true)
+            .GetComponent<Image>().raycastTarget = false;
         MakeRealIcon(reloadGO, "reload",
             new Vector2(0f, 9f), 74f);
         MakeLocalizedLabel(reloadGO, "ReloadLabel", "reload", 15,
@@ -6668,6 +6673,11 @@ public class MenuUI : MonoBehaviour
         var wallGO = MakeCircle(hudCanvas, "WallButton", ButtonDark,
             new Vector2(1f, 0f), new Vector2(-292f, 102f),
             new Vector2(82f, 82f));
+        MakeCircle(wallGO, "HudRing",
+            new Color(1f, 1f, 1f, 0.70f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(82f, 82f), true)
+            .GetComponent<Image>().raycastTarget = false;
         MakeRealIcon(wallGO, "wall", new Vector2(0f, 9f), 66f);
         MakeLocalizedLabel(wallGO, "WallLabel", "wall", 15,
             AccentGold, new Vector2(0.5f, 0.5f),
@@ -6677,7 +6687,7 @@ public class MenuUI : MonoBehaviour
         wallBtn.onClick.AddListener(() => mobile?.OnWallButton());
         // JUMP button above FIRE, right side (Neang 2026-12-16).
         var jumpGO = MakeCircle(hudCanvas, "JumpButton",
-            new Color(0.12f, 0.62f, 0.85f, 0.95f),
+            new Color(0.05f, 0.10f, 0.18f, 0.78f),
             new Vector2(1f, 0f), new Vector2(-124f, 322f),
             new Vector2(100f, 100f));
         MakeCircle(jumpGO, "JumpRing",
@@ -6736,9 +6746,14 @@ public class MenuUI : MonoBehaviour
         // ("only two big", "a bit bigger is enough") — 112
         // units (+33%), person icons fill the buttons.
         var crouchGO = MakeCircle(hudCanvas, "CrouchButton",
-            new Color(0.08f, 0.48f, 0.50f, 0.94f),
+            new Color(0.05f, 0.10f, 0.18f, 0.78f),
             new Vector2(0f, 0f), new Vector2(315f, 95f),
             new Vector2(112f, 112f));
+        MakeCircle(crouchGO, "HudRing",
+            new Color(1f, 1f, 1f, 0.70f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(112f, 112f), true)
+            .GetComponent<Image>().raycastTarget = false;
         MakeRealIcon(crouchGO, "crouch", new Vector2(0f, 10f), 100f);
         MakeLocalizedLabel(crouchGO, "CrouchLabel", "crouch", 18,
             Color.white, new Vector2(0.5f, 0.5f),
@@ -6748,9 +6763,14 @@ public class MenuUI : MonoBehaviour
         crouchBtn.targetGraphic = hudCrouchImage;
         crouchBtn.onClick.AddListener(() => mobile?.OnCrouchButton());
         var proneGO = MakeCircle(hudCanvas, "ProneButton",
-            new Color(0.38f, 0.30f, 0.72f, 0.94f),
+            new Color(0.05f, 0.10f, 0.18f, 0.78f),
             new Vector2(0f, 0f), new Vector2(315f, 225f),
             new Vector2(112f, 112f));
+        MakeCircle(proneGO, "HudRing",
+            new Color(1f, 1f, 1f, 0.70f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(112f, 112f), true)
+            .GetComponent<Image>().raycastTarget = false;
         MakeRealIcon(proneGO, "prone", new Vector2(0f, 10f), 106f);
         MakeLocalizedLabel(proneGO, "ProneLabel", "prone", 18,
             Color.white, new Vector2(0.5f, 0.5f),
@@ -6762,7 +6782,7 @@ public class MenuUI : MonoBehaviour
         // Auto-run (Lyly): line-figure runner + chevrons, right
         // of crouch/prone, clear of HP panel (x440+, y<=76).
         var autoRunGO = MakeCircle(hudCanvas, "AutoRunButton",
-            new Color(0.10f, 0.55f, 0.32f, 0.94f),
+            new Color(0.05f, 0.10f, 0.18f, 0.78f),
             new Vector2(0f, 0f), new Vector2(430f, 150f),
             new Vector2(88f, 88f));
         MakeCircle(autoRunGO, "AutoRunRing",
@@ -6780,7 +6800,7 @@ public class MenuUI : MonoBehaviour
         autoRunBtn.onClick.AddListener(
             () => mobile?.OnAutoRunButton());
         var snapGO = MakeCircle(hudCanvas, "SnapButton",
-            new Color(0.92f, 0.58f, 0.10f, 0.94f),
+            new Color(0.05f, 0.10f, 0.18f, 0.78f),
             new Vector2(1f, 0f), new Vector2(-258f, 342f),
             new Vector2(88f, 88f));
         MakeCircle(snapGO, "SnapRing",
