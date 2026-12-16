@@ -205,7 +205,7 @@ public class PlayTestRunner : MonoBehaviour
             var profileBtn = GameObject.Find("ProfileButton");
             var shopBtn = GameObject.Find("ShopButton");
             var settingsBtn = GameObject.Find("SettingsButton");
-            var inviteBtn = GameObject.Find("InviteFriendsButton");
+            var inviteBtn = GameObject.Find("SocialButton");
             // Lyly layout: profile top-left, shop left column,
             // setting/invite right column.
             bool topLayout = profileBtn != null && shopBtn != null &&
@@ -214,13 +214,14 @@ public class PlayTestRunner : MonoBehaviour
                 shopBtn.transform.position.x < Screen.width * 0.3f &&
                 settingsBtn.transform.position.x > Screen.width * 0.7f;
             bool bottomInvite = inviteBtn != null &&
-                inviteBtn.transform.position.x > Screen.width * 0.7f;
+                inviteBtn.transform.position.x < Screen.width * 0.3f &&
+                inviteBtn.transform.position.y < Screen.height * 0.5f;
             Check(menu != null && menu.LobbyProfileVisible &&
                   menu.LobbyShopVisible && menu.LobbySettingsVisible &&
                   topLayout,
                 "lobby profile top-left, shop left, setting right");
             Check(menu != null && menu.LobbyInviteVisible && bottomInvite,
-                "lobby invite right column");
+                "lobby social button bottom-left");
             Check(menu != null && menu.LobbyHeroAnimated &&
                   menu.LobbyHeroAnimTime >= 0f,
                 "lobby CENTRE hero is animated");
@@ -594,6 +595,7 @@ public class PlayTestRunner : MonoBehaviour
                 inviteOk &= menu.InviteNoticeKey == "invite_notice";
                 menu.InviteJoin();
                 inviteOk &= menu.InviteNoticeKey == "invite_notice";
+                menu.SelectSocialTab("friends");
                 menu.InviteFriend("Maly");
                 inviteOk &= menu.InviteNoticeKey == "invite_notice" &&
                     GameObject.Find("FriendRow_Maly") != null;
@@ -646,18 +648,20 @@ public class PlayTestRunner : MonoBehaviour
             foreach (var pair in new[] {
                 ("ShopButton", "Icon_shop"),
                 ("SettingsButton", "Icon_settings"),
-                ("FriendsButton", "Icon_friends"),
-                ("MailButton", "Icon_mail"),
                 ("PresetButton", "Icon_preset"),
-                ("InviteFriendsButton", "Icon_invite") })
+                ("SocialButton", "Icon_mail") })
             {
                 var btn = GameObject.Find(pair.Item1);
                 var iconT = btn != null
                     ? FindDeep(btn.transform, pair.Item2) : null;
                 var iconImg = iconT != null
                     ? iconT.GetComponent<Image>() : null;
-                lobbyIcons &= iconImg != null &&
+                bool iconOk = iconImg != null &&
                     iconImg.sprite != null && !iconImg.raycastTarget;
+                if (!iconOk)
+                    Debug.Log("PLAYTEST icon missing: " +
+                        pair.Item1 + "/" + pair.Item2);
+                lobbyIcons &= iconOk;
             }
             Check(lobbyIcons,
                 "lobby buttons have real rendered icon sprites");
@@ -699,15 +703,32 @@ public class PlayTestRunner : MonoBehaviour
                 Audit("SettingsButton", Press("SettingsButton") &&
                     menu.OpenLobbyPanelName == "settings", "opens setting");
                 menu.CloseLobbyPanels();
-                Audit("FriendsButton", Press("FriendsButton") &&
-                    menu.OpenLobbyPanelName == "invite", "opens invite");
+                // Merged: Mail/Invite/Friends one SocialButton
+                // bottom-left, tabs inside the shared panel.
+                Audit("SocialButton", Press("SocialButton") &&
+                    menu.OpenLobbyPanelName == "invite",
+                    "opens social panel");
+                Audit("SocialTab_friends",
+                    Press("SocialTab_friends") &&
+                    menu.SocialCurrentTab == "friends",
+                    "friends tab");
+                Audit("SocialTab_mail",
+                    Press("SocialTab_mail") &&
+                    menu.SocialCurrentTab == "mail",
+                    "mail tab");
+                Audit("SocialTab_invite",
+                    Press("SocialTab_invite") &&
+                    menu.SocialCurrentTab == "invite",
+                    "invite tab");
+                Check(GameObject.Find("InviteFriendsButton") == null &&
+                      GameObject.Find("FriendsButton") == null &&
+                      GameObject.Find("MailButton") == null &&
+                      GameObject.Find("MissionsCard") != null,
+                    "mail/invite/friends merged away, mission stays");
                 menu.CloseLobbyPanels();
-                Audit("MailButton", Press("MailButton") &&
-                    menu.OpenLobbyPanelName == "invite", "opens invite");
-                menu.CloseLobbyPanels();
-                Audit("InviteFriendsButton",
-                    Press("InviteFriendsButton") &&
-                    menu.OpenLobbyPanelName == "invite", "opens invite");
+                Audit("MissionsCard", Press("MissionsCard") &&
+                    menu.OpenLobbyPanelName == "profile",
+                    "mission stays right, opens profile");
                 menu.CloseLobbyPanels();
                 // Merged button: Wardrobe/Shop/Inventory are
                 // section tabs inside the shared panel now.
@@ -735,10 +756,6 @@ public class PlayTestRunner : MonoBehaviour
                 menu.CloseLobbyPanels();
                 Audit("EventBanner", Press("EventBanner") &&
                     menu.OpenLobbyPanelName == "shop", "opens shop");
-                menu.CloseLobbyPanels();
-                Audit("MissionsCard", Press("MissionsCard") &&
-                    menu.OpenLobbyPanelName == "profile",
-                    "opens profile");
                 menu.CloseLobbyPanels();
                 // Hero cycle next/prev returns to the same hero.
                 string heroBefore = menu.SelectedCharacterName;
@@ -897,10 +914,12 @@ public class PlayTestRunner : MonoBehaviour
                 Audit("CloseButton(shop)", Press("CloseButton") &&
                     menu.OpenLobbyPanelName.Length == 0, "closes shop");
                 // Invite: per-friend, copy, join, create.
-                Press("InviteFriendsButton");
+                Press("SocialButton");
+                Press("SocialTab_friends");
                 Audit("InviteFriend_Maly", Press("InviteFriend_Maly") &&
                     menu.InviteNoticeKey == "invite_notice",
                     "coming-soon notice");
+                Press("SocialTab_invite");
                 Audit("CopyCodeButton", Press("CopyCodeButton") &&
                     menu.InviteNoticeKey == "copied", "copies room code");
                 Audit("JoinRoomButton", Press("JoinRoomButton") &&
@@ -927,6 +946,16 @@ public class PlayTestRunner : MonoBehaviour
                 // 3D model hidden, no black rectangle.
                 if (menu != null)
                 {
+                    // Merged SocialButton bottom-left + Settings
+                    // top row proof (Neang 2026-12-16).
+                    menu.SelectHero(0);
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-lobby-social.png");
+                    menu.OpenLobbyPanel("invite");
+                    menu.SelectSocialTab("mail");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-social-mail.png");
+                    menu.CloseLobbyPanels();
                     menu.SelectHero(3);
                     CaptureTo("/home/hatch/workspace/nzone-trial-lobby-bot20-fixed.png");
                     CaptureLobbyComplete(
@@ -1093,13 +1122,17 @@ public class PlayTestRunner : MonoBehaviour
                     Pos("ProfileButton").y > sh * 0.8f &&
                     Pos("CoinsButton").x > sw * 0.55f &&
                     Pos("ShopButton").x < sw * 0.3f &&
-                    Pos("InviteFriendsButton").x > sw * 0.7f &&
+                    Pos("SocialButton").x < sw * 0.3f &&
+                    Pos("SocialButton").y < sh * 0.5f &&
                     Pos("SettingsButton").x > sw * 0.7f &&
+                    Pos("SettingsButton").y > sh * 0.85f &&
                     Pos("HeroPortrait0").y < sh * 0.2f &&
                     Pos("HeroPortrait1").x > Pos("HeroPortrait0").x &&
                     Pos("HeroPortrait2").x > Pos("HeroPortrait1").x &&
                     Pos("PlayButton").x > sw * 0.7f &&
-                    Pos("PlayButton").y < sh * 0.2f;
+                    Pos("PlayButton").y < sh * 0.2f &&
+                    Pos("DiffProPlus").x > sw * 0.7f &&
+                    Pos("DiffProPlus").y > Pos("PlayButton").y;
                 menu.SelectHero(1);
                 lobbyLayout &= menu.SelectedCharacterName == "Roby";
                 menu.SelectHero(0);

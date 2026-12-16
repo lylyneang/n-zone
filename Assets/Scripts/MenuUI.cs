@@ -279,7 +279,13 @@ public class MenuUI : MonoBehaviour
     Text shopAdCoinsLimitText;
     Text shopAdGemsLimitText;
     LocalizedLabel shopDetailBadge;
-    // Invite
+    // Mail / Invite / Friends (merged, Neang 2026-12-16)
+    readonly Dictionary<string, Button> socialTabButtons =
+        new Dictionary<string, Button>();
+    readonly Dictionary<string, GameObject> socialPages =
+        new Dictionary<string, GameObject>();
+    string socialTab = "mail";
+    public string SocialCurrentTab => socialTab;
     Text inviteRoomCodeText;
     InputField inviteJoinInput;
     LocalizedLabel inviteNoticeLabel;
@@ -1318,8 +1324,8 @@ public class MenuUI : MonoBehaviour
             Color.white, new Vector2(0f, 0.5f), new Vector2(132f, 16f),
             new Vector2(104f, 36f), TextAnchor.MiddleLeft);
         MakeLocalizedLabel(profileButton.gameObject, "ProfileLabel", "profile",
-            17, AccentGold, new Vector2(0f, 0.5f), new Vector2(132f, -18f),
-            new Vector2(104f, 30f), 23f);
+            18, AccentGold, new Vector2(0f, 0.5f), new Vector2(138f, -11f),
+            new Vector2(120f, 32f), 30f);
         profileLevelText = MakeText(profileButton.gameObject, "ProfileLevel",
             "Lv. 1", 20, AccentGold, new Vector2(1f, 0.5f),
             new Vector2(-40f, 8f), new Vector2(72f, 34f));
@@ -1377,26 +1383,20 @@ public class MenuUI : MonoBehaviour
         MakeText(menuCanvas, "Title", "N ZONE", 42,
             new Color(1f, 0.96f, 0.88f),
             new Vector2(0.5f, 1f), new Vector2(60f, -28f), new Vector2(300f, 54f));
-        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 16, AccentGold,
+        MakeLocalizedLabel(menuCanvas, "Subtitle", "subtitle", 17, AccentGold,
             new Vector2(0.5f, 1f), new Vector2(60f, -66f),
-            new Vector2(340f, 28f), 22f);
+            new Vector2(380f, 30f), 26f);
 
-        // TOP-RIGHT icon buttons: friends, mail, shop, settings,
-        // language. Mail/friends open the invite panel (honest
-        // Coming Soon inside); shop/settings open their panels.
-        var friendsBtn = MakeIconTopButton("FriendsButton", "friends", "☺",
-            -404f, () => OpenLobbyPanel("invite"));
-        StyleRounded(friendsBtn, TealTop, TealBottom, SoftTrim);
-        var mailBtn = MakeIconTopButton("MailButton", "mail", "✉",
-            -320f, () => OpenLobbyPanel("invite"));
-        StyleRounded(mailBtn, SlateTop, SlateBottom, SoftTrim);
-        MakeCircle(mailBtn.gameObject, "MailDot",
-            new Color(0.92f, 0.30f, 0.22f), new Vector2(1f, 1f),
-            new Vector2(-10f, -10f), new Vector2(16f, 16f))
-            .GetComponent<Image>().raycastTarget = false;
-        shopButton = MakeIconTopButton("ShopButton", "shop_bag", "◆",
-            -236f, () => OpenLobbyPanel("shop"));
+        // TOP-RIGHT: shop (moved to left column below),
+        // settings beside the language switch (Neang
+        // 2026-12-16). Mail/Invite/Friends merged bottom-left.
+        shopButton = MakeLocalizedButton(menuCanvas, "ShopButton",
+            "shop_bag", 25, ButtonDark, new Vector2(0f, 0f),
+            new Vector2(164f, 48f), new Vector2(312f, 72f),
+            () => OpenLobbyPanel("shop"), 40f);
         StyleRounded(shopButton, ShopTop, ShopBottom, GoldTrim);
+        MakeRealIcon(shopButton.gameObject, "shop",
+            new Vector2(-126f, 0f), 62f);
         settingsButton = MakeIconTopButton("SettingsButton", "settings", "⚙",
             -152f, () => OpenLobbyPanel("settings"));
         StyleRounded(settingsButton, SlateTop, SlateBottom, SoftTrim);
@@ -1415,9 +1415,8 @@ public class MenuUI : MonoBehaviour
         MakeCircle(banner.gameObject, "BannerBadge", AccentGold,
             new Vector2(0f, 0.5f), new Vector2(48f, 0f),
             new Vector2(72f, 72f)).GetComponent<Image>().raycastTarget = false;
-        MakeText(banner.gameObject, "BannerStar", "★", 40,
-            new Color(0.45f, 0.22f, 0.02f), new Vector2(0f, 0.5f),
-            new Vector2(48f, 0f), new Vector2(72f, 72f));
+        MakeRealIcon(banner.gameObject, "coins",
+            new Vector2(-90f, 0f), 48f);
         MakeLocalizedLabel(banner.gameObject, "BannerTitle", "new_player",
             27, Color.white, new Vector2(0f, 0.5f), new Vector2(196f, 20f),
             new Vector2(196f, 44f), 38f);
@@ -1477,15 +1476,21 @@ public class MenuUI : MonoBehaviour
         StyleRounded(presetBtn, TealTop, TealBottom, SoftTrim);
         MakeRealIcon(presetBtn.gameObject, "preset",
             new Vector2(-56f, 0f), 48f);
-        inviteButton = MakeLocalizedButton(menuCanvas, "InviteFriendsButton",
-            "invite_friends", 25, InviteBottom,
+        inviteButton = MakeLocalizedButton(menuCanvas, "SocialButton",
+            "mail_friends", 25, InviteBottom,
             new Vector2(0f, 0f), new Vector2(164f, 48f),
             new Vector2(312f, 72f), () => OpenLobbyPanel("invite"), 42f);
         StyleRounded(inviteButton, InviteTop, InviteBottom, GoldTrim);
-        MakeRealIcon(inviteButton.gameObject, "invite",
+        MakeRealIcon(inviteButton.gameObject, "mail",
             new Vector2(-126f, 0f), 62f);
+        MakeCircle(inviteButton.gameObject, "MailDot",
+            new Color(0.92f, 0.30f, 0.22f), new Vector2(1f, 1f),
+            new Vector2(-10f, -10f), new Vector2(16f, 16f))
+            .GetComponent<Image>().raycastTarget = false;
 
-        // BOTTOM-RIGHT stack: missions card, mode card, big PLAY.
+        // Mail / Invite Friends / Friends merged into ONE
+        // SocialButton bottom-left — same panel, tabs inside
+        // (Neang 2026-12-16). Daily Mission stays right side.
         var missions = MakePanelButton(menuCanvas, "MissionsCard",
             ButtonDark, new Vector2(1f, 0f), new Vector2(-182f, 272f),
             new Vector2(348f, 84f), () => OpenLobbyPanel("profile"));
@@ -1526,33 +1531,43 @@ public class MenuUI : MonoBehaviour
         StyleRounded(modeCard.GetComponent<Image>(),
             new Color(0.16f, 0.30f, 0.62f, 0.94f),
             new Color(0.08f, 0.14f, 0.38f, 0.94f), GoldTrim);
-        MakeLocalizedLabel(modeCard, "ModeTitle", "mode_solo", 23,
-            Color.white, new Vector2(0.5f, 1f), new Vector2(-52f, -22f),
-            new Vector2(240f, 38f), 32f);
+        MakeLocalizedLabel(modeCard, "ModeTitle", "mode_solo", 22,
+            Color.white, new Vector2(0.5f, 1f), new Vector2(-38f, -54f),
+            new Vector2(196f, 38f), 30f);
         MakeText(modeCard, "ModeMap", "PHNOM", 19, AccentGold,
-            new Vector2(1f, 1f), new Vector2(-52f, -22f),
-            new Vector2(96f, 34f));
-        MakeLocalizedLabel(modeCard, "DifficultyLabel", "difficulty", 15,
-            new Color(0.85f, 0.90f, 1f), new Vector2(0f, 1f),
-            new Vector2(58f, -52f), new Vector2(104f, 26f), 21f);
+            new Vector2(1f, 1f), new Vector2(-44f, -54f),
+            new Vector2(84f, 34f));
+        // Difficulty on the RIGHT above PLAY (Neang 2026-12-16);
+        // bottom-left holds the merged SocialButton instead.
+        var diffCard = MakePanel(menuCanvas, "DifficultyCard",
+            new Color(0.05f, 0.14f, 0.20f, 0.92f),
+            new Vector2(1f, 0f), new Vector2(-182f, 172f),
+            new Vector2(348f, 84f));
+        diffCard.GetComponent<Image>().raycastTarget = false;
+        StyleRounded(diffCard.GetComponent<Image>(),
+            new Color(0.16f, 0.30f, 0.62f, 0.94f),
+            new Color(0.08f, 0.14f, 0.38f, 0.94f), GoldTrim);
+        MakeLocalizedLabel(diffCard, "DifficultyLabel", "difficulty",
+            17, new Color(0.85f, 0.90f, 1f), new Vector2(0.5f, 1f),
+            new Vector2(0f, -19f), new Vector2(200f, 30f), 27f);
         difficultyButtons = new Button[4];
-        difficultyButtons[0] = MakeLocalizedButton(modeCard, "DiffEasy", "easy",
-            18, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-126f, 30f),
-            new Vector2(80f, 46f), () => SelectDifficulty(Difficulty.Easy), 28f);
-        difficultyButtons[1] = MakeLocalizedButton(modeCard, "DiffNormal", "normal",
-            18, ButtonDark, new Vector2(0.5f, 0f), new Vector2(-42f, 30f),
-            new Vector2(84f, 46f), () => SelectDifficulty(Difficulty.Normal), 28f);
-        difficultyButtons[2] = MakeLocalizedButton(modeCard, "DiffHard", "hard",
-            18, ButtonDark, new Vector2(0.5f, 0f), new Vector2(42f, 30f),
-            new Vector2(80f, 46f), () => SelectDifficulty(Difficulty.Hard), 28f);
-        difficultyButtons[3] = MakeButton(modeCard, "DiffProPlus", "PRO+",
-            20, ButtonDark, new Vector2(0.5f, 0f), new Vector2(126f, 30f),
-            new Vector2(80f, 46f), () => SelectDifficulty(Difficulty.ProPlus));
+        difficultyButtons[0] = MakeLocalizedButton(diffCard, "DiffEasy", "easy",
+            18, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(-126f, -16f),
+            new Vector2(80f, 42f), () => SelectDifficulty(Difficulty.Easy), 28f);
+        difficultyButtons[1] = MakeLocalizedButton(diffCard, "DiffNormal", "normal",
+            18, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(-42f, -16f),
+            new Vector2(84f, 42f), () => SelectDifficulty(Difficulty.Normal), 28f);
+        difficultyButtons[2] = MakeLocalizedButton(diffCard, "DiffHard", "hard",
+            18, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(42f, -16f),
+            new Vector2(80f, 42f), () => SelectDifficulty(Difficulty.Hard), 28f);
+        difficultyButtons[3] = MakeButton(diffCard, "DiffProPlus", "PRO+",
+            20, ButtonDark, new Vector2(0.5f, 0.5f), new Vector2(126f, -16f),
+            new Vector2(80f, 42f), () => SelectDifficulty(Difficulty.ProPlus));
         UpdateDifficultyButtons();
 
         var playBtn = MakeLocalizedButton(menuCanvas, "PlayButton", "play", 48,
             PlayBottom, new Vector2(1f, 0f), new Vector2(-182f, 52f),
-            new Vector2(348f, 88f), PressPlay, 62f);
+            new Vector2(348f, 88f), PressPlay, 50f);
         StyleRounded(playBtn, PlayTop, PlayBottom,
             new Color(1f, 0.92f, 0.62f, 1f));
         playLabel = labels[labels.Count - 1];
@@ -1579,24 +1594,23 @@ public class MenuUI : MonoBehaviour
             new Vector2(-430f, -42f), new Vector2(144f, 52f));
         Move("GemsButton", new Vector2(1f, 1f),
             new Vector2(-282f, -42f), new Vector2(132f, 52f));
-        // Mail back to the top icon row (same size as language).
-        Move("MailButton", new Vector2(1f, 1f),
-            new Vector2(-150f, -42f), new Vector2(76f, 64f));
+        // Settings in the TOP row next to the language switch
+        // (Neang 2026-12-16), not the right column.
+        Move("SettingsButton", new Vector2(1f, 1f),
+            new Vector2(-142f, -42f), new Vector2(76f, 64f));
         // Lyly: "ប៊ូតុង ត្រូវរៀបចំអោយទំហំដូចគ្នា" — every
         // left/right menu button IDENTICAL size (252x64),
         // aligned columns, even spacing, like the reference.
         var colSize = new Vector2(252f, 64f);
         float[] rowY = { 168f, 90f, 12f, -66f };
         string[] leftCol = { "ShopButton", "EventBanner",
-            "PresetButton" };
-        string[] rightCol = { "InviteFriendsButton",
-            "FriendsButton", "MissionsCard", "SettingsButton" };
+            "PresetButton", "SocialButton" };
         for (int i = 0; i < leftCol.Length; i++)
             Move(leftCol[i], new Vector2(0f, 0.5f),
                 new Vector2(138f, rowY[i]), colSize);
-        for (int i = 0; i < rightCol.Length; i++)
-            Move(rightCol[i], new Vector2(1f, 0.5f),
-                new Vector2(-138f, rowY[i]), colSize);
+        // Daily Mission stays on the right side, same row.
+        Move("MissionsCard", new Vector2(1f, 0.5f),
+            new Vector2(-138f, rowY[2]), colSize);
         // Refit button contents to the uniform size: icon left,
         // label centred in the remaining space.
         void Refit(string btnName)
@@ -1620,12 +1634,22 @@ public class MenuUI : MonoBehaviour
                         new Vector2(0.5f, 0.5f);
                     rt.anchoredPosition = new Vector2(22f, 0f);
                     rt.sizeDelta = new Vector2(180f, 44f);
+                    var kh = child.Find("KhmerImage");
+                    var khImg = kh != null
+                        ? kh.GetComponent<Image>() : null;
+                    if (khImg != null && khImg.sprite != null)
+                    {
+                        float aspect = khImg.sprite.rect.width /
+                                       khImg.sprite.rect.height;
+                        float w = Mathf.Min(176f, 36f * aspect);
+                        kh.GetComponent<RectTransform>().sizeDelta =
+                            new Vector2(w, w / aspect);
+                    }
                 }
             }
         }
         foreach (var n in new[] { "ShopButton",
-                     "PresetButton", "InviteFriendsButton",
-                     "FriendsButton", "SettingsButton" })
+                     "PresetButton", "SocialButton" })
             Refit(n);
         // Event banner contents into 252x64.
         var bannerT = menuCanvas.transform.Find("EventBanner");
@@ -1661,16 +1685,21 @@ public class MenuUI : MonoBehaviour
                     case "MissionsTitle":
                         child.gameObject.SetActive(false); break;
                     case "MissionsBody":
-                        rt.anchoredPosition = new Vector2(92f, 11f);
-                        rt.sizeDelta = new Vector2(138f, 30f); break;
+                        rt.anchoredPosition = new Vector2(92f, 14f);
+                        rt.sizeDelta = new Vector2(138f, 30f);
+                        var mkh = child.Find("KhmerImage");
+                        if (mkh != null)
+                            mkh.GetComponent<RectTransform>()
+                                .sizeDelta = new Vector2(138f, 22f);
+                        break;
                     case "MissionBar":
-                        rt.anchoredPosition = new Vector2(82f, 12f);
+                        rt.anchoredPosition = new Vector2(82f, 18f);
                         rt.sizeDelta = new Vector2(140f, 10f); break;
                     case "MissionFill":
-                        rt.anchoredPosition = new Vector2(82f, 12f);
+                        rt.anchoredPosition = new Vector2(82f, 18f);
                         rt.sizeDelta = new Vector2(140f, 10f); break;
                     case "MissionProgress":
-                        rt.anchoredPosition = new Vector2(228f, 12f);
+                        rt.anchoredPosition = new Vector2(178f, 18f);
                         rt.sizeDelta = new Vector2(44f, 24f); break;
                     case "MissionReward":
                     case "MissionRewardMark":
@@ -1700,17 +1729,17 @@ public class MenuUI : MonoBehaviour
         if (playT != null) playT.SetAsLastSibling();
         // Hero name pill + dots above the bar.
         Move("HeroNamePill", new Vector2(0.5f, 0f),
-            new Vector2(0f, 166f), new Vector2(350f, 52f));
+            new Vector2(0f, 178f), new Vector2(350f, 56f));
         Move("CharLabel", new Vector2(0.5f, 0f),
-            new Vector2(0f, 180f), new Vector2(330f, 24f));
+            new Vector2(0f, 193f), new Vector2(330f, 26f));
         Move("CharName", new Vector2(0.5f, 0f),
-            new Vector2(0f, 152f), new Vector2(330f, 38f));
+            new Vector2(0f, 165f), new Vector2(330f, 38f));
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
             {
                 var rt = heroDots[i].GetComponent<RectTransform>();
                 rt.anchoredPosition = new Vector2(
-                    rt.anchoredPosition.x, 136f);
+                    rt.anchoredPosition.x, 140f);
             }
         // Bottom bar: 3 hero picture cards centre, PLAY
         // bottom-right. Lyly: "រូបភាព hero ដាក់រូបភាពខ្ញុំ
@@ -1750,8 +1779,8 @@ public class MenuUI : MonoBehaviour
             heroSelectedMarks.Add(mark.gameObject);
             MakeLocalizedLabel(btn.gameObject, "PortraitName",
                 heroKeys[i], 20, Color.white,
-                new Vector2(0.5f, 0f), new Vector2(0f, 15f),
-                new Vector2(132f, 28f), 27f);
+                new Vector2(0.5f, 0f), new Vector2(0f, 18f),
+                new Vector2(116f, 30f), 25f);
         }
         RefreshProfile();
     }
@@ -1807,11 +1836,11 @@ public class MenuUI : MonoBehaviour
         var btn = MakePanelButton(menuCanvas, name, ButtonDark,
             new Vector2(1f, 1f), new Vector2(xFromRight, -42f),
             new Vector2(76f, 64f), onClick);
-        MakeRealIcon(btn.gameObject, key, new Vector2(0f, 11f),
-            54f);
-        MakeLocalizedLabel(btn.gameObject, "Label", key, 14, Color.white,
-            new Vector2(0.5f, 0f), new Vector2(0f, 13f),
-            new Vector2(74f, 24f), 19f);
+        MakeRealIcon(btn.gameObject, key, new Vector2(0f, 13f),
+            48f);
+        MakeLocalizedLabel(btn.gameObject, "Label", key, 16, Color.white,
+            new Vector2(0.5f, 0f), new Vector2(0f, 14f),
+            new Vector2(74f, 26f), 24f);
         return btn;
     }
 
@@ -3567,110 +3596,196 @@ public class MenuUI : MonoBehaviour
 
     // ---------- Invite Friends screen ----------
 
+    // Merged panel (Neang 2026-12-16): Mail / Invite Friends /
+    // Friends were three lobby buttons opening the same
+    // panel — now ONE SocialButton bottom-left, tabs inside.
     void BuildInvitePanel()
     {
-        var panel = MakeLobbyPanel("invite", "invite_friends");
-        // Left: friend list (sample entries, clearly a preview
-        // until online multiplayer exists).
-        MakeRowCard(panel, "FriendsCard", new Vector2(-300f, -35f),
-            new Vector2(500f, 450f),
+        var panel = MakeLobbyPanel("invite", "mail_friends");
+        string[] tabs = { "mail", "invite", "friends" };
+        string[] tabKeys = { "mail", "invite_friends",
+            "friends" };
+        string[] tabIcons = { "mail", "invite", "friends" };
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            string tab = tabs[i];
+            var tbtn = MakeLocalizedButton(panel,
+                "SocialTab_" + tab, tabKeys[i], 21, ButtonDark,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-340f + i * 340f, 192f),
+                new Vector2(320f, 52f),
+                () => SelectSocialTab(tab), 32f);
+            var tLabel = labels[labels.Count - 1];
+            var tLabelRt = tLabel.Text.transform.parent
+                .GetComponent<RectTransform>();
+            if (tLabelRt != null)
+                tLabelRt.anchoredPosition += new Vector2(18f, 0f);
+            MakeRealIcon(tbtn.gameObject, tabIcons[i],
+                new Vector2(-132f, 0f), 44f);
+            socialTabButtons[tab] = tbtn;
+            var page = new GameObject("SocialPage_" + tab);
+            page.transform.SetParent(panel.transform, false);
+            Rect(page, new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(1120f, 620f));
+            socialPages[tab] = page;
+        }
+        var invitePage = socialPages["invite"];
+        var friendsPage = socialPages["friends"];
+        var mailPage = socialPages["mail"];
+
+        // --- Friends tab: friend list (sample entries, clearly
+        // a preview until online multiplayer exists). ---
+        MakeRowCard(friendsPage, "FriendsCard",
+            new Vector2(0f, -65f), new Vector2(760f, 440f),
             new Color(0.42f, 0.18f, 0.12f, 0.98f),
             new Color(0.20f, 0.08f, 0.06f, 0.98f));
-        MakeLocalizedLabel(panel, "FriendsTitle", "friends", 27,
-            Color.white, new Vector2(0.5f, 0.5f),
-            new Vector2(-390f, 178f), new Vector2(260f, 46f), 37f);
-        MakeLocalizedLabel(panel, "FriendsSample", "sample_friends", 17,
-            AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(-175f, 178f), new Vector2(240f, 34f), 24f);
+        MakeLocalizedLabel(friendsPage, "FriendsTitle", "friends",
+            27, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(-230f, 125f), new Vector2(260f, 46f), 37f);
+        MakeLocalizedLabel(friendsPage, "FriendsSample",
+            "sample_friends", 17, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(180f, 125f),
+            new Vector2(300f, 34f), 24f);
         string[] names = { "Maly", "Piseth", "Chantrea", "Sovann",
             "Kunthea" };
         int[] levels = { 12, 9, 7, 15, 5 };
         bool[] online = { true, true, false, true, false };
         Color[] cols = { new Color(0.48f, 0.30f, 0.72f),
-            new Color(0.16f, 0.42f, 0.62f), new Color(0.78f, 0.36f, 0.42f),
-            new Color(0.22f, 0.58f, 0.38f), new Color(0.85f, 0.55f, 0.18f) };
+            new Color(0.16f, 0.42f, 0.62f),
+            new Color(0.78f, 0.36f, 0.42f),
+            new Color(0.22f, 0.58f, 0.38f),
+            new Color(0.85f, 0.55f, 0.18f) };
         for (int i = 0; i < names.Length; i++)
         {
-            float y = 112f - i * 82f;
+            float y = 70f - i * 78f;
             string friendName = names[i];
-            MakeRowCard(panel, "FriendRow_" + friendName,
-                new Vector2(-300f, y), new Vector2(460f, 70f),
+            MakeRowCard(friendsPage, "FriendRow_" + friendName,
+                new Vector2(0f, y), new Vector2(700f, 68f),
                 new Color(0.30f, 0.13f, 0.10f, 0.96f),
                 new Color(0.15f, 0.06f, 0.05f, 0.96f));
-            var av = MakeCircle(panel, "FriendAvatar_" + friendName,
-                cols[i], new Vector2(0.5f, 0.5f),
-                new Vector2(-495f, y), new Vector2(52f, 52f));
-            av.GetComponent<Image>().raycastTarget = false;
-            MakeText(panel, "FriendInitial_" + friendName,
-                friendName.Substring(0, 1), 26, Color.white,
-                new Vector2(0.5f, 0.5f), new Vector2(-495f, y),
+            var av = MakeCircle(friendsPage,
+                "FriendAvatar_" + friendName, cols[i],
+                new Vector2(0.5f, 0.5f), new Vector2(-300f, y),
                 new Vector2(52f, 52f));
-            var dot = MakeCircle(panel, "FriendDot_" + friendName,
+            av.GetComponent<Image>().raycastTarget = false;
+            MakeText(friendsPage, "FriendInitial_" + friendName,
+                friendName.Substring(0, 1), 26, Color.white,
+                new Vector2(0.5f, 0.5f), new Vector2(-300f, y),
+                new Vector2(52f, 52f));
+            var dot = MakeCircle(friendsPage,
+                "FriendDot_" + friendName,
                 online[i] ? new Color(0.25f, 0.90f, 0.45f)
                           : AccentGold,
-                new Vector2(0.5f, 0.5f), new Vector2(-472f, y - 20f),
-                new Vector2(16f, 16f));
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-277f, y - 20f), new Vector2(16f, 16f));
             dot.GetComponent<Image>().raycastTarget = false;
-            MakeText(panel, "FriendName_" + friendName, friendName, 25,
-                Color.white, new Vector2(0.5f, 0.5f),
-                new Vector2(-375f, y + 13f), new Vector2(180f, 36f),
+            MakeText(friendsPage, "FriendName_" + friendName,
+                friendName, 25, Color.white,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-160f, y + 13f), new Vector2(220f, 36f),
                 TextAnchor.MiddleLeft);
-            MakeText(panel, "FriendLevel_" + friendName,
+            MakeText(friendsPage, "FriendLevel_" + friendName,
                 "Lv. " + levels[i], 18, AccentGold,
-                new Vector2(0.5f, 0.5f), new Vector2(-430f, y - 18f),
-                new Vector2(80f, 30f), TextAnchor.MiddleLeft);
-            MakeLocalizedLabel(panel, "FriendStatus_" + friendName,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-215f, y - 18f), new Vector2(110f, 30f),
+                TextAnchor.MiddleLeft);
+            MakeLocalizedLabel(friendsPage,
+                "FriendStatus_" + friendName,
                 online[i] ? "online" : "in_lobby", 17,
-                new Color(0.85f, 0.95f, 0.90f), new Vector2(0.5f, 0.5f),
-                new Vector2(-330f, y - 18f), new Vector2(150f, 30f), 23f);
-            var inviteBtn = MakeLocalizedButton(panel,
+                new Color(0.85f, 0.95f, 0.90f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-90f, y - 18f), new Vector2(170f, 30f),
+                23f);
+            var inviteBtn = MakeLocalizedButton(friendsPage,
                 "InviteFriend_" + friendName, "invite_friends", 19,
                 InviteBottom, new Vector2(0.5f, 0.5f),
-                new Vector2(-145f, y), new Vector2(150f, 50f),
+                new Vector2(245f, y), new Vector2(170f, 50f),
                 () => InviteFriend(friendName), 28f);
-            StyleRounded(inviteBtn, InviteTop, InviteBottom, GoldTrim);
+            StyleRounded(inviteBtn, InviteTop, InviteBottom,
+                GoldTrim);
         }
 
-        // Right: room code / copy / join / create (UI ready for
-        // networking; honest coming-soon notice today).
-        MakeRowCard(panel, "RoomCard", new Vector2(300f, -35f),
-            new Vector2(500f, 450f),
+        // --- Invite tab: room code / copy / join / create (UI
+        // ready for networking; honest coming-soon today). ---
+        MakeRowCard(invitePage, "RoomCard", new Vector2(0f, -65f),
+            new Vector2(760f, 440f),
             new Color(0.36f, 0.15f, 0.20f, 0.98f),
             new Color(0.17f, 0.07f, 0.10f, 0.98f));
-        MakeRealIcon(panel, "invite", new Vector2(300f, 128f), 110f);
-        MakeLocalizedLabel(panel, "RoomCodeLabel", "room_code", 23,
-            AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(300f, 52f), new Vector2(300f, 40f), 32f);
-        inviteRoomCodeText = MakeText(panel, "RoomCodeValue",
+        MakeRealIcon(invitePage, "invite", new Vector2(0f, 92f),
+            104f);
+        MakeLocalizedLabel(invitePage, "RoomCodeLabel",
+            "room_code", 23, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 20f), new Vector2(300f, 40f), 32f);
+        inviteRoomCodeText = MakeText(invitePage, "RoomCodeValue",
             PlayerProfile.RoomCode, 44, Color.white,
-            new Vector2(0.5f, 0.5f), new Vector2(255f, 2f),
-            new Vector2(280f, 60f));
-        var copyBtn = MakeLocalizedButton(panel, "CopyCodeButton",
-            "copy", 22, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(455f, 2f), new Vector2(130f, 54f),
-            InviteCopyCode, 32f);
+            new Vector2(0.5f, 0.5f), new Vector2(-70f, -32f),
+            new Vector2(300f, 60f));
+        var copyBtn = MakeLocalizedButton(invitePage,
+            "CopyCodeButton", "copy", 22, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(190f, -32f),
+            new Vector2(140f, 54f), InviteCopyCode, 32f);
         StyleRounded(copyBtn, TealTop, TealBottom, GoldTrim);
-        inviteJoinInput = MakeInputField(panel, "JoinCodeInput", "",
-            "NZ-XXXXX", new Vector2(0.5f, 0.5f),
-            new Vector2(215f, -72f), new Vector2(300f, 56f), 26);
-        var joinBtn = MakeLocalizedButton(panel, "JoinRoomButton",
-            "join", 24, ButtonDark, new Vector2(0.5f, 0.5f),
-            new Vector2(455f, -72f), new Vector2(130f, 56f),
-            InviteJoin, 34f);
+        inviteJoinInput = MakeInputField(invitePage,
+            "JoinCodeInput", "", "NZ-XXXXX",
+            new Vector2(0.5f, 0.5f), new Vector2(-70f, -105f),
+            new Vector2(320f, 56f), 26);
+        var joinBtn = MakeLocalizedButton(invitePage,
+            "JoinRoomButton", "join", 24, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(190f, -105f),
+            new Vector2(140f, 56f), InviteJoin, 34f);
         StyleRounded(joinBtn, TealTop, TealBottom, GoldTrim);
-        var createBtn = MakeLocalizedButton(panel, "CreateRoomButton",
-            "create_room", 26, InviteBottom, new Vector2(0.5f, 0.5f),
-            new Vector2(300f, -148f), new Vector2(420f, 64f),
-            InviteCreateRoom, 38f);
+        var createBtn = MakeLocalizedButton(invitePage,
+            "CreateRoomButton", "create_room", 26, InviteBottom,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -178f),
+            new Vector2(460f, 64f), InviteCreateRoom, 38f);
         StyleRounded(createBtn, InviteTop, InviteBottom, GoldTrim);
-        MakeLocalizedLabel(panel, "InviteBody", "invite_body", 20,
-            new Color(0.95f, 0.90f, 0.85f), new Vector2(0.5f, 0.5f),
-            new Vector2(300f, -202f), new Vector2(470f, 38f), 28f);
-        inviteNoticeLabel = MakeLocalizedLabel(panel, "InviteNotice",
-            "invite_notice", 20, AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(300f, -242f), new Vector2(470f, 40f), 28f);
+        MakeLocalizedLabel(invitePage, "InviteBody", "invite_body",
+            20, new Color(0.95f, 0.90f, 0.85f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -232f),
+            new Vector2(560f, 38f), 28f);
+        inviteNoticeLabel = MakeLocalizedLabel(invitePage,
+            "InviteNotice", "invite_notice", 20, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -268f),
+            new Vector2(560f, 40f), 28f);
         inviteNoticeLabel.Text.gameObject.SetActive(false);
         inviteNoticeLabel.Image.gameObject.SetActive(false);
+
+        // --- Mail tab: inbox (honest empty state until
+        // online mail exists). ---
+        MakeRowCard(mailPage, "MailCard", new Vector2(0f, -65f),
+            new Vector2(760f, 440f),
+            new Color(0.16f, 0.30f, 0.52f, 0.98f),
+            new Color(0.07f, 0.14f, 0.30f, 0.98f));
+        MakeRealIcon(mailPage, "mail", new Vector2(0f, 70f), 130f);
+        MakeLocalizedLabel(mailPage, "MailTitle", "mail", 30,
+            Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -25f), new Vector2(420f, 52f), 40f);
+        MakeLocalizedLabel(mailPage, "MailEmpty", "no_mail", 24,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -95f), new Vector2(560f, 46f), 34f);
+        MakeLocalizedLabel(mailPage, "MailSoon", "coming_soon",
+            20, new Color(0.85f, 0.92f, 1f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -155f),
+            new Vector2(460f, 40f), 28f);
+        SelectSocialTab("mail");
+    }
+
+    public void SelectSocialTab(string tab)
+    {
+        socialTab = tab;
+        foreach (var pair in socialPages)
+            if (pair.Value != null)
+                pair.Value.SetActive(pair.Key == tab);
+        foreach (var pair in socialTabButtons)
+        {
+            if (pair.Key == tab)
+                StyleRounded(pair.Value, PlayTop, PlayBottom,
+                    GoldTrim);
+            else
+                StyleRounded(pair.Value, SlateTop, SlateBottom,
+                    SoftTrim);
+        }
+        RefreshProfile();
     }
 
     public string InviteNoticeKey => inviteNoticeLabel?.Key ?? "";
@@ -4932,7 +5047,7 @@ public class MenuUI : MonoBehaviour
             float w = Mathf.Max(4f, 140f * missionDone);
             var rt = missionFillImage.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(w, 10f);
-            rt.anchoredPosition = new Vector2(12f + w * 0.5f, 12f);
+            rt.anchoredPosition = new Vector2(12f + w * 0.5f, 18f);
         }
         if (profileHeroLabel != null)
             profileHeroLabel.SetKey("char_" +

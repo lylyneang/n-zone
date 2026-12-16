@@ -97,6 +97,8 @@ public static class Localization
         // Lyly lobby layout: profile / shop / settings / invite.
         { "profile", "Profile" }, { "shop", "Shop" },
         { "shop_bag", "Shop / Bag" },
+        { "mail_friends", "Mail / Friends" },
+        { "no_mail", "No mail yet" },
         { "settings", "Settings" }, { "invite_friends", "Invite Friends" },
         { "close", "Close" }, { "level", "Level" }, { "coins", "Coins" },
         { "matches", "Matches" }, { "wins", "Wins" },
@@ -310,6 +312,8 @@ public static class Localization
         { "weapon_revolver", "កាំភ្លើងបង្វិល" },
         { "profile", "ប្រវត្តិរូប" }, { "shop", "ហាង" },
         { "shop_bag", "ហាង / កាបូប" },
+        { "mail_friends", "សំបុត្រ / មិត្តភក្តិ" },
+        { "no_mail", "មិនទាន់មានសំបុត្រទេ" },
         { "settings", "ការកំណត់" }, { "invite_friends", "អញ្ជើញមិត្តភក្តិ" },
         { "close", "បិទ" }, { "level", "កម្រិត" }, { "coins", "កាក់" },
         { "matches", "ការប្រកួត" }, { "wins", "ឈ្នះ" },
