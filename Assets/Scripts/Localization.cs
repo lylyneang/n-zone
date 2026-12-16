@@ -91,6 +91,7 @@ public static class Localization
         { "weapon_dmr", "DMR" }, { "weapon_revolver", "Revolver" },
         // Lyly lobby layout: profile / shop / settings / invite.
         { "profile", "Profile" }, { "shop", "Shop" },
+        { "shop_bag", "Shop / Bag" },
         { "settings", "Settings" }, { "invite_friends", "Invite Friends" },
         { "close", "Close" }, { "level", "Level" }, { "coins", "Coins" },
         { "matches", "Matches" }, { "wins", "Wins" },
@@ -286,6 +287,7 @@ public static class Localization
         { "weapon_dmr", "កាំភ្លើង DMR" },
         { "weapon_revolver", "កាំភ្លើងបង្វិល" },
         { "profile", "ប្រវត្តិរូប" }, { "shop", "ហាង" },
+        { "shop_bag", "ហាង / កាបូប" },
         { "settings", "ការកំណត់" }, { "invite_friends", "អញ្ជើញមិត្តភក្តិ" },
         { "close", "បិទ" }, { "level", "កម្រិត" }, { "coins", "កាក់" },
         { "matches", "ការប្រកួត" }, { "wins", "ឈ្នះ" },

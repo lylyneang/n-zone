@@ -265,6 +265,11 @@ public class MenuUI : MonoBehaviour
     Text shopPageText;
     readonly Dictionary<string, Button> shopTabButtons =
         new Dictionary<string, Button>();
+    // Merged lobby entry (Neang 2026-12-16): Wardrobe / Shop /
+    // Inventory are ONE lobby button; these are the section tabs
+    // inside the shared panel.
+    readonly Dictionary<string, Button> shopSectionButtons =
+        new Dictionary<string, Button>();
     GameObject shopFreePanel;
     Text shopAdCoinsLimitText;
     Text shopAdGemsLimitText;
@@ -1302,7 +1307,7 @@ public class MenuUI : MonoBehaviour
             new Color(0.92f, 0.30f, 0.22f), new Vector2(1f, 1f),
             new Vector2(-10f, -10f), new Vector2(16f, 16f))
             .GetComponent<Image>().raycastTarget = false;
-        shopButton = MakeIconTopButton("ShopButton", "shop", "◆",
+        shopButton = MakeIconTopButton("ShopButton", "shop_bag", "◆",
             -236f, () => OpenLobbyPanel("shop"));
         StyleRounded(shopButton, ShopTop, ShopBottom, GoldTrim);
         settingsButton = MakeIconTopButton("SettingsButton", "settings", "⚙",
@@ -1374,16 +1379,10 @@ public class MenuUI : MonoBehaviour
             new Color(0.10f, 0.22f, 0.28f, 0.82f),
             new Color(0.03f, 0.09f, 0.13f, 0.82f), GoldTrim);
 
-        // BOTTOM-LEFT: wardrobe + preset shortcuts above invite.
-        var wardrobeBtn = MakeLocalizedButton(menuCanvas, "WardrobeButton",
-            "wardrobe", 21, ButtonDark, new Vector2(0f, 0f),
-            new Vector2(103f, 118f), new Vector2(190f, 56f),
-            () => OpenLobbyPanel("shop"), 34f);
-        StyleRounded(wardrobeBtn,
-            new Color(0.42f, 0.26f, 0.62f, 0.96f),
-            new Color(0.22f, 0.12f, 0.38f, 0.96f), GoldTrim);
-        MakeRealIcon(wardrobeBtn.gameObject, "wardrobe",
-            new Vector2(-70f, 0f), 48f);
+        // BOTTOM-LEFT: preset shortcut above invite. (Wardrobe /
+        // Shop / Inventory merged into the single ShopButton in
+        // the left column — same shared panel, section tabs
+        // inside; Neang 2026-12-16.)
         var presetBtn = MakeLocalizedButton(menuCanvas, "PresetButton",
             "preset", 21, ButtonDark, new Vector2(0f, 0f),
             new Vector2(288f, 118f), new Vector2(156f, 56f),
@@ -1498,17 +1497,16 @@ public class MenuUI : MonoBehaviour
         // aligned columns, even spacing, like the reference.
         var colSize = new Vector2(252f, 64f);
         float[] rowY = { 168f, 90f, 12f, -66f };
-        string[] leftCol = { "WardrobeButton", "ShopButton",
-            "EventBanner", "PresetButton" };
+        string[] leftCol = { "ShopButton", "EventBanner",
+            "PresetButton" };
         string[] rightCol = { "InviteFriendsButton",
             "FriendsButton", "MissionsCard", "SettingsButton" };
-        for (int i = 0; i < 4; i++)
-        {
+        for (int i = 0; i < leftCol.Length; i++)
             Move(leftCol[i], new Vector2(0f, 0.5f),
                 new Vector2(138f, rowY[i]), colSize);
+        for (int i = 0; i < rightCol.Length; i++)
             Move(rightCol[i], new Vector2(1f, 0.5f),
                 new Vector2(-138f, rowY[i]), colSize);
-        }
         // Refit button contents to the uniform size: icon left,
         // label centred in the remaining space.
         void Refit(string btnName)
@@ -1535,22 +1533,10 @@ public class MenuUI : MonoBehaviour
                 }
             }
         }
-        foreach (var n in new[] { "WardrobeButton", "ShopButton",
+        foreach (var n in new[] { "ShopButton",
                      "PresetButton", "InviteFriendsButton",
                      "FriendsButton", "SettingsButton" })
             Refit(n);
-        // Inventory (complete-lobby pass): 5th left-column
-        // button, same uniform size, opens the shop/items panel.
-        var inventoryBtn = MakeLocalizedButton(menuCanvas,
-            "InventoryButton", "inventory", 21, ButtonDark,
-            new Vector2(0f, 0.5f), new Vector2(138f, -144f),
-            colSize, () => OpenLobbyPanel("shop"), 34f);
-        StyleRounded(inventoryBtn,
-            new Color(0.10f, 0.42f, 0.48f, 0.96f),
-            new Color(0.04f, 0.20f, 0.26f, 0.96f), GoldTrim);
-        MakeRealIcon(inventoryBtn.gameObject, "wardrobe",
-            new Vector2(-88f, 0f), 48f);
-        Refit("InventoryButton");
         // Event banner contents into 252x64.
         var bannerT = menuCanvas.transform.Find("EventBanner");
         if (bannerT != null)
@@ -2698,7 +2684,7 @@ public class MenuUI : MonoBehaviour
     void BuildShopPanel()
     {
         DefineShopItems();
-        var panel = MakeLobbyPanel("shop", "shop");
+        var panel = MakeLobbyPanel("shop", "shop_bag");
         // Balances.
         var coins = MakeBalancePill(panel, "ShopCoinsPill", false,
             new Vector2(0.5f, 0.5f), new Vector2(-400f, 192f));
@@ -2706,9 +2692,31 @@ public class MenuUI : MonoBehaviour
         var gems = MakeBalancePill(panel, "ShopGemsPill", true,
             new Vector2(0.5f, 0.5f), new Vector2(-175f, 192f));
         shopGemsText = gems.value;
-        MakeLocalizedLabel(panel, "ShopFeatured", "featured", 22,
-            AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(300f, 192f), new Vector2(420f, 42f), 31f);
+        // Section tabs (merged Wardrobe / Shop / Inventory):
+        // Wardrobe -> clothes, Shop -> coins, Inventory -> owned
+        // items only. Category tabs below stay as they were.
+        string[] sections = { "wardrobe", "shop", "inventory" };
+        string[] sectionTabs = { "clothes", "coins", "inventory" };
+        string[] sectionIcons = { "wardrobe", "shop", "wardrobe" };
+        for (int i = 0; i < sections.Length; i++)
+        {
+            string section = sections[i];
+            string target = sectionTabs[i];
+            float sx = 62f + i * 176f;
+            var sbtn = MakeLocalizedButton(panel,
+                "ShopSection_" + section, section, 20, ButtonDark,
+                new Vector2(0.5f, 0.5f), new Vector2(sx, 192f),
+                new Vector2(170f, 52f),
+                () => ShopSelectTab(target), 31f);
+            var sLabel = labels[labels.Count - 1];
+            var sLabelRt = sLabel.Text.transform.parent
+                .GetComponent<RectTransform>();
+            if (sLabelRt != null)
+                sLabelRt.anchoredPosition += new Vector2(16f, 0f);
+            MakeRealIcon(sbtn.gameObject, sectionIcons[i],
+                new Vector2(-62f, 0f), 44f);
+            shopSectionButtons[section] = sbtn;
+        }
         // Tabs: coins / diamonds / clothes / shoes / guns / free
         // (wave-3 added Guns; six narrower tabs still fit the
         // 1120-wide panel with margins).
@@ -2906,6 +2914,16 @@ public class MenuUI : MonoBehaviour
     public void ShopSelectTab(string tab)
     {
         shopTab = tab;
+        string section = tab == "inventory" ? "inventory"
+            : tab == "clothes" || tab == "shoes" ? "wardrobe"
+            : "shop";
+        foreach (var pair in shopSectionButtons)
+        {
+            if (pair.Key == section)
+                StyleRounded(pair.Value, PlayTop, PlayBottom, GoldTrim);
+            else
+                StyleRounded(pair.Value, SlateTop, SlateBottom, SoftTrim);
+        }
         foreach (var pair in shopTabButtons)
         {
             if (pair.Key == tab)
@@ -2932,9 +2950,10 @@ public class MenuUI : MonoBehaviour
         {
             var t = lobbyPanelCards.TryGetValue("shop", out var shopPanel)
                 ? shopPanel.transform.Find(n) : null;
-            if (t != null) t.gameObject.SetActive(!free);
+            if (t != null) t.gameObject.SetActive(!free && first != null);
         }
-        if (shopDetailIcon != null) shopDetailIcon.SetActive(!free);
+        if (shopDetailIcon != null)
+            shopDetailIcon.SetActive(!free && first != null);
         if (shopNoticeLabel != null)
         {
             // Notice moves under the free cards on the free tab.
@@ -2956,7 +2975,9 @@ public class MenuUI : MonoBehaviour
         DefineShopItems();
         int n = 0;
         foreach (var item in shopItems)
-            if (item.Tab == tab) n++;
+            if (tab == "inventory"
+                    ? item.Slot != "pack" && PlayerProfile.Owns(item.Id)
+                    : item.Tab == tab) n++;
         return n;
     }
 
@@ -2991,7 +3012,9 @@ public class MenuUI : MonoBehaviour
         ShopItem first = null;
         foreach (var item in shopItems)
         {
-            bool inTab = !free && item.Tab == shopTab;
+            bool inTab = !free && (shopTab == "inventory"
+                ? item.Slot != "pack" && PlayerProfile.Owns(item.Id)
+                : item.Tab == shopTab);
             bool show = inTab &&
                 index / ShopPageSize == shopPage;
             if (shopCards.TryGetValue(item.Id, out var card) &&
@@ -3004,7 +3027,8 @@ public class MenuUI : MonoBehaviour
                     int col = slot % 3, row = slot / 3;
                     bool compact = shopTab == "clothes" ||
                                    shopTab == "shoes" ||
-                                   shopTab == "guns";
+                                   shopTab == "guns" ||
+                                   shopTab == "inventory";
                     card.transform.localScale = compact
                         ? new Vector3(0.92f, 0.66f, 1f) : Vector3.one;
                     card.GetComponent<RectTransform>().anchoredPosition =
@@ -3038,7 +3062,9 @@ public class MenuUI : MonoBehaviour
         int index = 0;
         foreach (var item in shopItems)
         {
-            if (item.Tab != shopTab) continue;
+            if (shopTab == "inventory"
+                    ? item.Slot == "pack" || !PlayerProfile.Owns(item.Id)
+                    : item.Tab != shopTab) continue;
             if (item.Id == id)
             {
                 if (index / ShopPageSize != shopPage)

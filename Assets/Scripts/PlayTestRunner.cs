@@ -648,7 +648,6 @@ public class PlayTestRunner : MonoBehaviour
                 ("SettingsButton", "Icon_settings"),
                 ("FriendsButton", "Icon_friends"),
                 ("MailButton", "Icon_mail"),
-                ("WardrobeButton", "Icon_wardrobe"),
                 ("PresetButton", "Icon_preset"),
                 ("InviteFriendsButton", "Icon_invite") })
             {
@@ -710,8 +709,25 @@ public class PlayTestRunner : MonoBehaviour
                     Press("InviteFriendsButton") &&
                     menu.OpenLobbyPanelName == "invite", "opens invite");
                 menu.CloseLobbyPanels();
-                Audit("WardrobeButton", Press("WardrobeButton") &&
-                    menu.OpenLobbyPanelName == "shop", "opens shop clothes");
+                // Merged button: Wardrobe/Shop/Inventory are
+                // section tabs inside the shared panel now.
+                Audit("ShopSection_wardrobe",
+                    Press("ShopButton") &&
+                    Press("ShopSection_wardrobe") &&
+                    menu.OpenLobbyPanelName == "shop" &&
+                    menu.ShopCurrentTab == "clothes",
+                    "wardrobe section tab");
+                Audit("ShopSection_inventory",
+                    Press("ShopSection_inventory") &&
+                    menu.ShopCurrentTab == "inventory",
+                    "inventory section tab");
+                Audit("ShopSection_shop",
+                    Press("ShopSection_shop") &&
+                    menu.ShopCurrentTab == "coins",
+                    "shop section tab");
+                Check(GameObject.Find("WardrobeButton") == null &&
+                      GameObject.Find("InventoryButton") == null,
+                    "wardrobe/inventory lobby buttons merged away");
                 menu.CloseLobbyPanels();
                 Audit("PresetButton", Press("PresetButton") &&
                     menu.OpenLobbyPanelName == "settings",
@@ -1076,7 +1092,7 @@ public class PlayTestRunner : MonoBehaviour
                     Pos("ProfileButton").x < sw * 0.35f &&
                     Pos("ProfileButton").y > sh * 0.8f &&
                     Pos("CoinsButton").x > sw * 0.55f &&
-                    Pos("WardrobeButton").x < sw * 0.3f &&
+                    Pos("ShopButton").x < sw * 0.3f &&
                     Pos("InviteFriendsButton").x > sw * 0.7f &&
                     Pos("SettingsButton").x > sw * 0.7f &&
                     Pos("HeroPortrait0").y < sh * 0.2f &&
