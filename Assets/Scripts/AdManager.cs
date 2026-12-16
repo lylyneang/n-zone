@@ -201,6 +201,11 @@ public class AdManager : MonoBehaviour
         }
         else if (!bannerLoading)
         {
+            // Position must be set before Load, otherwise the
+            // SDK shows top-left (Neang phone 2026-12-16).
+            // Bottom centre, in strip reserved below hero cards.
+            Advertisement.Banner.SetPosition(
+                BannerPosition.BOTTOM_CENTER);
             bannerLoading = true;
             BannerState = "loading";
             Advertisement.Banner.Load(BannerPlacement,
