@@ -37,12 +37,12 @@ public class AdManager : MonoBehaviour
     // TODO (dashboard): paste the N Zone Android Game ID here.
     // Empty = simulated test ads only (current state).
     // ============================================================
-    public const string GAME_ID_ANDROID = "";
+    public const string GAME_ID_ANDROID = "800535026";
     public const string GAME_ID_IOS = "";
 
     // Placement IDs (create these in the dashboard).
-    public const string RewardedPlacement = "Rewarded_Android";
-    public const string BannerPlacement = "Banner_Android";
+    public const string RewardedPlacement = "BP_Rewarded_Android";
+    public const string BannerPlacement = "BP_Banner_Android";
 
     // TODO BEFORE PUBLISHING: set false for real paid ads.
     public const bool TestMode = true;
