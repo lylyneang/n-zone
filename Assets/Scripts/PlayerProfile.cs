@@ -78,18 +78,44 @@ public static class PlayerProfile
         return true;
     }
 
-    // Rewarded-ad daily counters (UI ready; ad SDK not connected
-    // yet, so counts stay at today's real watched total = 0 until
-    // ads are activated — never fake a reward).
+    // Rewarded-ad daily counters (Neang 2026-12-16: coins 20/day,
+    // gems 10/day; simulated test ad until a real SDK connects).
     public static int AdCoinsToday => AdCountToday("coins");
     public static int AdGemsToday => AdCountToday("gems");
-    public const int AdCoinsDailyLimit = 5;
-    public const int AdGemsDailyLimit = 3;
+    public const int AdCoinsDailyLimit = 20;
+    public const int AdGemsDailyLimit = 10;
     static int AdCountToday(string kind)
     {
         string today = System.DateTime.Now.ToString("yyyy-MM-dd");
         return PlayerPrefs.GetString("nzone_ad_date_" + kind, "") == today
             ? PlayerPrefs.GetInt("nzone_ad_count_" + kind, 0) : 0;
+    }
+
+    // Record one completed rewarded-ad watch (simulated test ad
+    // until a real ad SDK is connected). False at daily limit.
+    public static bool RecordAdWatch(string kind)
+    {
+        int limit = kind == "gems" ? AdGemsDailyLimit
+                                   : AdCoinsDailyLimit;
+        int count = AdCountToday(kind);
+        if (count >= limit) return false;
+        string today = System.DateTime.Now.ToString("yyyy-MM-dd");
+        PlayerPrefs.SetString("nzone_ad_date_" + kind, today);
+        PlayerPrefs.SetInt("nzone_ad_count_" + kind, count + 1);
+        PlayerPrefs.Save();
+        return true;
+    }
+
+    // One-time download bonus (+500 coins), Invite panel.
+    public static bool DownloadBonusClaimed =>
+        PlayerPrefs.GetInt("nzone_download_bonus", 0) == 1;
+    public static bool ClaimDownloadBonus()
+    {
+        if (DownloadBonusClaimed) return false;
+        PlayerPrefs.SetInt("nzone_download_bonus", 1);
+        PlayerPrefs.Save();
+        AddCoins(500);
+        return true;
     }
 
     // Record one finished match. Called exactly once per match by

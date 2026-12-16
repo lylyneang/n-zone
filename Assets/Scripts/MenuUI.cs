@@ -199,8 +199,6 @@ public class MenuUI : MonoBehaviour
         heroPicCache[resource] = spr;
         return spr;
     }
-    Text missionProgressText;
-    Image missionFillImage;
     // Profile
     InputField profileNameInput;
     Text profileLevelValueText;
@@ -264,6 +262,8 @@ public class MenuUI : MonoBehaviour
     string shopSelectedId = "";
     Text shopCoinsText;
     Text shopGemsText;
+    Text currencyCoinsText;
+    Text currencyGemsText;
     GameObject shopDetailIcon;
     LocalizedLabel shopDetailName;
     Text shopDetailPrice;
@@ -301,6 +301,26 @@ public class MenuUI : MonoBehaviour
     Text inviteRoomCodeText;
     InputField inviteJoinInput;
     LocalizedLabel inviteNoticeLabel;
+    // Invite rewards panel (Neang 2026-12-16): share download
+    // link, one-time +500 download bonus, simulated rewarded
+    // ads (no ad SDK in N Zone yet) 50 coins x20/day,
+    // 10 gems x10/day, daily counters in PlayerProfile.
+    Button inviteRewardsButton;
+    Button inviteClaimButton;
+    Button inviteAdCoinsButton;
+    Button inviteAdGemsButton;
+    Text inviteAdCoinsCountText;
+    Text inviteAdGemsCountText;
+    LocalizedLabel inviteClaimLabel;
+    LocalizedLabel inviteRewardsNotice;
+    GameObject simAdOverlay;
+    Text simAdCountdownText;
+    bool simAdRunning;
+    Sprite customAvatarSprite;
+    // Replace with the real Play Store / download page link
+    // when N Zone is published; shared by Invite Friends.
+    public const string GameDownloadUrl =
+        "https://github.com/lylyneang/n-zone";
     Text fpsText;
     float fpsEma;
     float fpsTimer;
@@ -1413,7 +1433,7 @@ public class MenuUI : MonoBehaviour
         // Currency counters (display values; tap opens the shop).
         var coinsBtn = MakePanelButton(menuCanvas, "CoinsButton",
             ButtonDark, new Vector2(0f, 1f), new Vector2(368f, -42f),
-            new Vector2(144f, 52f), () => OpenLobbyPanel("shop"));
+            new Vector2(144f, 52f), () => OpenLobbyPanel("currency"));
         StyleRounded(coinsBtn, SlateTop, SlateBottom, GoldTrim);
         MakeCircle(coinsBtn.gameObject, "CoinDot", AccentGold,
             new Vector2(0f, 0.5f), new Vector2(26f, 0f),
@@ -1430,7 +1450,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(28f, 34f));
         var gemsBtn = MakePanelButton(menuCanvas, "GemsButton",
             ButtonDark, new Vector2(0f, 1f), new Vector2(516f, -42f),
-            new Vector2(132f, 52f), () => OpenLobbyPanel("shop"));
+            new Vector2(132f, 52f), () => OpenLobbyPanel("currency"));
         StyleRounded(gemsBtn, SlateTop, SlateBottom,
             new Color(0.45f, 0.85f, 1f, 0.9f));
         MakeText(gemsBtn.gameObject, "GemMark", "◆", 24,
@@ -1476,24 +1496,17 @@ public class MenuUI : MonoBehaviour
             new Vector2(92f, 64f), ToggleLanguage, 31f);
         StyleRounded(langButton, TealTop, TealBottom, SoftTrim);
 
-        // TOP-LEFT event banner (original N Zone welcome card).
-        var banner = MakePanelButton(menuCanvas, "EventBanner",
-            ButtonDark, new Vector2(0f, 1f), new Vector2(158f, -150f),
-            new Vector2(300f, 104f), () => OpenLobbyPanel("shop"));
-        StyleRounded(banner,
-            new Color(0.85f, 0.45f, 0.14f, 0.96f),
-            new Color(0.52f, 0.16f, 0.10f, 0.96f), GoldTrim);
-        MakeCircle(banner.gameObject, "BannerBadge", AccentGold,
-            new Vector2(0f, 0.5f), new Vector2(48f, 0f),
-            new Vector2(72f, 72f)).GetComponent<Image>().raycastTarget = false;
-        MakeRealIcon(banner.gameObject, "coins",
-            new Vector2(-90f, 0f), 48f);
-        MakeLocalizedLabel(banner.gameObject, "BannerTitle", "new_player",
-            27, Color.white, new Vector2(0f, 0.5f), new Vector2(196f, 20f),
-            new Vector2(196f, 44f), 38f);
-        MakeLocalizedLabel(banner.gameObject, "BannerBody", "subtitle",
-            15, new Color(1f, 0.90f, 0.72f), new Vector2(0f, 0.5f),
-            new Vector2(196f, -22f), new Vector2(196f, 34f), 21f);
+        // Invite button under Profile (Neang 2026-12-16;
+        // New Player banner deleted). Top of the left column.
+        inviteRewardsButton = MakeLocalizedButton(menuCanvas,
+            "InviteRewardsButton", "invite", 25, InviteBottom,
+            new Vector2(0f, 1f), new Vector2(138f, -118f),
+            new Vector2(252f, 64f),
+            () => OpenLobbyPanel("invite_rewards"), 40f);
+        StyleRounded(inviteRewardsButton, InviteTop, InviteBottom,
+            GoldTrim);
+        MakeRealIcon(inviteRewardsButton.gameObject, "invite",
+            new Vector2(-88f, 0f), 48f);
 
         // CENTRE hero identity + cycling arrows flanking the hero.
         var heroPill = MakePanel(menuCanvas, "HeroNamePill",
@@ -1559,40 +1572,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(-10f, -10f), new Vector2(16f, 16f))
             .GetComponent<Image>().raycastTarget = false;
 
-        // Mail / Invite Friends / Friends merged into ONE
-        // SocialButton bottom-left — same panel, tabs inside
-        // (Neang 2026-12-16). Daily Mission stays right side.
-        var missions = MakePanelButton(menuCanvas, "MissionsCard",
-            ButtonDark, new Vector2(1f, 0f), new Vector2(-182f, 272f),
-            new Vector2(348f, 84f), () => OpenLobbyPanel("profile"));
-        StyleRounded(missions,
-            new Color(0.48f, 0.24f, 0.58f, 0.94f),
-            new Color(0.24f, 0.10f, 0.34f, 0.94f), GoldTrim);
-        MakeLocalizedLabel(missions.gameObject, "MissionsTitle", "missions",
-            19, AccentGold, new Vector2(0f, 1f), new Vector2(92f, -20f),
-            new Vector2(168f, 32f), 27f);
-        MakeLocalizedLabel(missions.gameObject, "MissionsBody", "mission_daily",
-            18, Color.white, new Vector2(0f, 0.5f), new Vector2(118f, -4f),
-            new Vector2(220f, 34f), 26f);
-        var missionBar = MakePanel(missions.gameObject, "MissionBar",
-            new Color(0f, 0f, 0f, 0.45f), new Vector2(0f, 0f),
-            new Vector2(118f, 16f), new Vector2(200f, 10f));
-        missionBar.GetComponent<Image>().raycastTarget = false;
-        var missionFill = MakePanel(missions.gameObject, "MissionFill",
-            AccentGold, new Vector2(0f, 0f), new Vector2(52f, 16f),
-            new Vector2(68f, 10f));
-        missionFillImage = missionFill.GetComponent<Image>();
-        missionFillImage.raycastTarget = false;
-        missionProgressText = MakeText(missions.gameObject,
-            "MissionProgress", "0/1", 18, Color.white,
-            new Vector2(0f, 0f), new Vector2(245f, 16f),
-            new Vector2(60f, 28f));
-        MakeCircle(missions.gameObject, "MissionReward", AccentGold,
-            new Vector2(1f, 0.5f), new Vector2(-38f, 0f),
-            new Vector2(44f, 44f)).GetComponent<Image>().raycastTarget = false;
-        MakeText(missions.gameObject, "MissionRewardMark", "C", 22,
-            new Color(0.35f, 0.20f, 0.02f), new Vector2(1f, 0.5f),
-            new Vector2(-38f, 0f), new Vector2(44f, 44f));
+        // Daily Mission card deleted (Neang 2026-12-16).
 
         // Difficulty on the RIGHT above PLAY (Neang 2026-12-16);
         // bottom-left holds the merged SocialButton instead.
@@ -1659,8 +1639,8 @@ public class MenuUI : MonoBehaviour
         // left/right menu button IDENTICAL size (252x64),
         // aligned columns, even spacing, like the reference.
         var colSize = new Vector2(252f, 64f);
-        float[] rowY = { 168f, 90f, 12f, -66f };
-        string[] leftCol = { "ShopButton", "EventBanner",
+        float[] rowY = { 246f, 168f, 90f, 12f };
+        string[] leftCol = { "InviteRewardsButton", "ShopButton",
             "PresetButton", "SocialButton" };
         for (int i = 0; i < leftCol.Length; i++)
             Move(leftCol[i], new Vector2(0f, 0.5f),
@@ -1704,65 +1684,9 @@ public class MenuUI : MonoBehaviour
                 }
             }
         }
-        foreach (var n in new[] { "ShopButton",
-                     "PresetButton", "SocialButton" })
+        foreach (var n in new[] { "InviteRewardsButton",
+                     "ShopButton", "PresetButton", "SocialButton" })
             Refit(n);
-        // Event banner contents into 252x64.
-        var bannerT = menuCanvas.transform.Find("EventBanner");
-        if (bannerT != null)
-            foreach (Transform child in bannerT)
-            {
-                var rt = child.GetComponent<RectTransform>();
-                if (child.name == "BannerBadge" ||
-                    child.name == "BannerStar")
-                {
-                    rt.anchoredPosition = new Vector2(36f, 0f);
-                    rt.sizeDelta = new Vector2(44f, 44f);
-                }
-                else if (child.name == "BannerTitle")
-                {
-                    rt.anchoredPosition = new Vector2(152f, 14f);
-                    rt.sizeDelta = new Vector2(184f, 34f);
-                }
-                else if (child.name == "BannerBody")
-                {
-                    rt.anchoredPosition = new Vector2(152f, -16f);
-                    rt.sizeDelta = new Vector2(184f, 28f);
-                }
-            }
-        // Missions contents into 252x64.
-        var misT = menuCanvas.transform.Find("MissionsCard");
-        if (misT != null)
-            foreach (Transform child in misT)
-            {
-                var rt = child.GetComponent<RectTransform>();
-                switch (child.name)
-                {
-                    case "MissionsTitle":
-                        child.gameObject.SetActive(false); break;
-                    case "MissionsBody":
-                        rt.anchoredPosition = new Vector2(92f, 14f);
-                        rt.sizeDelta = new Vector2(138f, 30f);
-                        var mkh = child.Find("KhmerImage");
-                        if (mkh != null)
-                            mkh.GetComponent<RectTransform>()
-                                .sizeDelta = new Vector2(138f, 22f);
-                        break;
-                    case "MissionBar":
-                        rt.anchoredPosition = new Vector2(82f, 18f);
-                        rt.sizeDelta = new Vector2(140f, 10f); break;
-                    case "MissionFill":
-                        rt.anchoredPosition = new Vector2(82f, 18f);
-                        rt.sizeDelta = new Vector2(140f, 10f); break;
-                    case "MissionProgress":
-                        rt.anchoredPosition = new Vector2(178f, 18f);
-                        rt.sizeDelta = new Vector2(44f, 24f); break;
-                    case "MissionReward":
-                    case "MissionRewardMark":
-                        rt.anchoredPosition = new Vector2(-26f, 0f);
-                        rt.sizeDelta = new Vector2(38f, 38f); break;
-                }
-            }
         // Bottom bar panel (reference): wide bar holding mode
         // card left, hero picture cards centre, PLAY right.
         var bottomBar = MakePanel(menuCanvas, "BottomBar",
@@ -1774,12 +1698,8 @@ public class MenuUI : MonoBehaviour
             new Color(0.08f, 0.10f, 0.34f, 0.90f),
             new Color(0.03f, 0.04f, 0.20f, 0.90f),
             new Color(0.25f, 0.85f, 1f, 0.85f));
-        Move("MissionsCard", new Vector2(0f, 0f),
-            new Vector2(166f, 66f), new Vector2(300f, 96f));
         Move("PlayButton", new Vector2(1f, 0f),
             new Vector2(-158f, 66f), new Vector2(300f, 96f));
-        var misBottomT = menuCanvas.transform.Find("MissionsCard");
-        if (misBottomT != null) misBottomT.SetAsLastSibling();
         // PLAY stays on top of the bar, right end.
         var playT = menuCanvas.transform.Find("PlayButton");
         if (playT != null) playT.SetAsLastSibling();
@@ -1908,6 +1828,8 @@ public class MenuUI : MonoBehaviour
         BuildShopPanel();
         BuildSettingsPanel();
         BuildInvitePanel();
+        BuildInviteRewardsPanel();
+        BuildCurrencyPanel();
         BuildControlsPanel();
         CloseLobbyPanels();
     }
@@ -1965,7 +1887,8 @@ public class MenuUI : MonoBehaviour
         // Real rendered icon beside the title (v1.9.0).
         string titleIcon = name == "shop" ? "shop" :
             name == "settings" || name == "controls" ? "settings" :
-            name == "invite" ? "invite" : "wardrobe";
+            name == "invite" || name == "invite_rewards"
+                ? "invite" : "wardrobe";
         MakeRealIcon(panel, titleIcon, new Vector2(-492f, 262f), 72f);
         var closeBtn = MakeLocalizedButton(panel, "CloseButton", "close", 22,
             ButtonRed, new Vector2(1f, 1f), new Vector2(-76f, -48f),
@@ -2259,6 +2182,95 @@ public class MenuUI : MonoBehaviour
             achievementBadges.Add((achKeys[i],
                 badge.GetComponent<Image>(), state));
         }
+        // Upload avatar photo from the phone gallery
+        // (Neang 2026-12-16).
+        var uploadBtn = MakeLocalizedButton(panel,
+            "UploadPhotoButton", "upload_photo", 23, ButtonDark,
+            new Vector2(0.5f, 0.5f), new Vector2(140f, -284f),
+            new Vector2(420f, 48f), PickAvatarPhoto, 32f);
+        StyleRounded(uploadBtn, InviteTop, InviteBottom, GoldTrim);
+        EnsureAvatarPicker();
+    }
+
+    void EnsureAvatarPicker()
+    {
+        if (GameObject.Find("AvatarPicker") != null) return;
+        var go = new GameObject("AvatarPicker");
+        go.AddComponent<AvatarPickerBridge>().Menu = this;
+        DontDestroyOnLoad(go);
+    }
+
+    // Gallery picker via NZoneActivity.pickAvatarImage
+    // (Android). Other platforms: no picker, honest notice
+    // through the profile panel staying unchanged.
+    public void PickAvatarPhoto()
+    {
+        EnsureAvatarPicker();
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var unityPlayer = new AndroidJavaClass(
+                "com.unity3d.player.UnityPlayer"))
+            using (var activity = unityPlayer
+                .GetStatic<AndroidJavaObject>("currentActivity"))
+                activity.Call("pickAvatarImage");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[N Zone] avatar picker failed: " +
+                e.Message);
+        }
+#endif
+    }
+
+    // Picked photo path from Android ("" = cancelled).
+    // Centre-crop square, save locally, use as avatar.
+    public void OnCustomAvatarPicked(string path)
+    {
+        if (string.IsNullOrEmpty(path) ||
+            !System.IO.File.Exists(path)) return;
+        var tex = new Texture2D(2, 2);
+        if (!tex.LoadImage(System.IO.File.ReadAllBytes(path)))
+            return;
+        var rt = RenderTexture.GetTemporary(256, 256, 0);
+        float aspect = (float)tex.width / tex.height;
+        Vector2 scale = aspect > 1f
+            ? new Vector2(1f / aspect, 1f)
+            : new Vector2(1f, aspect);
+        Vector2 offset = (Vector2.one - scale) * 0.5f;
+        Graphics.Blit(tex, rt, scale, offset);
+        var prev = RenderTexture.active;
+        RenderTexture.active = rt;
+        var square = new Texture2D(256, 256,
+            TextureFormat.RGB24, false);
+        square.ReadPixels(new Rect(0, 0, 256, 256), 0, 0);
+        square.Apply();
+        RenderTexture.active = prev;
+        RenderTexture.ReleaseTemporary(rt);
+        System.IO.File.WriteAllBytes(
+            System.IO.Path.Combine(
+                Application.persistentDataPath,
+                "nzone_avatar.png"), square.EncodeToPNG());
+        customAvatarSprite = Sprite.Create(square,
+            new Rect(0, 0, 256, 256), new Vector2(0.5f, 0.5f));
+        PlayerPrefs.SetString("nzone_avatar", "custom");
+        PlayerPrefs.Save();
+        RefreshProfile();
+    }
+
+    Sprite CustomAvatarSprite()
+    {
+        if (customAvatarSprite != null) return customAvatarSprite;
+        string path = System.IO.Path.Combine(
+            Application.persistentDataPath, "nzone_avatar.png");
+        if (!System.IO.File.Exists(path)) return null;
+        var tex = new Texture2D(2, 2);
+        if (!tex.LoadImage(System.IO.File.ReadAllBytes(path)))
+            return null;
+        customAvatarSprite = Sprite.Create(tex,
+            new Rect(0, 0, tex.width, tex.height),
+            new Vector2(0.5f, 0.5f));
+        return customAvatarSprite;
     }
 
     void MakeStat(GameObject panel, string key, Vector2 pos)
@@ -2870,6 +2882,14 @@ public class MenuUI : MonoBehaviour
         var gems = MakeBalancePill(panel, "ShopGemsPill", true,
             new Vector2(0.5f, 0.5f), new Vector2(-175f, 192f));
         shopGemsText = gems.value;
+        // Tapping a balance pill opens the coin/gem panel.
+        foreach (var pill in new[] { coins.pill, gems.pill })
+        {
+            pill.GetComponent<Image>().raycastTarget = true;
+            var pb = pill.AddComponent<Button>();
+            pb.onClick.AddListener(
+                () => OpenLobbyPanel("currency"));
+        }
         // Section tabs (merged Wardrobe / Shop / Inventory):
         // Wardrobe -> clothes, Shop -> coins, Inventory -> owned
         // items only. Category tabs below stay as they were.
@@ -3678,6 +3698,272 @@ public class MenuUI : MonoBehaviour
         }
     }
 
+    // ---------- Invite rewards screen ----------
+
+    // Neang 2026-12-16: Invite button under Profile. Invite
+    // friends = share the game download link; download bonus
+    // +500 coins once; Watch Ads +50 coins (20/day) and
+    // +10 gems (10/day). No ad SDK in N Zone yet, so the ad
+    // is a clearly-labelled simulated countdown; counters
+    // and limits are real and persist per day.
+
+    // Coin/gem panel (Neang 2026-12-16): tapping the coin or
+    // gem counter shows ONLY the two balances, with Buy Coins,
+    // Buy Gems and Free Coin Watch Ads below.
+    void BuildCurrencyPanel()
+    {
+        var panel = MakeLobbyPanel("currency", "balance");
+        MakeRowCard(panel, "CurrencyCard",
+            new Vector2(0f, -55f), new Vector2(760f, 460f),
+            new Color(0.24f, 0.14f, 0.42f, 0.98f),
+            new Color(0.10f, 0.05f, 0.24f, 0.98f));
+        var coins = MakeBalancePill(panel, "CurrencyCoinsPill",
+            false, new Vector2(0.5f, 0.5f),
+            new Vector2(-175f, 130f));
+        currencyCoinsText = coins.value;
+        var gems = MakeBalancePill(panel, "CurrencyGemsPill",
+            true, new Vector2(0.5f, 0.5f),
+            new Vector2(175f, 130f));
+        currencyGemsText = gems.value;
+        var buyCoins = MakeLocalizedButton(panel,
+            "CurrencyBuyCoinsButton", "buy_coins", 26,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 30f), new Vector2(560f, 66f),
+            () => { OpenLobbyPanel("shop");
+                    ShopSelectTab("coins"); }, 37f);
+        StyleRounded(buyCoins,
+            new Color(0.85f, 0.55f, 0.14f, 1f),
+            new Color(0.55f, 0.30f, 0.06f, 1f), GoldTrim);
+        MakeRealIcon(buyCoins.gameObject, "coins",
+            new Vector2(-240f, 0f), 52f);
+        var buyGems = MakeLocalizedButton(panel,
+            "CurrencyBuyGemsButton", "buy_gems", 26,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -58f), new Vector2(560f, 66f),
+            () => { OpenLobbyPanel("shop");
+                    ShopSelectTab("gems"); }, 37f);
+        StyleRounded(buyGems,
+            new Color(0.16f, 0.42f, 0.78f, 1f),
+            new Color(0.06f, 0.18f, 0.48f, 1f), GoldTrim);
+        MakeRealIcon(buyGems.gameObject, "gems",
+            new Vector2(-240f, 0f), 52f);
+        var freeCoins = MakeLocalizedButton(panel,
+            "CurrencyFreeCoinsButton", "watch_ad_coins", 26,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -146f), new Vector2(560f, 66f),
+            () => { OpenLobbyPanel("shop");
+                    ShopSelectTab("free"); }, 37f);
+        StyleRounded(freeCoins, TealTop, TealBottom, GoldTrim);
+        MakeRealIcon(freeCoins.gameObject, "ad",
+            new Vector2(-240f, 0f), 52f);
+    }
+
+    void RefreshCurrencyPanel()
+    {
+        if (currencyCoinsText != null)
+            currencyCoinsText.text =
+                PlayerProfile.Coins.ToString();
+        if (currencyGemsText != null)
+            currencyGemsText.text =
+                PlayerProfile.Gems.ToString();
+        RefreshProfile();
+    }
+
+    void BuildInviteRewardsPanel()
+    {
+        var panel = MakeLobbyPanel("invite_rewards", "invite");
+        MakeRowCard(panel, "InviteRewardsCard",
+            new Vector2(0f, -55f), new Vector2(840f, 460f),
+            new Color(0.30f, 0.12f, 0.42f, 0.98f),
+            new Color(0.13f, 0.05f, 0.24f, 0.98f));
+        MakeLocalizedLabel(panel, "InviteDownloadLabel",
+            "invite_download", 27, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 150f),
+            new Vector2(760f, 46f), 37f);
+        var shareBtn = MakeLocalizedButton(panel,
+            "ShareDownloadButton", "share_link", 24, InviteBottom,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 92f),
+            new Vector2(560f, 60f), InviteShareDownload, 34f);
+        StyleRounded(shareBtn, InviteTop, InviteBottom, GoldTrim);
+        inviteClaimButton = MakeLocalizedButton(panel,
+            "ClaimDownloadBonusButton", "download_bonus", 24,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(-70f, 14f), new Vector2(560f, 60f),
+            InviteClaimDownloadBonus, 34f);
+        StyleRounded(inviteClaimButton,
+            new Color(0.85f, 0.55f, 0.14f, 1f),
+            new Color(0.55f, 0.30f, 0.06f, 1f), GoldTrim);
+        inviteClaimLabel = MakeLocalizedLabel(panel,
+            "ClaimDownloadBonusState", "claim", 22, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(300f, 14f),
+            new Vector2(170f, 40f), 31f);
+        inviteAdCoinsButton = MakeLocalizedButton(panel,
+            "InviteWatchAdCoinsButton", "watch_ad_coins", 24,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(-70f, -64f), new Vector2(560f, 60f),
+            () => InviteWatchAd("coins"), 34f);
+        StyleRounded(inviteAdCoinsButton, TealTop, TealBottom,
+            GoldTrim);
+        inviteAdCoinsCountText = MakeText(panel,
+            "InviteAdCoinsCount", "0 / 20", 24, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(300f, -64f),
+            new Vector2(170f, 40f));
+        inviteAdGemsButton = MakeLocalizedButton(panel,
+            "InviteWatchAdGemsButton", "watch_ad_gems10", 24,
+            ButtonDark, new Vector2(0.5f, 0.5f),
+            new Vector2(-70f, -142f), new Vector2(560f, 60f),
+            () => InviteWatchAd("gems"), 34f);
+        StyleRounded(inviteAdGemsButton,
+            new Color(0.16f, 0.42f, 0.78f, 1f),
+            new Color(0.06f, 0.18f, 0.48f, 1f), GoldTrim);
+        inviteAdGemsCountText = MakeText(panel,
+            "InviteAdGemsCount", "0 / 10", 24, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(300f, -142f),
+            new Vector2(170f, 40f));
+        inviteRewardsNotice = MakeLocalizedLabel(panel,
+            "InviteRewardsNotice", "limit_reached", 21,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -212f), new Vector2(700f, 40f), 30f);
+        inviteRewardsNotice.Text.gameObject.SetActive(false);
+        inviteRewardsNotice.Image.gameObject.SetActive(false);
+        // Simulated ad overlay (test ad until a real SDK).
+        simAdOverlay = MakePanel(panel, "SimAdOverlay",
+            new Color(0.01f, 0.02f, 0.08f, 0.96f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(1120f, 620f));
+        MakeLocalizedLabel(simAdOverlay, "SimAdLabel", "ad_test",
+            28, Color.white, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 70f), new Vector2(900f, 50f), 38f);
+        simAdCountdownText = MakeText(simAdOverlay,
+            "SimAdCountdown", "3", 90, AccentGold,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -40f),
+            new Vector2(300f, 120f));
+        simAdOverlay.SetActive(false);
+    }
+
+    void RefreshInviteRewardsPanel()
+    {
+        if (inviteAdCoinsCountText != null)
+            inviteAdCoinsCountText.text =
+                PlayerProfile.AdCoinsToday + " / " +
+                PlayerProfile.AdCoinsDailyLimit;
+        if (inviteAdGemsCountText != null)
+            inviteAdGemsCountText.text =
+                PlayerProfile.AdGemsToday + " / " +
+                PlayerProfile.AdGemsDailyLimit;
+        if (inviteAdCoinsButton != null)
+            inviteAdCoinsButton.interactable = !simAdRunning &&
+                PlayerProfile.AdCoinsToday <
+                    PlayerProfile.AdCoinsDailyLimit;
+        if (inviteAdGemsButton != null)
+            inviteAdGemsButton.interactable = !simAdRunning &&
+                PlayerProfile.AdGemsToday <
+                    PlayerProfile.AdGemsDailyLimit;
+        if (inviteClaimButton != null)
+            inviteClaimButton.interactable =
+                !PlayerProfile.DownloadBonusClaimed;
+        if (inviteClaimLabel != null)
+            inviteClaimLabel.SetKey(
+                PlayerProfile.DownloadBonusClaimed
+                    ? "claimed" : "claim");
+        RefreshProfile();
+    }
+
+    void ShowInviteRewardsNotice(string key)
+    {
+        if (inviteRewardsNotice == null) return;
+        inviteRewardsNotice.SetKey(key);
+        inviteRewardsNotice.Text.gameObject.SetActive(
+            Localization.Current == Language.English);
+        inviteRewardsNotice.Image.gameObject.SetActive(
+            Localization.Current == Language.Khmer);
+    }
+
+    public void InviteClaimDownloadBonus()
+    {
+        if (PlayerProfile.ClaimDownloadBonus())
+            ShowInviteRewardsNotice("claimed");
+        RefreshInviteRewardsPanel();
+    }
+
+    // Invite friends: Android share sheet with the game
+    // download link (copy to clipboard elsewhere).
+    public void InviteShareDownload()
+    {
+        string text = "N ZONE - download and play with me: " +
+            GameDownloadUrl;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var unityPlayer = new AndroidJavaClass(
+                "com.unity3d.player.UnityPlayer"))
+            using (var activity = unityPlayer
+                .GetStatic<AndroidJavaObject>("currentActivity"))
+            using (var intent = new AndroidJavaObject(
+                "android.content.Intent"))
+            {
+                intent.Call<AndroidJavaObject>("setAction",
+                    "android.intent.action.SEND");
+                intent.Call<AndroidJavaObject>("setType",
+                    "text/plain");
+                intent.Call<AndroidJavaObject>("putExtra",
+                    "android.intent.extra.TEXT", text);
+                using (var chooser = new AndroidJavaClass(
+                    "android.content.Intent").CallStatic<
+                    AndroidJavaObject>("createChooser", intent,
+                    "N ZONE"))
+                    activity.Call("startActivity", chooser);
+            }
+            return;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[N Zone] share failed: " +
+                e.Message);
+        }
+#endif
+        GUIUtility.systemCopyBuffer = text;
+        ShowInviteRewardsNotice("copied");
+    }
+
+    public void InviteWatchAd(string kind)
+    {
+        if (simAdRunning) return;
+        int today = kind == "gems" ? PlayerProfile.AdGemsToday
+                                   : PlayerProfile.AdCoinsToday;
+        int limit = kind == "gems"
+            ? PlayerProfile.AdGemsDailyLimit
+            : PlayerProfile.AdCoinsDailyLimit;
+        if (today >= limit)
+        {
+            ShowInviteRewardsNotice("limit_reached");
+            RefreshInviteRewardsPanel();
+            return;
+        }
+        StartCoroutine(SimulatedAd(kind));
+    }
+
+    IEnumerator SimulatedAd(string kind)
+    {
+        simAdRunning = true;
+        RefreshInviteRewardsPanel();
+        if (simAdOverlay != null) simAdOverlay.SetActive(true);
+        for (int i = 3; i >= 1; i--)
+        {
+            if (simAdCountdownText != null)
+                simAdCountdownText.text = i.ToString();
+            yield return new WaitForSecondsRealtime(1f);
+        }
+        if (simAdOverlay != null) simAdOverlay.SetActive(false);
+        simAdRunning = false;
+        if (PlayerProfile.RecordAdWatch(kind))
+        {
+            if (kind == "gems") PlayerProfile.AddGems(10);
+            else PlayerProfile.AddCoins(50);
+        }
+        RefreshInviteRewardsPanel();
+    }
+
     // ---------- Invite Friends screen ----------
 
     // Merged panel (Neang 2026-12-16): Mail / Invite Friends /
@@ -4375,6 +4661,10 @@ public class MenuUI : MonoBehaviour
             else if (name == "settings") RefreshSettingsUI();
             else if (name == "shop") RefreshShop();
             else if (name == "invite") RefreshInvitePanel();
+            else if (name == "invite_rewards")
+                RefreshInviteRewardsPanel();
+            else if (name == "currency")
+                RefreshCurrencyPanel();
             else if (name == "controls") RefreshHudEditorPreview();
             RefreshAllLabels();
         }
@@ -5139,8 +5429,11 @@ public class MenuUI : MonoBehaviour
         // when switching hero (Neang 2026-12-16).
         string avatarChoice = PlayerPrefs.GetString(
             "nzone_avatar", "lyfa");
-        var face = HeroPicture("hero_" + avatarChoice + "_face")
-            ?? HeroPicture("hero_lyfa_face");
+        var face = avatarChoice == "custom"
+            ? CustomAvatarSprite()
+              ?? HeroPicture("hero_lyfa_face")
+            : HeroPicture("hero_" + avatarChoice + "_face")
+              ?? HeroPicture("hero_lyfa_face");
         foreach (var av in new[] { profileAvatar,
                      profilePanelAvatar, hudProfileAvatar })
         {
@@ -5201,16 +5494,6 @@ public class MenuUI : MonoBehaviour
             if (heroDots[i] != null)
                 heroDots[i].color = i == selectedCharIndex
                     ? AccentGold : new Color(1f, 1f, 1f, 0.35f);
-        int missionDone = Mathf.Min(1, PlayerProfile.Matches);
-        if (missionProgressText != null)
-            missionProgressText.text = missionDone + "/1";
-        if (missionFillImage != null)
-        {
-            float w = Mathf.Max(4f, 140f * missionDone);
-            var rt = missionFillImage.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(w, 10f);
-            rt.anchoredPosition = new Vector2(12f + w * 0.5f, 18f);
-        }
         if (profileHeroLabel != null)
             profileHeroLabel.SetKey("char_" +
                 d.characterName.ToLowerInvariant(),
@@ -6324,5 +6607,18 @@ public class MenuUI : MonoBehaviour
         exit.callback.AddListener(e =>
             mobile.OnFireUp(((PointerEventData)e).pointerId));
         trigger.triggers.Add(exit);
+    }
+}
+
+
+// Receives the gallery pick from NZoneActivity
+// (UnitySendMessage "AvatarPicker" / "OnAvatarPicked").
+public class AvatarPickerBridge : MonoBehaviour
+{
+    public MenuUI Menu;
+    public void OnAvatarPicked(string path)
+    {
+        if (Menu == null) Menu = FindObjectOfType<MenuUI>();
+        if (Menu != null) Menu.OnCustomAvatarPicked(path);
     }
 }

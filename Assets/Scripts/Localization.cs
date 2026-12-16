@@ -274,6 +274,16 @@ public static class Localization
         { "item_gun_dragon_sniper", "Dragon Sniper" },
         { "item_gun_khmer_rifle", "Khmer Gold Rifle" },
         { "item_gun_violet_rifle", "Violet Rifle" },
+        // Invite rewards panel (Neang 2026-12-16).
+        { "invite", "Invite" },
+        { "invite_download", "Invite Friends to Download" },
+        { "share_link", "Share Download Link" },
+        { "download_bonus", "Download Bonus +500 Coins" },
+        { "claim", "Claim" }, { "claimed", "Claimed" },
+        { "watch_ad_gems10", "Watch Ad +10 Diamonds" },
+        { "ad_test", "Test Ad - reward when countdown ends" },
+        { "limit_reached", "Daily limit reached" },
+        { "upload_photo", "Upload Photo" },
     };
 
     static readonly Dictionary<string, string> km = new Dictionary<string, string>
@@ -486,6 +496,15 @@ public static class Localization
         { "item_gun_dragon_sniper", "កាំភ្លើងឆ្មក់នាគ" },
         { "item_gun_khmer_rifle", "កាំភ្លើងខ្មែរមាស" },
         { "item_gun_violet_rifle", "កាំភ្លើងវែងស្វាយ" },
+        { "invite", "អញ្ជើញ" },
+        { "invite_download", "អញ្ជើញមិត្តភក្តិទាញយកហ្គេម" },
+        { "share_link", "ចែករំលែកលីងទាញយក" },
+        { "download_bonus", "រង្វាន់ទាញយក +500 កាក់" },
+        { "claim", "ទទួល" }, { "claimed", "ទទួលរួច" },
+        { "watch_ad_gems10", "មើលពាណិជ្ជកម្ម +10 ពេជ្រ" },
+        { "ad_test", "ពាណិជ្ជកម្មសាកល្បង រង្វាន់ពេលរាប់ចប់" },
+        { "limit_reached", "ដល់កំណត់ប្រចាំថ្ងៃហើយ" },
+        { "upload_photo", "ដាក់រូបពីទូរស័ព្ទ" },
     };
 
     public static string Get(string key)

@@ -723,12 +723,9 @@ public class PlayTestRunner : MonoBehaviour
                 Check(GameObject.Find("InviteFriendsButton") == null &&
                       GameObject.Find("FriendsButton") == null &&
                       GameObject.Find("MailButton") == null &&
-                      GameObject.Find("MissionsCard") != null,
-                    "mail/invite/friends merged away, mission stays");
-                menu.CloseLobbyPanels();
-                Audit("MissionsCard", Press("MissionsCard") &&
-                    menu.OpenLobbyPanelName == "profile",
-                    "mission stays right, opens profile");
+                      GameObject.Find("MissionsCard") == null &&
+                      GameObject.Find("EventBanner") == null,
+                    "mail/invite/friends merged, mission+new player deleted");
                 menu.CloseLobbyPanels();
                 // Merged button: Wardrobe/Shop/Inventory are
                 // section tabs inside the shared panel now.
@@ -754,8 +751,23 @@ public class PlayTestRunner : MonoBehaviour
                     menu.OpenLobbyPanelName == "settings",
                     "opens setting");
                 menu.CloseLobbyPanels();
-                Audit("EventBanner", Press("EventBanner") &&
-                    menu.OpenLobbyPanelName == "shop", "opens shop");
+                // Invite rewards (Neang 2026-12-16): button
+                // under profile, panel, claim + ad counters.
+                Audit("InviteRewardsButton",
+                    Press("InviteRewardsButton") &&
+                    menu.OpenLobbyPanelName == "invite_rewards",
+                    "opens invite rewards");
+                int coinsBeforeClaim = PlayerProfile.Coins;
+                bool claimOk = PlayerProfile.DownloadBonusClaimed ||
+                    (Press("ClaimDownloadBonusButton") &&
+                     PlayerProfile.Coins == coinsBeforeClaim + 500);
+                Check(claimOk &&
+                      PlayerProfile.AdCoinsDailyLimit == 20 &&
+                      PlayerProfile.AdGemsDailyLimit == 10 &&
+                      GameObject.Find("InviteWatchAdCoinsButton") != null &&
+                      GameObject.Find("InviteWatchAdGemsButton") != null &&
+                      GameObject.Find("ShareDownloadButton") != null,
+                    "invite claim +500, ad limits 20/10");
                 menu.CloseLobbyPanels();
                 // Hero cycle next/prev returns to the same hero.
                 string heroBefore = menu.SelectedCharacterName;
@@ -961,6 +973,16 @@ public class PlayTestRunner : MonoBehaviour
                     menu.OpenLobbyPanel("profile");
                     CaptureLobbyComplete(
                         "/home/hatch/workspace/nzone-profile-avatar.png");
+                    menu.CloseLobbyPanels();
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-lobby-invite.png");
+                    menu.OpenLobbyPanel("invite_rewards");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-invite-panel.png");
+                    menu.CloseLobbyPanels();
+                    menu.OpenLobbyPanel("currency");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-currency-panel.png");
                     menu.CloseLobbyPanels();
                     menu.SelectHero(3);
                     CaptureTo("/home/hatch/workspace/nzone-trial-lobby-bot20-fixed.png");
