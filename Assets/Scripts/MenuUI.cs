@@ -1788,7 +1788,7 @@ public class MenuUI : MonoBehaviour
         // left/right menu button IDENTICAL size (252x64),
         // aligned columns, even spacing, like the reference.
         var colSize = new Vector2(252f, 64f);
-        float[] rowY = { 246f, 168f, 90f, 12f };
+        float[] rowY = { 210f, 132f, 54f, -24f }; // down a little (Neang)
         string[] leftCol = { "InviteRewardsButton", "ShopButton",
             "PresetButton", "SocialButton" };
         for (int i = 0; i < leftCol.Length; i++)
