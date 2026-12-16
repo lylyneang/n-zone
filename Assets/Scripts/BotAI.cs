@@ -66,12 +66,12 @@ public class BotAI : MonoBehaviour
     // Expected Normal AR time-to-kill at 15 m: ~4.5 s of
     // continuous exposure + 1.5 s reaction; Easy ~11 s; Hard ~2 s.
     public static float BotDamageScaleFor(int skill) =>
-        skill == 1 ? 0.35f : skill == 2 ? 0.50f : skill == 3 ? 0.65f : 0.78f;
+        skill == 1 ? 0.30f : skill == 2 ? 0.42f : skill == 3 ? 0.52f : 0.60f;
     public static float BotMissChanceFor(int skill, float dist) =>
-        Mathf.Clamp((skill == 1 ? 0.65f : skill == 2 ? 0.50f : skill == 3 ? 0.32f : 0.20f) +
+        Mathf.Clamp((skill == 1 ? 0.70f : skill == 2 ? 0.58f : skill == 3 ? 0.45f : 0.38f) +
                     Mathf.Clamp01(dist / 60f) * 0.25f, MissFloor, 0.90f);
     public static float BotBurstDutyFor(int skill) =>
-        skill == 1 ? 0.35f : skill == 2 ? 0.42f : skill == 3 ? 0.52f : 0.64f;
+        skill == 1 ? 0.30f : skill == 2 ? 0.36f : skill == 3 ? 0.42f : 0.46f;
     int burstShotsLeft;
     float burstPauseUntil;
 
@@ -1009,7 +1009,7 @@ public class BotAI : MonoBehaviour
         // Harder difficulty reacts faster, the director nudges it,
         // and a known rusher is anticipated slightly — but never
         // below the reaction floor.
-        float reaction = skillLevel == 1 ? 2.0f : skillLevel == 2 ? 1.5f : skillLevel == 3 ? 1.0f : 0.62f;
+        float reaction = skillLevel == 1 ? 2.0f : skillLevel == 2 ? 1.5f : skillLevel == 3 ? 1.1f : 0.9f;
         reaction *= ReactionMult;
         if (AdaptedToRusher) reaction *= 0.85f;
         // Gentle opening: first 30 s bots react slower and miss
@@ -1017,13 +1017,13 @@ public class BotAI : MonoBehaviour
         bool earlyMatch = GameManager.Instance != null &&
                           GameManager.Instance.MatchTime < 30f;
         if (earlyMatch) reaction *= 1.4f;
-        reaction = Mathf.Max(skillLevel == 4 ? 0.45f : ReactionFloor, reaction);
+        reaction = Mathf.Max(skillLevel == 4 ? 0.75f : ReactionFloor, reaction);
         if (seenTimer < reaction) return;
         // Burst fire with pauses: short bursts, then a beat to
         // re-aim — the player gets windows to move/heal/fight.
         if (Time.time < burstPauseUntil) return;
         if (burstShotsLeft <= 0)
-            burstShotsLeft = skillLevel == 1 ? 3 : skillLevel == 2 ? 4 : skillLevel == 3 ? 6 : 8;
+            burstShotsLeft = skillLevel == 1 ? 3 : skillLevel == 2 ? 3 : skillLevel == 3 ? 4 : 5;
         // Accuracy scales with difficulty, range and the director.
         float missChance = BotMissChanceFor(skillLevel, dist);
         if (earlyMatch) missChance += 0.15f;
@@ -1072,7 +1072,7 @@ public class BotAI : MonoBehaviour
                 (skillLevel == 1 ? Random.Range(0.8f, 1.2f)
                  : skillLevel == 2 ? Random.Range(0.55f, 0.9f)
                  : skillLevel == 3 ? Random.Range(0.35f, 0.6f)
-                 : Random.Range(0.22f, 0.42f));
+                 : Random.Range(0.45f, 0.70f));
     }
 
     // ---------- Pro Plus extra abilities ----------
