@@ -160,7 +160,7 @@ public static class SeededVariation
             int j = rng.Next(i + 1);
             var tmp = areas[i]; areas[i] = areas[j]; areas[j] = tmp;
         }
-        for (int i = 0; i < 5 && i < areas.Count; i++) // 5 bots
+        for (int i = 0; i < 10 && i < areas.Count; i++) // 10 bots
         {
             Vector2 pos = Vector2.zero;
             bool ok = false;
