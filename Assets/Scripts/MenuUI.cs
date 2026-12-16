@@ -78,12 +78,8 @@ public class MenuUI : MonoBehaviour
     public bool LobbyInviteVisible => inviteButton != null &&
         inviteButton.gameObject.activeInHierarchy;
     public string OpenLobbyPanelName => openPanelName;
-    public bool LobbyHeroAnimated => lobbyHeroDriver != null &&
-        lobbyHeroDriver.animator != null;
-    public float LobbyHeroAnimTime => lobbyHeroDriver != null &&
-        lobbyHeroDriver.animator != null
-        ? lobbyHeroDriver.animator
-            .GetCurrentAnimatorStateInfo(0).normalizedTime : -1f;
+    public bool LobbyHeroAnimated => lobbyPic != null;
+    public float LobbyHeroAnimTime => lobbyTime;
     public bool HudProfileVisible => hudProfileCard != null &&
         hudProfileCard.activeInHierarchy;
     public bool HudSettingsVisible => hudSettingsButton != null &&
@@ -524,7 +520,7 @@ public class MenuUI : MonoBehaviour
             PlayerPrefs.SetInt("nzone_autostart", 0);
             PlayerPrefs.Save();
             selectedDifficulty = (Difficulty)Mathf.Clamp(
-                PlayerPrefs.GetInt("nzone_autostart_diff", 1), 0, 2);
+                PlayerPrefs.GetInt("nzone_autostart_diff", 1), 0, 3);
             StartCoroutine(AutoStartMatch());
         }
         // Lobby 3D stage loads AFTER the UI's first frames so the
@@ -6175,7 +6171,7 @@ public class MenuUI : MonoBehaviour
             new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(286f, -52f),
             TextAnchor.MiddleLeft);
         var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 20, 22f,
-            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(462f, -52f),
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(436f, -52f),
             TextAnchor.MiddleLeft);
 
         // Setting gear on the right, next below the gun panel

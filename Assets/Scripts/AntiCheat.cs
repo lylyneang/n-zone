@@ -189,7 +189,10 @@ public class AntiCheat : MonoBehaviour
         // One fast frame can be a physics push or a frame spike, so only
         // flag after several consecutive fast frames.
         float speed = flatDistance / dt;
-        if (speed > maxLegitSpeed)
+        float cap = playerController != null &&
+            playerController.DrivingVehicle != null
+            ? 30f : maxLegitSpeed; // bike max 23, car 18
+        if (speed > cap)
         {
             if (++fastFrames >= 10)
             {
@@ -271,9 +274,24 @@ public class AntiCheat : MonoBehaviour
         TotalScore = 0;
         scores.Clear();
         kickIssued = false;
+        banIssued = false;
         recentShotTimes.Clear();
         shotsFired = 0;
         shotsHit = 0;
+        fastFrames = 0;
+        snapHitsInWindow = 0;
+        lastSnapTime = -100f;
+        lastShotTime = -100f;
+        lastHitShotTime = -100f;
+        healRegistered = false;
+        if (player != null)
+        {
+            lastPosition = player.position;
+            lastYaw = player.eulerAngles.y;
+            haveLastPosition = true;
+        }
+        if (playerHealth != null)
+            lastKnownHealth = playerHealth.CurrentHealth;
     }
 
     public void NotifyShotFired(WeaponDef weapon)

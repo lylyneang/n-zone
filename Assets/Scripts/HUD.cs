@@ -442,6 +442,18 @@ public class HUD : MonoBehaviour
 
     public void ShowPause(bool show)
     {
+        // MenuUI builds before HUD.Awake in some orders, so the
+        // wired reference can be missing; resolve by name once.
+        if (pausePanel == null)
+        {
+            var t = transform.root.Find("HUDCanvasRuntime/PausePanel");
+            if (t == null)
+                foreach (var c in FindObjectsOfType<Canvas>(true))
+                    if (c.name == "HUDCanvasRuntime")
+                    { var f = c.transform.Find("PausePanel");
+                      if (f != null) { t = f; break; } }
+            if (t != null) pausePanel = t.gameObject;
+        }
         if (pausePanel != null && pausePanel.activeSelf != show)
             pausePanel.SetActive(show);
     }

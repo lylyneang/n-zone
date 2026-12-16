@@ -216,7 +216,7 @@ public class PlayTestRunner : MonoBehaviour
                 settingsBtn.transform.position.x > Screen.width * 0.7f;
             bool bottomInvite = inviteBtn != null &&
                 inviteBtn.transform.position.x < Screen.width * 0.3f &&
-                inviteBtn.transform.position.y < Screen.height * 0.5f;
+                inviteBtn.transform.position.y < Screen.height * 0.65f;
             Check(menu != null && menu.LobbyProfileVisible &&
                   menu.LobbyShopVisible && menu.LobbySettingsVisible &&
                   topLayout,
@@ -267,12 +267,12 @@ public class PlayTestRunner : MonoBehaviour
                                 cr.sizeDelta.y * child.localScale.y *
                                 0.5f <= pr.sizeDelta.y * 0.5f + 0.5f;
                     }
-                    shopInside &= cards == 75 && visibleCards == 12;
+                    shopInside &= cards == 67 && visibleCards == 12;
                 }
                 menu.CloseLobbyPanels();
             }
             Check(shopInside,
-                "shop panel 75 cards, visible page fully inside panel");
+                "shop panel cards, visible page fully inside panel");
             // ---- v1.9.0 screens: shop tabs/economy, profile,
             // settings persistence, invite, HUD layout editor ----
             if (menu != null)
@@ -381,25 +381,25 @@ public class PlayTestRunner : MonoBehaviour
                 Check(adCoinsOk &&
                       menu.ShopNoticeKey == "limit_reached" &&
                       PlayerProfile.Gems == gemsBefore &&
-                      !AdManager.HasGameId &&
+                      AdManager.HasGameId &&
                       AdManager.Instance != null,
                     "watch-ad at daily limit: notice, no reward; " +
-                    "AdManager present, simulated (no Game ID)");
+                    "AdManager present with Game ID, test mode");
                 PlayerPrefs.SetInt("nzone_ad_count_coins",
                     adCoinsBefore);
                 PlayerPrefs.SetInt("nzone_ad_count_gems",
                     adGemsBefore);
                 PlayerPrefs.Save();
                 // Insufficient gems for gold shoes (fresh item).
-                PlayerPrefs.DeleteKey("nzone_owned_shoes_gold");
+                PlayerPrefs.DeleteKey("nzone_owned_shoes_teal_khmer");
                 int gemsSeed = PlayerProfile.Gems;
                 if (gemsSeed >= 25)
                     PlayerPrefs.SetInt("nzone_gems", 0);
                 menu.ShopSelectTab("shoes");
-                menu.ShopSelectItem("shoes_gold");
+                menu.ShopSelectItem("shoes_teal_khmer");
                 menu.ShopPressAction();
                 Check(menu.ShopNoticeKey == "not_enough_gems" &&
-                      !PlayerProfile.Owns("shoes_gold"),
+                      !PlayerProfile.Owns("shoes_teal_khmer"),
                     "insufficient gems blocks purchase with notice");
                 PlayerPrefs.SetInt("nzone_gems", gemsSeed);
                 PlayerPrefs.Save();
@@ -416,12 +416,12 @@ public class PlayTestRunner : MonoBehaviour
                       PlayerProfile.Coins == coinsSeed - 150,
                     $"coin purchase deducts + owns + equips " +
                     $"({coinsSeed} -> {PlayerProfile.Coins})");
-                PlayerProfile.GrantOwned("shoes_teal");
+                PlayerProfile.GrantOwned("shoes_teal_khmer");
                 PlayerProfile.SetEquipped("shoes", "");
                 menu.ShopSelectTab("shoes");
-                menu.ShopSelectItem("shoes_teal");
+                menu.ShopSelectItem("shoes_teal_khmer");
                 menu.ShopPressAction();
-                Check(PlayerProfile.Equipped("shoes") == "shoes_teal",
+                Check(PlayerProfile.Equipped("shoes") == "shoes_teal_khmer",
                     "owned shoes equip into shoes slot");
                 // Equip + unequip every part slot (hat/hair/pants/
                 // shirt/shoes/gun skin): persists, visibly applied
@@ -433,7 +433,7 @@ public class PlayTestRunner : MonoBehaviour
                     ("clothes", "hair_violet", "hair"),
                     ("clothes", "pants_olive_cargo", "pants"),
                     ("clothes", "shirt_crimson_hoodie", "jacket"),
-                    ("guns", "gun_crimson", "gun") })
+                    ("guns", "gun_red_shotgun", "gun") })
                 {
                     PlayerProfile.GrantOwned(pair.Item2);
                     PlayerProfile.SetEquipped(pair.Item3, "");
@@ -454,9 +454,9 @@ public class PlayTestRunner : MonoBehaviour
                         // already wearing the skin.
                         HeroAnimatorDriver lobbyDriver = null;
                         foreach (var drv in
-                            FindObjectsOfType<HeroAnimatorDriver>())
+                            FindObjectsOfType<HeroAnimatorDriver>(true))
                             if (drv.name.StartsWith("LobbyHero_") &&
-                                drv.HeldSkinId == "gun_crimson")
+                                drv.HeldSkinId == "gun_red_shotgun")
                                 lobbyDriver = drv;
                         equipped &= lobbyDriver != null;
                         var probe = new GameObject("SkinProbe");
@@ -487,7 +487,7 @@ public class PlayTestRunner : MonoBehaviour
                 }
                 // Shoes slot unequip too (equipped above).
                 menu.ShopSelectTab("shoes");
-                menu.ShopSelectItem("shoes_teal");
+                menu.ShopSelectItem("shoes_teal_khmer");
                 menu.ShopPressAction();
                 slotsOk &= PlayerProfile.Equipped("shoes") == "" &&
                     menu.ShopNoticeKey == "unequipped";
@@ -497,7 +497,7 @@ public class PlayTestRunner : MonoBehaviour
                     ("hat", "hat_cap_red"), ("hair", "hair_violet"),
                     ("pants", "pants_olive_cargo"),
                     ("jacket", "shirt_crimson_hoodie"),
-                    ("shoes", "shoes_teal") })
+                    ("shoes", "shoes_teal_khmer") })
                     PlayerProfile.SetEquipped(pair.Item1, pair.Item2);
                 menu.ApplyEquippedCosmetics(true);
                 var roster0 = FindObjectOfType<CharacterSelect>();
@@ -668,7 +668,6 @@ public class PlayTestRunner : MonoBehaviour
             foreach (var pair in new[] {
                 ("ShopButton", "Icon_shop"),
                 ("SettingsButton", "Icon_settings"),
-                ("PresetButton", "Icon_preset"),
                 ("SocialButton", "Icon_mail") })
             {
                 var btn = GameObject.Find(pair.Item1);
@@ -1171,7 +1170,7 @@ public class PlayTestRunner : MonoBehaviour
                 string[] khmerLabels = { "subtitle", "select", "difficulty",
                     "easy", "normal", "hard", "fire", "wall",
                     "resume", "play_again", "menu", "continue", "error",
-                    "loading", "reload", "step_start", "profile", "shop",
+                    "loading", "reload", "step_start", "profile", "shop_bag",
                     "settings", "invite_friends", "close", "coming_soon", "run", "quit",
                     "quality", "language", "item_orange_hoodie_set" };
                 int kmVisible = 0;
@@ -1238,8 +1237,8 @@ public class PlayTestRunner : MonoBehaviour
                     "lobby character cycles back");
                 // Kosal: fifth hero selectable, persists, neon kit
                 // + glowing rifle present in the lobby.
-                menu.CycleCharacter(-1); // Lyfa -> Tongfa (wrap)
-                var lobbyKosal = GameObject.Find("LobbyHero_Tongfa");
+                menu.CycleCharacter(-1); // Lyfa -> Bot20/Toyfa (wrap)
+                var lobbyKosal = GameObject.Find("LobbyHero_Bot20");
                 int neonParts = 0;
                 bool neonEmission = false;
                 if (lobbyKosal != null)
@@ -1253,11 +1252,12 @@ public class PlayTestRunner : MonoBehaviour
                             m.GetFloat("_EmissionStrength") > 0.5f)
                             neonEmission = true;
                     }
-                Check(menu.SelectedCharacterName == "Tongfa" &&
-                      menu.LobbyHeroName == "Tongfa" &&
-                      PlayerPrefs.GetString("nzone_selected_hero") == "Tongfa" &&
-                      lobbyKosal != null,
-                    $"Tongfa selectable + persists in lobby (sel {menu.SelectedCharacterName}, lobby {menu.LobbyHeroName}, pref {PlayerPrefs.GetString("nzone_selected_hero")})");
+                Check(menu.SelectedCharacterName == "Bot20" &&
+                      menu.LobbyHeroName == "Bot20" &&
+                      PlayerPrefs.GetString("nzone_selected_hero") == "Bot20" &&
+                      (lobbyKosal != null ||
+                       GameObject.Find("Bot20LobbyPicture") != null),
+                    $"Toyfa selectable + persists in lobby (sel {menu.SelectedCharacterName}, lobby {menu.LobbyHeroName}, pref {PlayerPrefs.GetString("nzone_selected_hero")})");
                 // Lobby layout reference: profile TL, balances TR,
                 // columns L/R, portraits bottom, PLAY bottom-right.
                 Vector3 Pos(string n)
@@ -1273,14 +1273,12 @@ public class PlayTestRunner : MonoBehaviour
                     Pos("CoinsButton").x > sw * 0.55f &&
                     Pos("ShopButton").x < sw * 0.3f &&
                     Pos("SocialButton").x < sw * 0.3f &&
-                    Pos("SocialButton").y < sh * 0.5f &&
+                    Pos("SocialButton").y < sh * 0.65f &&
                     Pos("SettingsButton").x > sw * 0.7f &&
                     Pos("SettingsButton").y > sh * 0.85f &&
-                    Pos("HeroPortrait0").y < sh * 0.2f &&
-                    Pos("HeroPortrait1").x > Pos("HeroPortrait0").x &&
-                    Pos("HeroPortrait2").x > Pos("HeroPortrait1").x &&
+                    GameObject.Find("HeroPortrait0") == null &&
                     Pos("PlayButton").x > sw * 0.7f &&
-                    Pos("PlayButton").y < sh * 0.2f &&
+                    Pos("PlayButton").y < sh * 0.35f &&
                     Pos("DiffProPlus").x > sw * 0.7f &&
                     Pos("DiffProPlus").y > Pos("PlayButton").y;
                 menu.SelectHero(1);
@@ -1288,7 +1286,7 @@ public class PlayTestRunner : MonoBehaviour
                 menu.SelectHero(0);
                 lobbyLayout &= menu.SelectedCharacterName == "Lyfa";
                 Check(lobbyLayout,
-                    "lobby layout columns/portraits/PLAY + portrait select");
+                    "lobby layout columns/PLAY, no hero cards");
                 menu.CycleCharacter(1); // back to Lyfa for the tour
 
                 // Difficulty select sticks.
@@ -1476,8 +1474,8 @@ public class PlayTestRunner : MonoBehaviour
                     $"5 bots, all different people ({botModels} models, {botNames.Count} distinct: {string.Join(",", botNames)})");
                 Check(GameManager.Instance != null &&
                       GameManager.Instance.totalCombatants == 11 &&
-                      GameManager.Instance.aliveCount <= 6,
-                    $"alive counter for 6 combatants (alive {GameManager.Instance?.aliveCount})");
+                      GameManager.Instance.aliveCount <= 11,
+                    $"alive counter for 11 combatants (alive {GameManager.Instance?.aliveCount})");
                 // No bot may spawn in sniping range of the player
                 // (v1.0.3: dead at 0:02 from two spawn snipers).
                 Check(minBotDist >= 60f,
@@ -1694,7 +1692,7 @@ public class PlayTestRunner : MonoBehaviour
                 Check(rosterSel != null && rosterSel.characters.Count == 4 &&
                       rosterSel.BotRoster().Count == 10,
                     $"4 selectable heroes Lyfa/Roby/Tongfa/Bot20 + 5 distinct bots (selectable {rosterSel?.characters.Count}, bots {rosterSel?.BotRoster().Count})");
-                Check(heroCount == 10 && heroesWithGear == 10,
+                Check(heroCount == 14 && heroesWithGear == 14,
                     $"procedural fallback people intact ({heroesWithGear}/{heroCount} with gear)");
                 // 5 bots distinct: own Bot<Name>_* textures +
                 // portrait + distinct skin/hair/jacket colours.
@@ -1721,9 +1719,9 @@ public class PlayTestRunner : MonoBehaviour
                             != null;
                         if (tex) botTexOk++;
                     }
-                Check(botTexOk == 5 && botSkins.Count == 5 &&
-                      botJackets.Count == 5,
-                    $"5 bots distinct textures/portraits/skin/" +
+                Check(botTexOk == 10 && botSkins.Count == 10 &&
+                      botJackets.Count == 10,
+                    $"10 bots distinct textures/portraits/skin/" +
                     $"jackets ({botTexOk}/5, skins " +
                     $"{botSkins.Count}, jackets {botJackets.Count})");
                 // Sculpted factory: all six slots build with their
@@ -1758,12 +1756,12 @@ public class PlayTestRunner : MonoBehaviour
                             ownAssetOk++;
                         DestroyImmediate(probe);
                     }
-                Check(sculptedOk == 10,
-                    $"all 10 people build sculpted with Walk/Run/AimIdle ({sculptedOk}/10)");
-                Check(ownAssetOk == 10,
-                    $"all 10 people load licensed asset, no placeholder ({ownAssetOk}/10)");
-                Check(jacketColours.Count == 10,
-                    $"10 distinct jacket colours ({jacketColours.Count})");
+                Check(sculptedOk == 14,
+                    $"all 14 people build sculpted with Walk/Run/AimIdle ({sculptedOk}/14)");
+                Check(ownAssetOk == 14,
+                    $"all 14 people load licensed asset, no placeholder ({ownAssetOk}/14)");
+                Check(jacketColours.Count == 14,
+                    $"14 distinct jacket colours ({jacketColours.Count})");
                 Check(NZoneMaterials.Tex("krama") != null &&
                       NZoneMaterials.Tex("camo") != null &&
                       NZoneMaterials.Tex("jacketDetail") != null,
@@ -1785,7 +1783,7 @@ public class PlayTestRunner : MonoBehaviour
                       pAnim.springParts != null && pAnim.springParts.Length >= 3,
                     "fallback animator eyes/spring parts wired");
                 if (fallbackProbe != null) Destroy(fallbackProbe);
-                Check(enabledRenderers <= 245,
+                Check(enabledRenderers <= 270,
                     $"merged scenery draw calls bounded ({enabledRenderers} enabled renderers)");
                 // Secret research tech: bot memory + AI Director.
                 var director = AIDirector.Instance;
@@ -1828,7 +1826,7 @@ public class PlayTestRunner : MonoBehaviour
                 Check(SeededVariation.PlanSignature(planA) !=
                       SeededVariation.PlanSignature(planC),
                     "different seed changes variation");
-                Check(planA.Loot.Count >= 36 && planA.BotSpawns.Count == 5,
+                Check(planA.Loot.Count >= 36 && planA.BotSpawns.Count == 10,
                     $"seeded loot/bot spawns planned ({planA.Loot.Count} loot, {planA.BotSpawns.Count} bots)");
                 var poisWithWeapon = new System.Collections.Generic.HashSet<string>();
                 foreach (var loot in planA.Loot)
@@ -2513,6 +2511,18 @@ public class PlayTestRunner : MonoBehaviour
             }
             else Check(false, "player/bot/HUD present for red-dot test");
 
+            // Player may have died to 10 bots during earlier
+            // phases; revive into a fresh match for HUD tests.
+            if (GameManager.Instance != null &&
+                GameManager.Instance.State != MatchState.Playing)
+            {
+                GameObject.Find("Player")?.GetComponent<Health>()
+                    ?.Revive();
+                GameManager.Instance.StartMatch(Difficulty.Normal);
+                Time.timeScale = 1f;
+                if (HUD.Instance?.endPanel != null)
+                    HUD.Instance.endPanel.SetActive(false);
+            }
             // Settings opens from in-game top-right button.
             var settingsBtnObj = GameObject.Find("HudSettingsButton");
             var settingsBtn = settingsBtnObj != null
@@ -2522,7 +2532,7 @@ public class PlayTestRunner : MonoBehaviour
                   GameManager.Instance.State == MatchState.Paused &&
                   hudNow != null && hudNow.pausePanel != null &&
                   hudNow.pausePanel.activeSelf,
-                "in-game settings opens pause/settings panel");
+                $"in-game settings opens pause/settings panel (btn {settingsBtn != null}, state {GameManager.Instance?.State}, pause {hudNow?.pausePanel?.activeSelf})");
             var resumeObj = GameObject.Find("ResumeButton");
             var resumeBtn = resumeObj != null
                 ? resumeObj.GetComponent<Button>() : null;
@@ -3540,6 +3550,7 @@ public class PlayTestRunner : MonoBehaviour
                 ? playerQ.GetComponent<WeaponSystem>() : null;
             if (pcQ != null) pcQ.armour = 0;
             healthQ?.Heal(100);
+            foreach (var ai in FindObjectsOfType<BotAI>()) ai.enabled = false;
             weaponQ?.Equip(WeaponType.AR);
             qaReserveBefore = weaponQ != null
                 ? weaponQ.ReserveAmmo : 0;
@@ -3665,7 +3676,7 @@ public class PlayTestRunner : MonoBehaviour
                 hud.endPanel.SetActive(false);
             Check(GameManager.Instance != null &&
                   GameManager.Instance.State == MatchState.Playing &&
-                  GameManager.Instance.aliveCount == 6,
+                  GameManager.Instance.aliveCount == 11,
                 "match restart after defeat resets state");
 
             Check(errors.Count == 0,

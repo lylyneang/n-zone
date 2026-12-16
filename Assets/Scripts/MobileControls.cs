@@ -94,7 +94,8 @@ public class MobileControls : MonoBehaviour
         // old clear-every-frame ate button presses that landed
         // after the player's Update (Lyly: "wall button doesn't
         // work"). PlayerController consumes the queued press.
-        if (!Application.isMobilePlatform && !Input.touchSupported) return;
+        if (!Application.isMobilePlatform && !Input.touchSupported)
+        { SmoothStick(); return; }
 
         // GetTouch avoids the Input.touches array allocation.
         for (int i = 0; i < Input.touchCount; i++)

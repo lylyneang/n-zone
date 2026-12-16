@@ -68,14 +68,13 @@ public class GameBootstrap : MonoBehaviour
             if (playerController != null && playerController.weapon == null && weapon != null)
                 playerController.weapon = weapon;
         }
-        // Lyly: only 5 bots per match (player + 5 = 6 combatants).
-        // The scene still carries Bot6..Bot11 from the old design;
-        // deactivate them so they never render, move or fight.
+        // Neang 2026-12-16: 10 bots per match (player + 10 = 11).
+        // Scene Bot11 is spare; deactivate only it.
         for (int i = 1; i <= 11; i++)
         {
             var bot = GameObject.Find("Bot" + i);
             if (bot == null) continue;
-            if (i > 5) { bot.SetActive(false); continue; }
+            if (i > 10) { bot.SetActive(false); continue; }
             bots.Add(bot);
             if (bot.GetComponent<Health>() == null)
                 bot.AddComponent<Health>();
