@@ -111,6 +111,9 @@ public class CharacterSelect : MonoBehaviour
             accent: new Color(0.72f, 0.28f, 0.22f), backpack: new Color(0.18f, 0.20f, 0.24f),
             vest: new Color(0.20f, 0.22f, 0.26f), boot: new Color(0.22f, 0.22f, 0.24f),
             headgear: Headgear.Headset, jacket: new Color(0.15f, 0.21f, 0.36f), scarf: new Color(0.62f, 0.28f, 0.24f)));
+        botCharacters.Add(Make("Sreyneang", Gender.Female, new Color(0.85f,0.62f,0.46f), HairStyle.Long, new Color(0.25f,0.12f,0.08f), new Color(0.10f,0.65f,0.45f), new Color(0.15f,0.15f,0.20f), "face_f1", 0.5f, 0.42f, 1.67f, build:0.36f, jaw:0.28f, hairVol:0.85f, accent:new Color(0.95f,0.75f,0.25f), backpack:new Color(0.20f,0.30f,0.25f), vest:new Color(0.25f,0.35f,0.30f), boot:new Color(0.90f,0.88f,0.85f), headgear:Headgear.Cap, jacket:new Color(0.10f,0.60f,0.42f), scarf:new Color(0.90f,0.70f,0.20f)));
+        botCharacters.Add(Make("Vuthy", Gender.Male, new Color(0.66f,0.46f,0.32f), HairStyle.Short, new Color(0.08f,0.08f,0.10f), new Color(0.85f,0.55f,0.12f), new Color(0.25f,0.28f,0.22f), "face_m2", 0.58f, 0.52f, 1.82f, build:0.85f, jaw:0.88f, hairVol:0.35f, accent:new Color(0.15f,0.15f,0.18f), backpack:new Color(0.30f,0.22f,0.15f), vest:new Color(0.35f,0.28f,0.20f), boot:new Color(0.20f,0.18f,0.16f), headgear:Headgear.None, jacket:new Color(0.82f,0.52f,0.12f), scarf:new Color(0.20f,0.20f,0.22f)));
+        botCharacters.Add(Make("Chenda", Gender.Female, new Color(0.78f,0.55f,0.40f), HairStyle.Bun, new Color(0.12f,0.10f,0.22f), new Color(0.25f,0.35f,0.90f), new Color(0.12f,0.12f,0.16f), "face_f2", 0.52f, 0.48f, 1.72f, build:0.44f, jaw:0.38f, hairVol:0.70f, accent:new Color(0.90f,0.30f,0.55f), backpack:new Color(0.15f,0.18f,0.35f), vest:new Color(0.20f,0.25f,0.45f), boot:new Color(0.85f,0.85f,0.88f), headgear:Headgear.Headset, jacket:new Color(0.22f,0.32f,0.85f), scarf:new Color(0.85f,0.28f,0.50f)));
     }
 
     static CharacterData Make(string name, Gender g, Color skin, HairStyle hair, Color hairC,
@@ -172,7 +175,7 @@ public class CharacterSelect : MonoBehaviour
         var list = new List<CharacterData>();
         foreach (var d in botCharacters)
         {
-            if (list.Count >= 5) break;
+            if (list.Count >= 10) break;
             list.Add(d);
         }
         return list;
