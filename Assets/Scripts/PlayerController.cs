@@ -426,8 +426,10 @@ public class PlayerController : MonoBehaviour
         if (controller.isGrounded && velocity.y < 0f)
             velocity.y = -Mathf.Min(2f + CurrentSpeed * 0.3f, 4.5f);
         velocity.y -= 20f * Time.deltaTime;
-        if (controller.isGrounded && desktopInput &&
-            Input.GetButtonDown("Jump") &&
+        bool jumpPressed = MobileControls.ConsumeJumpPressed();
+        if (controller.isGrounded &&
+            ((desktopInput && Input.GetButtonDown("Jump")) ||
+             jumpPressed) &&
             Stance == PlayerStance.Stand) velocity.y = jumpForce;
         Vector3 preMovePos = transform.position;
         // Substep at low frame rates (Y21 at 30 fps: sprint step

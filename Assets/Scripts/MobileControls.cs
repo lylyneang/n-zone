@@ -41,6 +41,7 @@ public class MobileControls : MonoBehaviour
     // joystick, look drag, stance buttons — shoot (Lyly, v1.5.0).
     public static bool TouchControlsActive { get; private set; }
     public static bool WallPressed { get; private set; }
+    public static bool JumpPressed { get; private set; }
     public static float StickMagnitude => MoveStick.magnitude;
     // Hysteresis state: enters run at RunThreshold, leaves only
     // below RunReleaseThreshold, so hovering at the boundary
@@ -441,6 +442,17 @@ public class MobileControls : MonoBehaviour
             return;
         fireTouchId = NoTouchId;
         FireHeld = false;
+    }
+    public void OnJumpButton()
+    {
+        TouchControlsActive = true;
+        JumpPressed = true;
+    }
+    public static bool ConsumeJumpPressed()
+    {
+        bool v = JumpPressed;
+        JumpPressed = false;
+        return v;
     }
     public void OnWallButton()
     {

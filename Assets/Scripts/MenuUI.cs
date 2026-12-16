@@ -140,6 +140,18 @@ public class MenuUI : MonoBehaviour
     GameObject lobbyHero;
     HeroAnimatorDriver lobbyHeroDriver;
     float lobbyTime;
+    // Hero light + animation (Neang 2026-12-16): glow halo,
+    // rotating rings, sparkles, idle bob, switch transition.
+    Transform lobbyPic;
+    Material lobbyPicMat;
+    Material lobbyGlowMat;
+    Material lobbyHaloMat;
+    Material lobbyMuzzleMat;
+    Transform lobbyRing;
+    Transform lobbyRing2;
+    float heroSwitchT = 1f;
+    readonly List<Transform> lobbySparkles = new List<Transform>();
+    readonly List<Vector3> lobbySparkleBase = new List<Vector3>();
     Button profileButton;
     Button shopButton;
     Button settingsButton;
@@ -483,6 +495,65 @@ public class MenuUI : MonoBehaviour
             lobbyTime += Time.unscaledDeltaTime;
             lobbyHero.transform.localRotation = Quaternion.Euler(
                 0f, 198f + Mathf.Sin(lobbyTime * 0.25f) * 9f, 0f);
+            // Centre hero picture: idle bob + breathing scale,
+            // switch pop-in, pulsing glow, rotating rings,
+            // rising sparkles. Cheap: a few quads, no lights.
+            float pulse = 0.5f + 0.5f * Mathf.Sin(lobbyTime * 2.2f);
+            if (lobbyPic != null)
+            {
+                heroSwitchT = Mathf.Min(1f,
+                    heroSwitchT + Time.unscaledDeltaTime * 2.6f);
+                float ease = 1f - Mathf.Pow(1f - heroSwitchT, 3f);
+                float bob = Mathf.Sin(lobbyTime * 1.6f) * 0.035f;
+                // Raise-gun cycle («ចលនាលើកកាំភ្លើង», 4.2 s):
+                // picture hero cannot move arm alone, so whole
+                // hero lifts + tilts gun-side up + muzzle glow.
+                float cyc = lobbyTime % 4.2f;
+                float raise = cyc < 1.0f ? 0f
+                    : cyc < 1.6f ? Mathf.SmoothStep(0f, 1f, (cyc - 1.0f) / 0.6f)
+                    : cyc < 2.6f ? 1f
+                    : cyc < 3.2f ? 1f - Mathf.SmoothStep(0f, 1f, (cyc - 2.6f) / 0.6f)
+                    : 0f;
+                lobbyPic.localPosition = new Vector3(
+                    (1f - ease) * 0.55f - raise * 0.04f,
+                    1.06f + bob + raise * 0.07f, 3.10f);
+                lobbyPic.localRotation = Quaternion.Euler(
+                    0f, 0f, raise * 6f);
+                if (lobbyMuzzleMat != null)
+                    lobbyMuzzleMat.color = new Color(1f, 0.85f, 0.45f,
+                        raise * (0.55f + pulse * 0.35f));
+                float breathe = 1f + Mathf.Sin(lobbyTime * 1.6f) * 0.012f
+                    + raise * 0.03f;
+                float sc = breathe * (0.82f + 0.18f * ease);
+                lobbyPic.localScale = new Vector3(sc, sc, 1f);
+                if (lobbyPicMat != null)
+                    lobbyPicMat.color = new Color(1f, 1f, 1f, ease);
+            }
+            if (lobbyGlowMat != null)
+                lobbyGlowMat.color = new Color(0.35f, 0.85f, 1f,
+                    0.42f + pulse * 0.26f);
+            if (lobbyHaloMat != null)
+                lobbyHaloMat.color = new Color(0.62f, 0.35f, 1f,
+                    0.26f + (1f - pulse) * 0.18f);
+            if (lobbyRing != null)
+                lobbyRing.localRotation =
+                    Quaternion.Euler(0f, lobbyTime * 36f, 0f);
+            if (lobbyRing2 != null)
+                lobbyRing2.localRotation =
+                    Quaternion.Euler(0f, -lobbyTime * 24f, 0f);
+            for (int i = 0; i < lobbySparkles.Count; i++)
+            {
+                if (lobbySparkles[i] == null) continue;
+                Vector3 b = lobbySparkleBase[i];
+                float rise = (lobbyTime * 0.14f + i * 0.37f) % 1f;
+                lobbySparkles[i].localPosition = b + new Vector3(
+                    Mathf.Sin(lobbyTime * 1.3f + i * 2.1f) * 0.08f,
+                    rise * 1.5f, 0f);
+                float tw = 0.6f + 0.4f * Mathf.Sin(
+                    lobbyTime * 3.4f + i * 1.9f);
+                lobbySparkles[i].localScale =
+                    Vector3.one * tw * (1f - rise * 0.5f);
+            }
             // Drifting golden motes (fireflies/dust) around the hero.
             for (int i = 0; i < lobbyMotes.Count; i++)
             {
@@ -1523,20 +1594,6 @@ public class MenuUI : MonoBehaviour
             new Color(0.35f, 0.20f, 0.02f), new Vector2(1f, 0.5f),
             new Vector2(-38f, 0f), new Vector2(44f, 44f));
 
-        var modeCard = MakePanel(menuCanvas, "ModeCard",
-            new Color(0.05f, 0.14f, 0.20f, 0.92f),
-            new Vector2(1f, 0f), new Vector2(-182f, 168f),
-            new Vector2(348f, 120f));
-        modeCard.GetComponent<Image>().raycastTarget = false;
-        StyleRounded(modeCard.GetComponent<Image>(),
-            new Color(0.16f, 0.30f, 0.62f, 0.94f),
-            new Color(0.08f, 0.14f, 0.38f, 0.94f), GoldTrim);
-        MakeLocalizedLabel(modeCard, "ModeTitle", "mode_solo", 22,
-            Color.white, new Vector2(0.5f, 1f), new Vector2(-38f, -54f),
-            new Vector2(196f, 38f), 30f);
-        MakeText(modeCard, "ModeMap", "PHNOM", 19, AccentGold,
-            new Vector2(1f, 1f), new Vector2(-44f, -54f),
-            new Vector2(84f, 34f));
         // Difficulty on the RIGHT above PLAY (Neang 2026-12-16);
         // bottom-left holds the merged SocialButton instead.
         var diffCard = MakePanel(menuCanvas, "DifficultyCard",
@@ -1608,9 +1665,8 @@ public class MenuUI : MonoBehaviour
         for (int i = 0; i < leftCol.Length; i++)
             Move(leftCol[i], new Vector2(0f, 0.5f),
                 new Vector2(138f, rowY[i]), colSize);
-        // Daily Mission stays on the right side, same row.
-        Move("MissionsCard", new Vector2(1f, 0.5f),
-            new Vector2(-138f, rowY[2]), colSize);
+        // Daily Mission bottom-left where ModeCard was
+        // (ModeCard deleted, Neang 2026-12-16).
         // Refit button contents to the uniform size: icon left,
         // label centred in the remaining space.
         void Refit(string btnName)
@@ -1718,12 +1774,12 @@ public class MenuUI : MonoBehaviour
             new Color(0.08f, 0.10f, 0.34f, 0.90f),
             new Color(0.03f, 0.04f, 0.20f, 0.90f),
             new Color(0.25f, 0.85f, 1f, 0.85f));
-        Move("ModeCard", new Vector2(0f, 0f),
-            new Vector2(166f, 66f), new Vector2(300f, 108f));
+        Move("MissionsCard", new Vector2(0f, 0f),
+            new Vector2(166f, 66f), new Vector2(300f, 96f));
         Move("PlayButton", new Vector2(1f, 0f),
             new Vector2(-158f, 66f), new Vector2(300f, 96f));
-        var modeT = menuCanvas.transform.Find("ModeCard");
-        if (modeT != null) modeT.SetAsLastSibling();
+        var misBottomT = menuCanvas.transform.Find("MissionsCard");
+        if (misBottomT != null) misBottomT.SetAsLastSibling();
         // PLAY stays on top of the bar, right end.
         var playT = menuCanvas.transform.Find("PlayButton");
         if (playT != null) playT.SetAsLastSibling();
@@ -2062,7 +2118,7 @@ public class MenuUI : MonoBehaviour
         var panel = MakeLobbyPanel("profile", "profile");
         // Left identity card.
         var left = MakeRowCard(panel, "ProfileCard",
-            new Vector2(-375f, -35f), new Vector2(330f, 450f),
+            new Vector2(-375f, -62f), new Vector2(330f, 504f),
             new Color(0.05f, 0.28f, 0.34f, 0.98f),
             new Color(0.02f, 0.13f, 0.18f, 0.98f));
         MakeKramaStrip(panel, new Vector2(0.5f, 0.5f),
@@ -2115,14 +2171,14 @@ public class MenuUI : MonoBehaviour
             new Color(0.92f, 0.52f, 0.12f), GoldTrim);
         MakeLocalizedLabel(panel, "FavouriteHeroLabel", "favourite_hero",
             20, new Color(0.82f, 0.94f, 0.96f), new Vector2(0.5f, 0.5f),
-            new Vector2(-375f, -152f), new Vector2(290f, 34f), 28f);
+            new Vector2(-375f, -140f), new Vector2(290f, 34f), 28f);
         profileFavHeroLabel = MakeLocalizedLabel(panel, "ProfileFavHero",
             "char_lyfa", 27, AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(-375f, -188f), new Vector2(290f, 44f), 37f);
+            new Vector2(-375f, -172f), new Vector2(290f, 44f), 37f);
         var coins = MakeBalancePill(panel, "ProfileCoinsPill", false,
-            new Vector2(0.5f, 0.5f), new Vector2(-455f, -238f));
+            new Vector2(0.5f, 0.5f), new Vector2(-455f, -212f));
         var gems = MakeBalancePill(panel, "ProfileGemsPill", true,
-            new Vector2(0.5f, 0.5f), new Vector2(-295f, -238f));
+            new Vector2(0.5f, 0.5f), new Vector2(-295f, -212f));
         foreach (var pill in new[] { coins.pill, gems.pill })
         {
             pill.GetComponent<RectTransform>().sizeDelta =
@@ -2137,6 +2193,34 @@ public class MenuUI : MonoBehaviour
         }
         profileStatValues["coins"] = coins.value;
         profileStatValues["gems"] = gems.value;
+        // Avatar choice: preset hero faces, fixed across hero
+        // switches, saved. Phone-photo upload needs native
+        // gallery plugin (not in this batch).
+        MakeText(panel, "AvatarChoiceLabel", "AVATAR", 17,
+            AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(-375f, -244f), new Vector2(200f, 26f));
+        string[] avatarNames = { "lyfa", "roby", "tongfa", "bot20" };
+        for (int i = 0; i < avatarNames.Length; i++)
+        {
+            string avName = avatarNames[i];
+            var ab = MakeButton(panel, "AvatarPick_" + avName, "",
+                16, ButtonDark, new Vector2(0.5f, 0.5f),
+                new Vector2(-375f + (i - 1.5f) * 64f, -280f),
+                new Vector2(54f, 54f), () =>
+                {
+                    PlayerPrefs.SetString("nzone_avatar", avName);
+                    PlayerPrefs.Save();
+                    RefreshProfile();
+                });
+            var aimg = ab.GetComponent<Image>();
+            var aface = HeroPicture("hero_" + avName + "_face");
+            if (aface != null)
+            {
+                aimg.sprite = aface;
+                aimg.color = Color.white;
+                aimg.preserveAspect = false;
+            }
+        }
 
         // Right: real stats (2x2) + achievements.
         MakeStat(panel, "matches", new Vector2(-35f, 128f));
@@ -4503,12 +4587,81 @@ public class MenuUI : MonoBehaviour
                 qr.shadowCastingMode =
                     UnityEngine.Rendering.ShadowCastingMode.Off;
                 qr.receiveShadows = false;
+                lobbyPic = quad.transform;
+                lobbyPicMat = qr.sharedMaterial;
+                heroSwitchT = 0f; // pop-in on hero switch
             }
         }
+        BuildHeroLight();
         LobbyHeroName = data.characterName;
         lobbyHeroDriver = lobbyHero.GetComponent<HeroAnimatorDriver>();
         if (lobbyHeroDriver != null && lobbyHeroDriver.animator != null)
             lobbyHeroDriver.animator.SetFloat("Speed", 0f); // AimIdle
+    }
+
+    // Light around centre hero: cyan core glow + purple halo
+    // behind picture, two rotating neon rings at feet, rising
+    // sparkles. Unlit transparent quads only (phone-cheap).
+    void BuildHeroLight()
+    {
+        if (lobbyStage == null) return;
+        foreach (string n in new[] { "HeroGlow", "HeroHalo",
+                 "HeroRing", "HeroRing2", "HeroMuzzleGlow" })
+        {
+            var old = lobbyStage.transform.Find(n);
+            if (old != null) DestroyImmediate(old.gameObject);
+        }
+        foreach (var sp in lobbySparkles)
+            if (sp != null) DestroyImmediate(sp.gameObject);
+        lobbySparkles.Clear();
+        lobbySparkleBase.Clear();
+        var halo = LobbyPart("HeroHalo", MeshGen.Quad(3.6f, 3.6f),
+            new Vector3(0f, 1.15f, 3.42f), Vector3.one, "sunGlow",
+            new Color(0.62f, 0.35f, 1f, 0.35f),
+            NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
+        var hr = halo.GetComponent<MeshRenderer>();
+        hr.sharedMaterial = new Material(hr.sharedMaterial);
+        lobbyHaloMat = hr.sharedMaterial;
+        var glow = LobbyPart("HeroGlow", MeshGen.Quad(2.5f, 2.5f),
+            new Vector3(0f, 1.10f, 3.32f), Vector3.one, "sunGlow",
+            new Color(0.35f, 0.85f, 1f, 0.45f),
+            NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
+        var gr = glow.GetComponent<MeshRenderer>();
+        gr.sharedMaterial = new Material(gr.sharedMaterial);
+        lobbyGlowMat = gr.sharedMaterial;
+        var muzzle = LobbyPart("HeroMuzzleGlow",
+            MeshGen.Quad(0.85f, 0.85f),
+            new Vector3(0.58f, 0.95f, 3.02f), Vector3.one, "sunGlow",
+            new Color(1f, 0.85f, 0.45f, 0f),
+            NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
+        var mr = muzzle.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = new Material(mr.sharedMaterial);
+        lobbyMuzzleMat = mr.sharedMaterial;
+        var ring = LobbyPart("HeroRing",
+            MeshGen.Torus(0.85f, 0.035f),
+            new Vector3(0f, 0.07f, 3.10f), Vector3.one, "fabric",
+            new Color(0.35f, 1.15f, 1.30f));
+        lobbyRing = ring.transform;
+        var ring2 = LobbyPart("HeroRing2",
+            MeshGen.Torus(1.08f, 0.022f),
+            new Vector3(0f, 0.05f, 3.10f), Vector3.one, "fabric",
+            new Color(0.85f, 0.45f, 1.25f));
+        lobbyRing2 = ring2.transform;
+        var rng = new System.Random(20261216);
+        for (int i = 0; i < 18; i++)
+        {
+            Vector3 sp = new Vector3(
+                (float)(rng.NextDouble() * 1.9 - 0.95),
+                0.15f + (float)rng.NextDouble() * 0.5f,
+                2.85f + (float)rng.NextDouble() * 0.35f);
+            var spark = LobbyPart("HeroSparkle",
+                MeshGen.Quad(0.07f, 0.07f), sp, Vector3.one, "sunGlow",
+                i % 2 == 0 ? new Color(0.55f, 0.95f, 1f, 0.9f)
+                           : new Color(0.85f, 0.60f, 1f, 0.9f),
+                NZMatKind.Transparent, Quaternion.Euler(0f, 180f, 0f));
+            lobbySparkles.Add(spark.transform);
+            lobbySparkleBase.Add(sp);
+        }
     }
 
     GameObject LobbyPart(string name, Mesh mesh, Vector3 pos, Vector3 scale,
@@ -4900,6 +5053,11 @@ public class MenuUI : MonoBehaviour
         if (lobbyStage != null) Destroy(lobbyStage);
         lobbyStage = null;
         lobbyHero = null;
+        lobbyPic = null;
+        lobbyRing = null;
+        lobbyRing2 = null;
+        lobbySparkles.Clear();
+        lobbySparkleBase.Clear();
         lobbyHeroDriver = null;
         var cam = Camera.main;
         if (cam != null)
@@ -4977,9 +5135,12 @@ public class MenuUI : MonoBehaviour
     {
         if (characterSelect == null || characterSelect.Selected == null) return;
         var d = characterSelect.Selected;
-        // Profile avatar = selected hero's picture (Lyly's).
-        var face = HeroPicture("hero_" +
-            d.characterName.ToLowerInvariant() + "_face");
+        // Profile avatar is FIXED choice, does NOT change
+        // when switching hero (Neang 2026-12-16).
+        string avatarChoice = PlayerPrefs.GetString(
+            "nzone_avatar", "lyfa");
+        var face = HeroPicture("hero_" + avatarChoice + "_face")
+            ?? HeroPicture("hero_lyfa_face");
         foreach (var av in new[] { profileAvatar,
                      profilePanelAvatar, hudProfileAvatar })
         {
@@ -5000,7 +5161,8 @@ public class MenuUI : MonoBehaviour
             profilePanelAvatarText.gameObject.SetActive(showLetter);
         if (hudProfileAvatarText != null)
             hudProfileAvatarText.gameObject.SetActive(showLetter);
-        string initial = d.characterName.Substring(0, 1);
+        string initial = PlayerProfile.PlayerName.Length > 0
+            ? PlayerProfile.PlayerName.Substring(0, 1) : "L";
         if (profileAvatarText != null) profileAvatarText.text = initial;
         if (profilePanelAvatarText != null)
             profilePanelAvatarText.text = initial;
@@ -5708,6 +5870,25 @@ public class MenuUI : MonoBehaviour
         var wallBtn = wallGO.AddComponent<Button>();
         wallBtn.targetGraphic = wallGO.GetComponent<Image>();
         wallBtn.onClick.AddListener(() => mobile?.OnWallButton());
+        // JUMP button above FIRE, right side (Neang 2026-12-16).
+        var jumpGO = MakeCircle(hudCanvas, "JumpButton",
+            new Color(0.12f, 0.62f, 0.85f, 0.95f),
+            new Vector2(1f, 0f), new Vector2(-124f, 322f),
+            new Vector2(100f, 100f));
+        MakeCircle(jumpGO, "JumpRing",
+            new Color(1f, 1f, 1f, 0.75f),
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(100f, 100f), true)
+            .GetComponent<Image>().raycastTarget = false;
+        MakeText(jumpGO, "JumpArrow", "^", 44, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 14f),
+            new Vector2(80f, 50f));
+        MakeText(jumpGO, "JumpLabel", "JUMP", 20, Color.white,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -28f),
+            new Vector2(90f, 30f));
+        var jumpBtn = jumpGO.AddComponent<Button>();
+        jumpBtn.targetGraphic = jumpGO.GetComponent<Image>();
+        jumpBtn.onClick.AddListener(() => mobile?.OnJumpButton());
 
         // v1.4.0 stance + snap buttons (Lyly): crouch/prone stacked
         // right of the joystick, snap above FIRE. Round, colourful,

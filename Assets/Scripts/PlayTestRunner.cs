@@ -144,10 +144,10 @@ public class PlayTestRunner : MonoBehaviour
     // at 1920x1080. MenuCanvas is ScreenSpaceOverlay (invisible
     // to a camera RenderTexture), so switch it to
     // ScreenSpaceCamera for one render, then restore.
-    void CaptureLobbyComplete(string path)
+    void CaptureLobbyComplete(string path, string canvasName = "MenuCanvas")
     {
         var cam = Camera.main;
-        var canvasGo = GameObject.Find("MenuCanvas");
+        var canvasGo = GameObject.Find(canvasName);
         if (cam == null || canvasGo == null) return;
         var canvas = canvasGo.GetComponent<Canvas>();
         var prevMode = canvas.renderMode;
@@ -951,10 +951,16 @@ public class PlayTestRunner : MonoBehaviour
                     menu.SelectHero(0);
                     CaptureLobbyComplete(
                         "/home/hatch/workspace/nzone-lobby-social.png");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-lobby-hero-glow.png");
                     menu.OpenLobbyPanel("invite");
                     menu.SelectSocialTab("mail");
                     CaptureLobbyComplete(
                         "/home/hatch/workspace/nzone-social-mail.png");
+                    menu.CloseLobbyPanels();
+                    menu.OpenLobbyPanel("profile");
+                    CaptureLobbyComplete(
+                        "/home/hatch/workspace/nzone-profile-avatar.png");
                     menu.CloseLobbyPanels();
                     menu.SelectHero(3);
                     CaptureTo("/home/hatch/workspace/nzone-trial-lobby-bot20-fixed.png");
@@ -2041,6 +2047,9 @@ public class PlayTestRunner : MonoBehaviour
             {
                 WeaponFx.ClearAll(); // clean scenic captures
                 CaptureShot();
+                CaptureLobbyComplete(
+                    "/home/hatch/workspace/nzone-hud-jump.png",
+                    "HUDCanvasRuntime");
                 // Character close-up: orbit camera to the front-side.
                 var camT = Camera.main != null ? Camera.main.transform : null;
                 if (camT != null && player != null)
