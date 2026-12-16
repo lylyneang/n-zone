@@ -1727,7 +1727,7 @@ public class MenuUI : MonoBehaviour
         // bottom-left holds the merged SocialButton instead.
         var diffCard = MakePanel(menuCanvas, "DifficultyCard",
             new Color(0.05f, 0.14f, 0.20f, 0.92f),
-            new Vector2(1f, 0f), new Vector2(-182f, 244f),
+            new Vector2(1f, 0f), new Vector2(-182f, 298f),
             new Vector2(348f, 84f));
         diffCard.GetComponent<Image>().raycastTarget = false;
         StyleRounded(diffCard.GetComponent<Image>(),
@@ -1842,7 +1842,7 @@ public class MenuUI : MonoBehaviour
         // only behind the 4 hero cards (mode card deleted).
         var bottomBar = MakePanel(menuCanvas, "BottomBar",
             new Color(0.03f, 0.06f, 0.20f, 0.88f),
-            new Vector2(0.5f, 0f), new Vector2(-30f, 138f),
+            new Vector2(0.5f, 0f), new Vector2(-30f, 192f),
             new Vector2(540f, 124f));
         bottomBar.GetComponent<Image>().raycastTarget = false;
         StyleRounded(bottomBar.GetComponent<Image>(),
@@ -1850,23 +1850,23 @@ public class MenuUI : MonoBehaviour
             new Color(0.03f, 0.04f, 0.20f, 0.90f),
             new Color(0.25f, 0.85f, 1f, 0.85f));
         Move("PlayButton", new Vector2(1f, 0f),
-            new Vector2(-158f, 138f), new Vector2(300f, 96f));
+            new Vector2(-158f, 192f), new Vector2(300f, 96f));
         // PLAY stays on top of the bar, right end.
         var playT = menuCanvas.transform.Find("PlayButton");
         if (playT != null) playT.SetAsLastSibling();
         // Hero name pill + dots above the bar.
         Move("HeroNamePill", new Vector2(0.5f, 0f),
-            new Vector2(0f, 250f), new Vector2(350f, 56f));
+            new Vector2(0f, 304f), new Vector2(350f, 56f));
         Move("CharLabel", new Vector2(0.5f, 0f),
-            new Vector2(0f, 265f), new Vector2(330f, 26f));
+            new Vector2(0f, 319f), new Vector2(330f, 26f));
         Move("CharName", new Vector2(0.5f, 0f),
-            new Vector2(0f, 237f), new Vector2(330f, 38f));
+            new Vector2(0f, 291f), new Vector2(330f, 38f));
         for (int i = 0; i < heroDots.Count; i++)
             if (heroDots[i] != null)
             {
                 var rt = heroDots[i].GetComponent<RectTransform>();
                 rt.anchoredPosition = new Vector2(
-                    rt.anchoredPosition.x, 212f);
+                    rt.anchoredPosition.x, 266f);
             }
         // Bottom bar: 3 hero picture cards centre, PLAY
         // bottom-right. Lyly: "រូបភាព hero ដាក់រូបភាពខ្ញុំ
@@ -1886,7 +1886,7 @@ public class MenuUI : MonoBehaviour
             var btn = MakePanelButton(menuCanvas,
                 "HeroPortrait" + i, ButtonDark,
                 new Vector2(0.5f, 0f),
-                new Vector2(-30f + (i - 1.5f) * 128f, 138f),
+                new Vector2(-30f + (i - 1.5f) * 128f, 192f),
                 new Vector2(120f, 116f), () => SelectHero(idx));
             StyleRounded(btn, SlateTop, SlateBottom, GoldTrim);
             heroPortraits.Add(btn.GetComponent<Image>());
