@@ -2978,14 +2978,28 @@ public class MenuUI : MonoBehaviour
     {
         DefineShopItems();
         var panel = MakeLobbyPanel("shop", "shop_bag");
-        // Balances: coins top-left, gems top-right
-        // (Neang 2026-12-17), below the title band and clear
-        // of the tabs below; both inside the panel edge.
+        // Top row (Neang 2026-12-17, circled on screenshot):
+        // coins top-left corner, title centre, gems top-right
+        // corner; Close drops below the gems pill, clear of
+        // the tabs. Shop title icon hidden (coins take corner).
+        var titleRt = panel.transform.Find("PanelTitle")
+            ?.GetComponent<RectTransform>();
+        if (titleRt != null)
+        {
+            titleRt.anchoredPosition = new Vector2(0f, -48f);
+            titleRt.sizeDelta = new Vector2(380f, 60f);
+        }
+        var titleIcon = panel.transform.Find("Icon_shop");
+        if (titleIcon != null) titleIcon.gameObject.SetActive(false);
+        var closeRt = panel.transform.Find("CloseButton")
+            ?.GetComponent<RectTransform>();
+        if (closeRt != null)
+            closeRt.anchoredPosition = new Vector2(-84f, -115f);
         var coins = MakeBalancePill(panel, "ShopCoinsPill", false,
-            new Vector2(0.5f, 0.5f), new Vector2(-425f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(-425f, 262f));
         shopCoinsText = coins.value;
         var gems = MakeBalancePill(panel, "ShopGemsPill", true,
-            new Vector2(0.5f, 0.5f), new Vector2(425f, 192f));
+            new Vector2(0.5f, 0.5f), new Vector2(425f, 262f));
         shopGemsText = gems.value;
         // Tapping a balance pill opens the coin/gem panel.
         foreach (var pill in new[] { coins.pill, gems.pill })
