@@ -334,6 +334,7 @@ public class BotAI : MonoBehaviour
         health.onDeath += _ =>
         {
             GetComponentInChildren<HeroAnimatorDriver>()?.OnDeath();
+            GetComponentInChildren<CutoutCharacter>()?.OnDeath();
             // Corpse must not block bullets (raycasts also skip
             // dead characters; belt and braces).
             foreach (var col in GetComponentsInChildren<Collider>())
@@ -601,13 +602,25 @@ public class BotAI : MonoBehaviour
                                              15f * Time.deltaTime);
         if (driver == null)
             driver = GetComponentInChildren<HeroAnimatorDriver>();
-        if (driver == null) return;
         float dt = Time.deltaTime;
         botCrouch = Mathf.MoveTowards(botCrouch, crouchTarget, dt / 0.3f);
         botProne = Mathf.MoveTowards(botProne, proneTarget, dt / 0.65f);
-        driver.SetStance(botCrouch, botProne);
-        driver.SetAds(state == BotState.Fighting ? 0.85f :
-                      state == BotState.Hunting ? 0.4f : 0.1f);
+        float botAds = state == BotState.Fighting ? 0.85f :
+                       state == BotState.Hunting ? 0.4f : 0.1f;
+        if (driver != null)
+        {
+            driver.SetStance(botCrouch, botProne);
+            driver.SetAds(botAds);
+        }
+        // Cutout picture puppet (gameplay model) gets the same pose.
+        var cutout = GetComponentInChildren<CutoutCharacter>();
+        if (cutout != null)
+        {
+            cutout.SetStance(botCrouch, botProne);
+            cutout.SetAds(botAds);
+            cutout.SetFiringHeld(state == BotState.Fighting);
+        }
+        if (driver == null) return;
         // Searching: irregular head scan (summed sines, per-bot
         // phase); fighting/hunting: eyes on the threat point.
         float scan = searching
@@ -615,6 +628,7 @@ public class BotAI : MonoBehaviour
               Mathf.Sin(Time.time * 0.37f + GetInstanceID() * 2f) * 10f
             : 0f;
         driver.SetAimYaw(scan);
+        GetComponentInChildren<CutoutCharacter>()?.SetAimYaw(scan);
     }
 
     // Move to the last seen position (from a flank offset against a

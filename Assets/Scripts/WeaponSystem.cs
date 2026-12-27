@@ -93,6 +93,7 @@ public class WeaponSystem : MonoBehaviour
         // socket model, or procedural fallback gun scaling).
         heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.SetWeapon(Current.type);
+        GetComponentInChildren<CutoutCharacter>()?.SetWeapon(Current.type);
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.SetWeapon(Current.type);
         RefreshHudAmmo();
@@ -124,6 +125,7 @@ public class WeaponSystem : MonoBehaviour
         if (bodyAnim != null) bodyAnim.OnFire();
         heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.OnFire(Current.type);
+        GetComponentInChildren<CutoutCharacter>()?.OnFire(Current.type);
         if (isPlayer) NZoneHaptics.Shoot(
             Current.type == WeaponType.Sniper ||
             Current.type == WeaponType.DMR ||
@@ -200,6 +202,8 @@ public class WeaponSystem : MonoBehaviour
                     health.TakeDamage(damage, gameObject.name);
                     hit.collider.GetComponentInParent<HeroAnimatorDriver>()
                         ?.OnHit();
+                    hit.collider.GetComponentInParent<CutoutCharacter>()
+                        ?.OnHit();
                     // Anti-cheat hook: a hit landed (aimbot / accuracy checks).
                     if (isPlayer) AntiCheat.Instance?.NotifyShotHit();
                 }
@@ -250,6 +254,10 @@ public class WeaponSystem : MonoBehaviour
             if (Vector3.Distance(heldMuzzle, transform.position) < 2.5f)
                 muzzle = heldMuzzle;
         }
+        var cutout = GetComponentInChildren<CutoutCharacter>();
+        if (cutout != null &&
+            Vector3.Distance(cutout.MuzzleWorld, transform.position) < 2.5f)
+            muzzle = cutout.MuzzleWorld;
         WeaponFx.Fire(muzzle, fxEnd, Current.type, fxHitPerson,
                       fxNormal, isPlayer,
                       isPlayer && heroAnim != null &&
@@ -277,6 +285,7 @@ public class WeaponSystem : MonoBehaviour
         reloadEndTime = Time.time + Current.reloadTime;
         heroAnim = GetComponentInChildren<HeroAnimatorDriver>();
         if (heroAnim != null) heroAnim.OnReload(Current.reloadTime);
+        GetComponentInChildren<CutoutCharacter>()?.OnReload(Current.reloadTime);
         if (bodyAnim == null) bodyAnim = GetComponentInChildren<CharacterAnimator>();
         if (bodyAnim != null) bodyAnim.OnReload(Current.reloadTime);
         if (CompareTag("Player")) NZoneAudio.PlayReload();

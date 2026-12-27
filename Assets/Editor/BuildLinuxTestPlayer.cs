@@ -23,10 +23,18 @@ public static class BuildLinuxTestPlayer
         // The test runner self-adds at runtime when the player is
         // launched with -playtest (see PlayTestRunner.AutoAdd); the
         // scene file itself is built unchanged.
+        string outPath = System.Environment.GetEnvironmentVariable(
+            "NZONE_TEST_PLAYER");
+        if (string.IsNullOrEmpty(outPath))
+            outPath = System.IO.Path.Combine(
+                System.IO.Directory.GetCurrentDirectory(),
+                "build-test", "NZoneTest");
+        System.IO.Directory.CreateDirectory(
+            System.IO.Path.GetDirectoryName(outPath));
         var options = new BuildPlayerOptions
         {
             scenes = new[] { "Assets/Scenes/Phnom.unity" },
-            locationPathName = "/home/hatch/workspace/nzone-test/NZoneTest",
+            locationPathName = outPath,
             target = BuildTarget.StandaloneLinux64,
             options = BuildOptions.None
         };

@@ -36,8 +36,18 @@ public static class HeroFactory
     static readonly HashSet<string> loggedAssets = new HashSet<string>();
 
     public static GameObject Build(CharacterData data, string name,
-                                   bool forceLod0 = false)
+                                   bool forceLod0 = false,
+                                   bool useCutout = false)
     {
+        // Neang 2026-12-27: in gameplay the hero/bot PICTURE plays,
+        // cut into articulated parts (CutoutCharacter). Lobby/shop
+        // previews keep the sculpted model. Missing atlas falls
+        // through to the sculpted/procedural path below.
+        if (useCutout)
+        {
+            var cutout = CutoutCharacter.Build(data, name);
+            if (cutout != null) return cutout;
+        }
         string asset = !string.IsNullOrEmpty(data.heroAsset)
             ? data.heroAsset : data.characterName;
         GameObject prefab = LoadPrefab(asset);

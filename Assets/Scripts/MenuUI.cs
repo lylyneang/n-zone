@@ -100,6 +100,26 @@ public class MenuUI : MonoBehaviour
     GameObject menuCanvas;
     GameObject hudCanvas;
     GameObject loadingCanvas;
+    // Loading roster (Neang 2026-12-27): the 10 bots + the hero
+    // the player selected, shown while the match loads.
+    Image loadingHeroImage;
+    Text loadingHeroName;
+    readonly List<Image> loadingBotImages = new List<Image>();
+    readonly List<Text> loadingBotNames = new List<Text>();
+    public int LoadingBotPictureCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var img in loadingBotImages)
+                if (img != null && img.sprite != null) n++;
+            return n;
+        }
+    }
+    public bool LoadingHeroPictureShown =>
+        loadingHeroImage != null && loadingHeroImage.sprite != null;
+    public string LoadingHeroShownName =>
+        loadingHeroName != null ? loadingHeroName.text : "";
     Text progressText;
     RectTransform loadingFill;
     LocalizedLabel tipLabel;
@@ -933,6 +953,7 @@ public class MenuUI : MonoBehaviour
         MakeText(loadingCanvas, "Title", "N ZONE", 44,
             new Color(0.55f, 0.97f, 1f),
             new Vector2(0.5f, 1f), new Vector2(0f, -52f), new Vector2(700f, 70f));
+        BuildLoadingRoster();
         // Tip card bottom-left.
         var tipCard = MakePanel(loadingCanvas, "TipCard",
             new Color(0.04f, 0.03f, 0.16f, 0.82f),
@@ -993,12 +1014,94 @@ public class MenuUI : MonoBehaviour
         ShowLoadingError(null);
     }
 
+    // Loading roster: selected hero big in the centre, the 10
+    // bots in framed cards, 5 left + 5 right (Neang 2026-12-27:
+    // "ពេលដល់ផ្ទាំង loading ត្រូវបង្ហាញ ១០ បត នេះ នឹង hero
+    // ដែលយើងបានជ្រើសរើស"). Pictures are the same hero/bot
+    // images used in gameplay (cutout parts) and the lobby.
+    void BuildLoadingRoster()
+    {
+        var center = new Vector2(0.5f, 0.5f);
+        for (int i = 0; i < 10; i++)
+        {
+            int side = i < 5 ? -1 : 1;
+            int slot = i % 5;
+            float x = side * (138f + slot * 103f);
+            var card = MakePanel(loadingCanvas, "LoadingBotCard" + i,
+                new Color(0.05f, 0.03f, 0.18f, 0.85f), center,
+                new Vector2(x, 62f), new Vector2(96f, 320f));
+            StyleRounded(card.GetComponent<Image>(),
+                new Color(0.13f, 0.07f, 0.36f, 0.92f),
+                new Color(0.03f, 0.02f, 0.16f, 0.92f),
+                new Color(0.45f, 0.30f, 0.95f, 0.95f));
+            card.GetComponent<Image>().raycastTarget = false;
+            var pic = MakePanel(card, "Picture", Color.white, center,
+                new Vector2(0f, 14f), new Vector2(88f, 284f));
+            var picImg = pic.GetComponent<Image>();
+            picImg.preserveAspect = false;
+            picImg.raycastTarget = false;
+            loadingBotImages.Add(picImg);
+            var label = MakeText(card, "Name", "", 17,
+                new Color(0.80f, 0.85f, 1f), center,
+                new Vector2(0f, -146f), new Vector2(92f, 26f));
+            loadingBotNames.Add(label);
+        }
+        var heroCard = MakePanel(loadingCanvas, "LoadingHeroCard",
+            new Color(0.08f, 0.05f, 0.24f, 0.90f), center,
+            new Vector2(0f, 52f), new Vector2(176f, 440f));
+        StyleRounded(heroCard.GetComponent<Image>(),
+            new Color(0.20f, 0.10f, 0.48f, 0.95f),
+            new Color(0.04f, 0.02f, 0.20f, 0.95f),
+            new Color(1f, 0.82f, 0.25f, 1f));
+        heroCard.GetComponent<Image>().raycastTarget = false;
+        var heroPic = MakePanel(heroCard, "Picture", Color.white, center,
+            new Vector2(0f, 16f), new Vector2(166f, 396f));
+        loadingHeroImage = heroPic.GetComponent<Image>();
+        loadingHeroImage.preserveAspect = true;
+        loadingHeroImage.raycastTarget = false;
+        loadingHeroName = MakeText(heroCard, "Name", "", 27,
+            new Color(1f, 0.85f, 0.35f), center,
+            new Vector2(0f, -198f), new Vector2(170f, 38f));
+        RefreshLoadingRoster();
+    }
+
+    // Fills the roster with the currently selected hero + the
+    // 10-bot roster. Called when Play is pressed (selection may
+    // have changed since the screen was built).
+    public void RefreshLoadingRoster()
+    {
+        if (characterSelect != null) characterSelect.EnsureInitialized();
+        string heroName = characterSelect != null &&
+                          characterSelect.Selected != null
+            ? characterSelect.Selected.characterName : "Lyfa";
+        string heroRes = "hero_" + heroName.ToLowerInvariant() + "_full";
+        if (loadingHeroImage != null)
+            loadingHeroImage.sprite = HeroPicture(heroRes)
+                ?? HeroPicture("hero_lyfa_full");
+        if (loadingHeroName != null)
+            loadingHeroName.text = DisplayName(heroName);
+        var bots = characterSelect != null
+            ? characterSelect.BotRoster()
+            : new List<CharacterData>();
+        for (int i = 0; i < loadingBotImages.Count; i++)
+        {
+            string botName = i < bots.Count ? bots[i].characterName : "";
+            if (loadingBotImages[i] != null)
+                loadingBotImages[i].sprite = botName.Length > 0
+                    ? HeroPicture("Bots/bot_" + botName.ToLowerInvariant())
+                    : null;
+            if (i < loadingBotNames.Count && loadingBotNames[i] != null)
+                loadingBotNames[i].text = botName;
+        }
+    }
+
     // Screenshot/test hook: show the loading screen at a progress.
     public void ShowLoadingForShot(float progress)
     {
         if (menuCanvas != null) menuCanvas.SetActive(false);
         if (loadingCanvas != null) loadingCanvas.SetActive(true);
         loading = true;
+        RefreshLoadingRoster();
         SetProgress(progress, "bots");
     }
 
@@ -6011,6 +6114,7 @@ public class MenuUI : MonoBehaviour
         TeardownLobby();
         menuCanvas.SetActive(false);
         ShowLoadingError(null);
+        RefreshLoadingRoster();
         if (loadingCanvas != null) loadingCanvas.SetActive(true);
         SetProgress(0f, "start");
         if (bootstrap != null)

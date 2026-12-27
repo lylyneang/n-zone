@@ -138,6 +138,7 @@ public class PlayerController : MonoBehaviour
         health.onDeath += _ =>
         {
             GetComponentInChildren<HeroAnimatorDriver>()?.OnDeath();
+            GetComponentInChildren<CutoutCharacter>()?.OnDeath();
             // Corpse must not block bullets/movement.
             foreach (var col in GetComponentsInChildren<Collider>())
                 col.enabled = false;
@@ -255,6 +256,17 @@ public class PlayerController : MonoBehaviour
             heroDriver.SetAds(AdsAmount);
             heroDriver.SetAirborne(controller != null &&
                                    !controller.isGrounded);
+        }
+        var cutout = GetComponentInChildren<CutoutCharacter>();
+        if (cutout != null)
+        {
+            cutout.SetStance(CrouchAmount, ProneAmount);
+            cutout.SetAimPitch(pitch);
+            cutout.SetAds(AdsAmount);
+            cutout.SetAirborne(controller != null &&
+                               !controller.isGrounded);
+            cutout.SetFiringHeld(
+                Time.time - lastFireTime < 0.45f);
         }
         if (fallbackAnim == null && heroDriver == null)
             fallbackAnim = GetComponentInChildren<CharacterAnimator>();
@@ -577,6 +589,7 @@ public class PlayerController : MonoBehaviour
         if (health.CurrentHealth < hpBefore)
         {
             GetComponentInChildren<HeroAnimatorDriver>()?.OnHit();
+            GetComponentInChildren<CutoutCharacter>()?.OnHit();
             NZoneAudio.PlayHurt();
             NZoneHaptics.Hurt();
             if (HUD.Instance != null) HUD.Instance.FlashHurt();

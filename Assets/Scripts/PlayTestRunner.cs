@@ -51,6 +51,7 @@ public class PlayTestRunner : MonoBehaviour
     Vector3 camStart;
     bool hasGraphics;
     bool screenshotDone;
+    bool loadingShotDone;
     float playerAnimTimeAtStart = -1f;
     float lobbyAnimTimeAtStart = -1f;
     int lobbyPanelStep;
@@ -1441,6 +1442,24 @@ public class PlayTestRunner : MonoBehaviour
         }
         else if (phase == 1)
         {
+            // Loading roster (Neang 2026-12-27): 10 bot pictures +
+            // selected hero picture on the loading screen.
+            var menuLoad = FindObjectOfType<MenuUI>();
+            if (!loadingShotDone && menuLoad != null &&
+                menuLoad.LoadingCanvasVisible)
+            {
+                loadingShotDone = true;
+                Check(menuLoad.LoadingBotPictureCount == 10 &&
+                      menuLoad.LoadingHeroPictureShown &&
+                      menuLoad.LoadingHeroShownName.Length > 0,
+                    $"loading screen shows 10 bots + selected hero " +
+                    $"({menuLoad.LoadingBotPictureCount} bots, hero " +
+                    $"{menuLoad.LoadingHeroShownName})");
+                if (hasGraphics)
+                    CaptureLobbyComplete(
+                        "/tmp/nzone-loading-roster.png",
+                        "LoadingCanvas");
+            }
             var state = GameManager.Instance != null ? GameManager.Instance.State : MatchState.Menu;
             if (state == MatchState.Playing || phaseT > 25f)
             {
@@ -1463,7 +1482,7 @@ public class PlayTestRunner : MonoBehaviour
                     var b = FindBot(i);
                     if (b != null && b.transform.childCount > 0) botModels++;
                     var bd0 = b != null
-                        ? b.GetComponentInChildren<HeroAnimatorDriver>() : null;
+                        ? b.GetComponentInChildren<CutoutCharacter>() : null;
                     if (bd0 != null) botNames.Add(bd0.heroName);
                     botStart[i - 1] = b != null ? b.transform.position : Vector3.zero;
                     if (b != null && player != null)
@@ -1533,114 +1552,107 @@ public class PlayTestRunner : MonoBehaviour
                 Check(groundRenderer != null && groundRenderer.sharedMaterial != null &&
                       groundRenderer.sharedMaterial.mainTexture != null,
                     "ground uses grass texture (not flat colour)");
-                // Sculpted hero: driver + Animator blend tree, skinned
-                // mesh on the NZone shader with textures, hand-bone
-                // rifle, blob shadow, LODGroup.
-                var driver = player != null
-                    ? player.GetComponentInChildren<HeroAnimatorDriver>() : null;
-                var heroAnimator = driver != null ? driver.animator : null;
-                bool hasSpeedParam = false;
-                if (heroAnimator != null)
-                    foreach (var param in heroAnimator.parameters)
-                        if (param.name == "Speed") hasSpeedParam = true;
-                Check(driver != null && heroAnimator != null &&
-                      heroAnimator.runtimeAnimatorController != null &&
-                      hasSpeedParam && driver.handBone != null,
-                    $"player is sculpted hero ({(driver != null ? driver.heroName + " <- " + driver.assetUsed : "none")}, " +
-                    $"Animator Speed blend, hand bone {(driver != null && driver.handBone != null ? driver.handBone.name : "missing")})");
-                if (heroAnimator != null)
-                    playerAnimTimeAtStart =
-                        heroAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime;
-                var smr = player != null
-                    ? player.GetComponentInChildren<SkinnedMeshRenderer>() : null;
-                int heroMats = 0, heroMatsOk = 0, heroTextured = 0;
-                if (smr != null)
-                    foreach (var m in smr.sharedMaterials)
-                    {
-                        heroMats++;
-                        if (m != null && m.shader != null &&
-                            m.shader.name.Contains("NZone")) heroMatsOk++;
-                        if (m != null && m.mainTexture != null) heroTextured++;
-                    }
-                // Round 3: featured heroes hide the tactical _gear
-                // submesh (invisible material, no texture), so 2 of
-                // 3 materials are textured (head + body atlases).
-                Check(smr != null && heroMats >= 3 &&
-                      heroMatsOk == heroMats && heroTextured >= 2,
-                    $"sculpted mesh on NZone shader, textured ({heroTextured} textured / {heroMats} materials)");
-                // Hero's own rifle is skinned to the hand bone (IK
-                // grip baked in); procedural fallback parents to it.
-                var rifleRenderer = driver != null && driver.rifle != null
-                    ? driver.rifle.GetComponentInChildren<Renderer>() : null;
-                Check(driver != null && driver.rifle != null &&
-                      driver.handBone != null &&
-                      (driver.rifle.transform.IsChildOf(driver.handBone) ||
-                       (rifleRenderer != null && rifleRenderer.enabled)),
-                    "rifle held in hand (hero rifle skinned / hand-parented)");
-                Check(player != null &&
-                      FindDeep(player.transform, "BlobShadow") != null &&
-                      player.GetComponentInChildren<LODGroup>() != null,
-                    "blob shadow + LODGroup present");
-                // v1.4.0: krama geometry on the licensed hero, blob
-                // shadow in every LOD, ambient motes in the world.
-                var lodGroup = player != null
-                    ? player.GetComponentInChildren<LODGroup>() : null;
-                bool blobEveryLod = lodGroup != null;
-                if (lodGroup != null)
-                    foreach (var lod in lodGroup.GetLODs())
-                    {
-                        bool hasBlob = false;
-                        foreach (var r in lod.renderers)
-                            if (r != null && r.name == "BlobShadow")
-                                hasBlob = true;
-                        if (!hasBlob) blobEveryLod = false;
-                    }
-                Check(driver != null && driver.krama != null &&
-                      FindDeep(player.transform, "KramaWrap") != null &&
-                      blobEveryLod &&
-                      GameObject.Find("AmbientMotes") != null,
-                    "v1.4.0 krama geometry + blob every LOD + ambient motes");
-                int botDrivers = 0;
-                for (int i = 1; i <= 5; i++)
+                // Cutout hero picture in gameplay (Neang 2026-12-27):
+                // the selected hero image, cut into articulated
+                // parts — head/eyes/hair, torso, upper arm/forearm/
+                // hand/fingers, thigh/shin/foot, rifle.
+                var cutout = player != null
+                    ? player.GetComponentInChildren<CutoutCharacter>() : null;
+                string[] needParts =
                 {
-                    var b = FindBot(i);
-                    if (b != null &&
-                        b.GetComponentInChildren<HeroAnimatorDriver>() != null)
-                        botDrivers++;
-                }
-                // Kosal in-game: own asset, neon limb kit, glowing
-                // held rifle, and no Kosal among the bots.
-                int neonInGame = 0;
+                    "head", "eyes", "hair", "torso",
+                    "upperArmL", "forearmL", "handL",
+                    "upperArmR", "forearmR", "handR",
+                    "fingerL0", "fingerL1", "fingerL2",
+                    "fingerR0", "fingerR1", "fingerR2",
+                    "thighL", "shinL", "footL",
+                    "thighR", "shinR", "footR", "rifle",
+                };
+                int partsOk = 0;
+                if (cutout != null)
+                    foreach (var pn in needParts)
+                        if (cutout.HasPart(pn)) partsOk++;
+                Check(cutout != null && partsOk == needParts.Length &&
+                      cutout.Bone("neck") != null &&
+                      cutout.Bone("elL") != null &&
+                      cutout.Bone("kneeR") != null,
+                    $"hero picture in gameplay, cut into parts " +
+                    $"({(cutout != null ? cutout.heroName : "none")}, " +
+                    $"{partsOk}/{needParts.Length} parts)");
+                playerAnimTimeAtStart = cutout != null
+                    ? cutout.WalkPhase : -1f;
+                int partRenderers = 0, partTextured = 0, partShaderOk = 0;
                 if (player != null)
                     foreach (var r in player
-                                 .GetComponentsInChildren<Renderer>(true))
-                        if (r.gameObject.name.StartsWith("Neon"))
-                            neonInGame++;
+                                 .GetComponentsInChildren<Renderer>())
+                    {
+                        if (!r.gameObject.name.StartsWith("Part_"))
+                            continue;
+                        partRenderers++;
+                        if (r.sharedMaterial != null &&
+                            r.sharedMaterial.mainTexture != null)
+                            partTextured++;
+                        if (r.sharedMaterial != null &&
+                            r.sharedMaterial.shader != null &&
+                            r.sharedMaterial.shader.name.Contains("NZone"))
+                            partShaderOk++;
+                    }
+                Check(partRenderers == needParts.Length &&
+                      partTextured == partRenderers &&
+                      partShaderOk == partRenderers,
+                    $"cutout parts textured on NZone shader " +
+                    $"({partTextured}/{partRenderers})");
+                Check(cutout != null && cutout.HasPart("rifle") &&
+                      FindDeep(player.transform, "RifleTip") != null,
+                    "rifle part held in hand (muzzle tip present)");
+                Check(player != null &&
+                      FindDeep(player.transform, "BlobShadow") != null &&
+                      FindDeep(player.transform, "HeadHit") != null &&
+                      GameObject.Find("AmbientMotes") != null,
+                    "blob shadow + head hitbox + ambient motes");
+                int botCutouts = 0;
                 bool botIsKosal = false;
-                for (int i = 1; i <= 5; i++)
+                for (int i = 1; i <= 10; i++)
                 {
-                    var bd2 = FindBot(i)?.GetComponentInChildren<
-                        HeroAnimatorDriver>();
-                    if (bd2 != null && bd2.heroName == "Kosal")
+                    var b = FindBot(i);
+                    var bc = b != null
+                        ? b.GetComponentInChildren<CutoutCharacter>()
+                        : null;
+                    if (bc != null && bc.PartCount >= 23) botCutouts++;
+                    if (bc != null && bc.heroName == "Kosal")
                         botIsKosal = true;
                 }
-                Check(driver != null &&
-                      (driver.heroName == "Tongfa" ||
-                       driver.heroName == "Roby" ||
-                       driver.heroName == "Lyfa") &&
-                      !driver.isPlaceholder && botIsKosal,
-                    $"selected hero spawns in-game, Kosal neon is a bot (hero {driver?.heroName}, asset {driver?.assetUsed})");
-                Check(botDrivers == 5,
-                    $"all 5 bots are sculpted heroes ({botDrivers}/5)");
+                Check(cutout != null &&
+                      (cutout.heroName == "Tongfa" ||
+                       cutout.heroName == "Roby" ||
+                       cutout.heroName == "Lyfa" ||
+                       cutout.heroName == "Bot20") && botIsKosal,
+                    $"selected hero picture spawns in-game, Kosal " +
+                    $"is a bot (hero {cutout?.heroName})");
+                Check(botCutouts == 10,
+                    $"all 10 bots are cutout pictures ({botCutouts}/10)");
                 botAnimTimesAtStart = new float[5];
                 for (int i = 1; i <= 5; i++)
                 {
                     var b = FindBot(i);
                     var bd = b != null
-                        ? b.GetComponentInChildren<HeroAnimatorDriver>() : null;
-                    botAnimTimesAtStart[i - 1] = bd != null && bd.animator != null
-                        ? bd.animator.GetCurrentAnimatorStateInfo(0).normalizedTime
-                        : -1f;
+                        ? b.GetComponentInChildren<CutoutCharacter>() : null;
+                    botAnimTimesAtStart[i - 1] = bd != null
+                        ? bd.WalkPhase : -1f;
+                }
+                if (hasGraphics && cutout != null)
+                {
+                    cutout.ForceAimForShot(0f);
+                    cutout.PoseNow();
+                    CaptureTo("/tmp/nzone-gameplay-hero.png");
+                    cutout.ForceAimForShot(1f);
+                    cutout.PoseNow();
+                    CaptureTo("/tmp/nzone-gameplay-aim.png");
+                    cutout.ForceAimForShot(0f);
+                    cutout.ForceSpeedForShot(5.5f);
+                    for (int k = 0; k < 6; k++) { cutout.ForceSpeedForShot(5.5f); cutout.PoseNow(0.09f); }
+                    CaptureTo("/tmp/nzone-gameplay-run.png");
+                    cutout.ForceSpeedForShot(0f);
                 }
                 var sky = GameObject.Find("SkyDome");
                 Check(sky != null && sky.GetComponent<Renderer>() != null &&
@@ -1663,8 +1675,8 @@ public class PlayTestRunner : MonoBehaviour
                     ? player.GetComponentsInChildren<Renderer>().Length : 0;
                 // Base hero <=11; equipped cosmetic shoes add
                 // 3 merged colour-group meshes per shoe (+6).
-                Check(playerRenderers >= 3 && playerRenderers <= 32,
-                    $"sculpted character draw calls bounded ({playerRenderers} renderers)");
+                Check(playerRenderers >= 20 && playerRenderers <= 32,
+                    $"cutout character draw calls bounded ({playerRenderers} renderers)");
                 // Hero outfit identity: every selectable character
                 // has distinct headgear + krama scarf + jacket, and
                 // the new outfit textures ship.
@@ -1938,54 +1950,49 @@ public class PlayTestRunner : MonoBehaviour
                   hud.hpText.text.Contains(pHealth.CurrentHealth.ToString()),
                 $"HUD HP matches player HP ({(hud != null && hud.hpText != null ? hud.hpText.text : "?")})");
 
-            // Sculpted animation is advancing + bots are animated.
-            var pDriver = player != null
-                ? player.GetComponentInChildren<HeroAnimatorDriver>() : null;
-            float animNow = pDriver != null && pDriver.animator != null
-                ? pDriver.animator.GetCurrentAnimatorStateInfo(0).normalizedTime
-                : -1f;
+            // Cutout part animation is advancing + bots animated.
+            var pCutout = player != null
+                ? player.GetComponentInChildren<CutoutCharacter>() : null;
+            float animNow = pCutout != null ? pCutout.WalkPhase : -1f;
             int botsAnimated = 0;
             for (int i = 1; i <= 5; i++)
             {
                 var b = FindBot(i);
                 var bd = b != null
-                    ? b.GetComponentInChildren<HeroAnimatorDriver>() : null;
-                // Animated = speed-driven now, or clip time advanced
-                // since match start (bots may be in a combat stance
-                // at the sampled instant on slow GL frames).
+                    ? b.GetComponentInChildren<CutoutCharacter>() : null;
+                // Animated = speed-driven now, or gait phase
+                // advanced since match start (bots may be in a
+                // combat stance at the sampled instant).
                 if (bd != null && (bd.CurrentSpeed > 0.3f ||
-                    (botAnimTimesAtStart != null && bd.animator != null &&
-                     bd.animator.GetCurrentAnimatorStateInfo(0).normalizedTime >
-                     botAnimTimesAtStart[i - 1] + 0.5f))) botsAnimated++;
+                    (botAnimTimesAtStart != null &&
+                     bd.WalkPhase > botAnimTimesAtStart[i - 1] + 0.5f)))
+                    botsAnimated++;
             }
             Check(animNow > playerAnimTimeAtStart && botsAnimated >= 3,
-                $"hero animation advancing ({playerAnimTimeAtStart:0.00} -> {animNow:0.00}), " +
+                $"hero part animation advancing ({playerAnimTimeAtStart:0.00} -> {animNow:0.00}), " +
                 $"bots speed-animated ({botsAnimated}/5)");
 
             // Weapon switching drives the hand-rifle visual + HUD name.
             var weapon0 = player != null ? player.GetComponent<WeaponSystem>() : null;
-            if (weapon0 != null && pDriver != null && pDriver.rifle != null)
+            if (weapon0 != null && pCutout != null && pCutout.HasPart("rifle"))
             {
                 weapon0.Equip(WeaponType.Sniper);
-                float sniperLen = pDriver.rifle.transform.localScale.z;
                 var sniperHeld = weapon0.CurrentHeldVisualType;
+                bool cutoutSniper = pCutout.CurrentWeapon == WeaponType.Sniper;
                 weapon0.Equip(WeaponType.Pistol);
                 var pistolHeld = weapon0.CurrentHeldVisualType;
                 weapon0.Equip(WeaponType.AR);
-                float arLen = pDriver.rifle.transform.localScale.z;
-                Check(pDriver.CurrentWeapon == WeaponType.AR &&
-                      sniperLen > arLen &&
+                Check(pCutout.CurrentWeapon == WeaponType.AR && cutoutSniper &&
                       hud != null && hud.weaponLabel != null &&
                       hud.weaponLabel.sprite != null,
-                    $"weapon switching visual + HUD name (sniper {sniperLen:0.00} > AR {arLen:0.00})");
+                    "weapon switching tracked by cutout hero + HUD name");
                 Check(sniperHeld == HeldVisualType.Marksman &&
                       pistolHeld == HeldVisualType.Pistol &&
                       weapon0.CurrentHeldVisualType == HeldVisualType.Rifle &&
-                      pDriver.HeldVisualCalibrated &&
-                      pDriver.HeldVisualVisible,
-                    $"held weapon model matches equipped (sniper {sniperHeld}, pistol {pistolHeld}, AR {weapon0.CurrentHeldVisualType}, calibrated {pDriver.HeldVisualCalibrated})");
+                      pCutout.MuzzleWorld != Vector3.zero,
+                    $"held weapon class matches equipped (sniper {sniperHeld}, pistol {pistolHeld}, AR {weapon0.CurrentHeldVisualType}, rifle part muzzle present)");
             }
-            else Check(false, "weapon/driver present for switching test");
+            else Check(false, "weapon/cutout present for switching test");
 
             // Ten weapons (Lyly: +5 realistic guns): every weapon
             // equips, shows its Khmer HUD name, fires (ammo drops),
@@ -2049,29 +2056,20 @@ public class PlayTestRunner : MonoBehaviour
                 foreach (var type in longToShort)
                 {
                     weapon0.Equip(type);
-                    var held = FindDeep(player.transform,
-                        "Held_" + type);
-                    if (held != null && held.gameObject.activeSelf &&
-                        pDriver != null &&
-                        pDriver.CurrentWeapon == type)
+                    if (pCutout != null && pCutout.HasPart("rifle") &&
+                        pCutout.CurrentWeapon == type)
                         heldModelsOk++;
                 }
                 Check(lengthOrder && heldModelsOk == 10,
-                    $"gun lengths long->short held+loot, 10 held " +
-                    $"models map to weapons ({heldModelsOk}/10, " +
+                    $"gun lengths long->short held+loot, cutout hero " +
+                    $"tracks all 10 weapons ({heldModelsOk}/10, " +
                     $"sniper {HeldWeaponBuilder.LengthFor(WeaponType.Sniper):0.00}m " +
                     $"pistol {HeldWeaponBuilder.LengthFor(WeaponType.Pistol):0.00}m)");
-                // Gun skin: nothing equipped in the shop test, so
-                // the player (Kosal) keeps his neon signature.
-                Check(pDriver != null &&
-                      (PlayerProfile.Equipped("gun") == ""
-                          ? pDriver.HeldSkinId ==
-                                (pDriver.heroName == "Kosal"
-                                    ? "gun_neon" : "gun_default")
-                          : pDriver.HeldSkinId ==
-                                PlayerProfile.Equipped("gun")),
-                    $"held gun skin follows shop equip " +
-                    $"({pDriver?.HeldSkinId}, hero {pDriver?.heroName})");
+                // Hero picture atlas ships for the selected hero.
+                Check(pCutout != null &&
+                      Resources.Load<Texture2D>(
+                          "Cutouts/" + pCutout.heroName) != null,
+                    $"hero cutout atlas present (hero {pCutout?.heroName})");
                 weapon0.Equip(WeaponType.AR);
             }
             else Check(false, "weapon present for 10-weapon test");
@@ -2109,12 +2107,12 @@ public class PlayTestRunner : MonoBehaviour
                     $"shooting works, ammo {before} -> {weapon.AmmoInMag}");
                 // v1.4.0 weapon feel: pooled muzzle flash / tracer /
                 // impact spawned by the shot, reload pose engages.
-                var pDriverFx = player.GetComponentInChildren<HeroAnimatorDriver>();
-                if (pDriverFx != null) pDriverFx.OnReload(0.6f);
+                var pCutoutFx = player.GetComponentInChildren<CutoutCharacter>();
+                if (pCutoutFx != null) pCutoutFx.OnReload(0.6f);
                 Check(WeaponFx.MuzzleFlashesSpawned > 0 &&
                       WeaponFx.TracersSpawned > 0 &&
                       WeaponFx.ActiveTracers > 0 &&
-                      pDriverFx != null && pDriverFx.IsReloadPosing,
+                      pCutoutFx != null && pCutoutFx.IsReloadPosing,
                     $"weapon FX travelling tracer active (flash {WeaponFx.MuzzleFlashesSpawned}, tracer {WeaponFx.TracersSpawned}, active {WeaponFx.ActiveTracers}) + reload pose");
                 Check(pHealth != null && !pHealth.IsDead,
                     "player did not shoot themselves");
@@ -2620,20 +2618,17 @@ public class PlayTestRunner : MonoBehaviour
             }
             // Movement research: real prone pose applied (not a
             // plank): pose amount full, head low above ground.
-            var driverS = playerS != null
-                ? playerS.GetComponentInChildren<HeroAnimatorDriver>()
+            var cutoutS = playerS != null
+                ? playerS.GetComponentInChildren<CutoutCharacter>()
                 : null;
-            float proneHeadH = driverS != null &&
-                driverS.headBone != null && playerS != null
-                ? driverS.headBone.position.y -
-                  playerS.transform.position.y : 99f;
-            Check(driverS != null && driverS.PronePoseAmount > 0.75f &&
+            var neckS = cutoutS != null ? cutoutS.Bone("neck") : null;
+            float proneHeadH = neckS != null && playerS != null
+                ? neckS.position.y - playerS.transform.position.y
+                : 99f;
+            Check(cutoutS != null && cutoutS.PronePoseAmount > 0.75f &&
                   proneHeadH < 0.85f && proneHeadH > -1.4f,
-                $"prone pose layer + low head (pose {(driverS != null ? driverS.PronePoseAmount : 0f):0.00}, headH {proneHeadH:0.00} m, " +
-                $"playerY {(playerS != null ? playerS.transform.position.y : -99f):0.00}, " +
-                $"driverY {(driverS != null ? driverS.transform.position.y : -99f):0.00}, " +
-                $"headY {(driverS != null && driverS.headBone != null ? driverS.headBone.position.y : -99f):0.00}, " +
-                $"hero {(driverS != null ? driverS.heroName : "?")})");
+                $"cutout prone pose + low head (pose {(cutoutS != null ? cutoutS.PronePoseAmount : 0f):0.00}, headH {proneHeadH:0.00} m, " +
+                $"hero {(cutoutS != null ? cutoutS.heroName : "?")})");
             // Bot lethality balance (Lyly: don't die too fast):
             // simulated AR time-to-kill on the player at 15 m.
             float BotTtk(int skill, float dist)
@@ -2710,7 +2705,7 @@ public class PlayTestRunner : MonoBehaviour
             // Prone amount decays over ~0.85 s (research timing),
             // so right after toggling to Stand it must be
             // falling, not stuck at full.
-            Check(driverS != null && pcS != null &&
+            Check(cutoutS != null && pcS != null &&
                   pcS.Stance == PlayerStance.Stand &&
                   pcS.ProneAmount <= 1f && pcS.CrouchAmount <= 1f,
                 $"stance transition prone->crouch->stand accepted (proneAmt {(pcS != null ? pcS.ProneAmount : 0f):0.00}, crouchAmt {(pcS != null ? pcS.CrouchAmount : 0f):0.00})");
@@ -2849,31 +2844,23 @@ public class PlayTestRunner : MonoBehaviour
             Check(MobileControls.AutoRunActive && pcA != null &&
                   pcA.CurrentSpeed > 6f && dist > 10f,
                 $"auto-run tap: sustained sprint hands-free >2s (speed {(pcA != null ? pcA.CurrentSpeed : 0f):0.0} m/s, dist {dist:0.0} m)");
-            var gaitDriver = playerA2 != null
-                ? playerA2.GetComponentInChildren<HeroAnimatorDriver>()
+            var gaitCutout = playerA2 != null
+                ? playerA2.GetComponentInChildren<CutoutCharacter>()
                 : null;
-            Check(gaitDriver != null &&
-                  gaitDriver.GaitStepLength > 1.65f &&
-                  gaitDriver.GaitCadence > 3.3f &&
-                  gaitDriver.GaitCadence < 4.5f &&
-                  gaitDriver.GaitStanceFootSpeed < 2.2f &&
-                  gaitDriver.GaitMaxKneeFlexion > 75f &&
-                  gaitDriver.LeftFootForward *
-                      gaitDriver.RightFootForward <= 0.01f,
-                $"run leg gait: step/cadence/knee/planted stance foot " +
-                $"(step {(gaitDriver != null ? gaitDriver.GaitStepLength : -1f):0.00} m, " +
-                $"cadence {(gaitDriver != null ? gaitDriver.GaitCadence : -1f):0.00}/s, " +
-                $"stanceFoot {(gaitDriver != null ? gaitDriver.GaitStanceFootSpeed : -1f):0.00} m/s, " +
-                $"knee {(gaitDriver != null ? gaitDriver.GaitMaxKneeFlexion : -1f):0} deg, " +
-                $"weight {(gaitDriver != null ? gaitDriver.GaitWeight : -1f):0.00}, " +
-                $"amp {(gaitDriver != null ? gaitDriver.GaitAmp : -1f):0.00}, " +
-                $"frac {(gaitDriver != null ? gaitDriver.GaitStanceFrac : -1f):0.00}, " +
-                $"fwdL {(gaitDriver != null ? gaitDriver.LeftFootForward : -1f):0.00}, " +
-                $"fwdR {(gaitDriver != null ? gaitDriver.RightFootForward : -1f):0.00}, " +
-                $"phase {(gaitDriver != null ? gaitDriver.GaitPhaseNormalized : -1f):0.00}, " +
-                $"dt {Time.deltaTime:0.000}, " +
-                $"footL {(gaitDriver != null && gaitDriver.footLBone != null ? gaitDriver.footLBone.position.ToString() : "?")}, " +
-                $"driverPos {(gaitDriver != null ? gaitDriver.transform.position.ToString() : "?")})");
+            Check(gaitCutout != null &&
+                  gaitCutout.GaitStepLength > 1.2f &&
+                  gaitCutout.GaitCadence > 2.6f &&
+                  gaitCutout.GaitCadence < 4.5f &&
+                  gaitCutout.GaitMaxShinBend > 14f &&
+                  gaitCutout.LeftFootForward *
+                      gaitCutout.RightFootForward <= 0.01f,
+                $"run leg gait (cutout parts): step/cadence/shin-bend/" +
+                $"alternating feet " +
+                $"(step {(gaitCutout != null ? gaitCutout.GaitStepLength : -1f):0.00} m, " +
+                $"cadence {(gaitCutout != null ? gaitCutout.GaitCadence : -1f):0.00}/s, " +
+                $"shinBend {(gaitCutout != null ? gaitCutout.GaitMaxShinBend : -1f):0} deg, " +
+                $"fwdL {(gaitCutout != null ? gaitCutout.LeftFootForward : -1f):0.00}, " +
+                $"fwdR {(gaitCutout != null ? gaitCutout.RightFootForward : -1f):0.00})");
             if (hasGraphics)
                 ScreenCapture.CaptureScreenshot(
                     "/tmp/nzone-autorun.png");
@@ -3243,16 +3230,15 @@ public class PlayTestRunner : MonoBehaviour
             else if (touchStep == 10)
             {
                 // Sprinting, not firing: carry pose engaged.
-                var driverR = playerT != null
+                var cutoutR = playerT != null
                     ? playerT.GetComponentInChildren<
-                        HeroAnimatorDriver>() : null;
+                        CutoutCharacter>() : null;
                 Check(pcT != null && pcT.IsRunning &&
                       pcT.CurrentSpeed > 6.2f &&
-                      driverR != null && driverR.CarryAmount > 0.45f,
+                      cutoutR != null && cutoutR.CarryAmount > 0.45f,
                     $"sprint carry pose while running, not firing " +
                     $"(speed {(pcT != null ? pcT.CurrentSpeed : -1f):0.0} m/s, " +
-                    $"carry {(driverR != null ? driverR.CarryAmount : -1f):0.00} " +
-                    $"[{(driverR != null ? driverR.CarryDebug : "?")}])");
+                    $"carry {(cutoutR != null ? cutoutR.CarryAmount : -1f):0.00})");
                 if (hasGraphics)
                     ScreenCapture.CaptureScreenshot(
                         "/tmp/nzone-sprint-carry.png");
@@ -3272,12 +3258,9 @@ public class PlayTestRunner : MonoBehaviour
                 // Firing at full sprint: speed maintained (no
                 // forced stop/slow), ammo spent, spread widened,
                 // carry dropped back to aim pose.
-                var driverR = playerT != null
+                var cutoutR = playerT != null
                     ? playerT.GetComponentInChildren<
-                        HeroAnimatorDriver>() : null;
-                int driverCount = playerT != null
-                    ? playerT.GetComponentsInChildren<
-                        HeroAnimatorDriver>(true).Length : -1;
+                        CutoutCharacter>() : null;
                 Check(pcT != null && pcT.IsRunning &&
                       pcT.CurrentSpeed > 6.2f &&
                       weaponT != null &&
@@ -3285,21 +3268,14 @@ public class PlayTestRunner : MonoBehaviour
                       pcT.SpreadMultiplier > runSpreadStand * 1.7f &&
                       HUD.Instance != null &&
                       HUD.Instance.CrosshairGap > 22f &&
-                      driverR != null && driverR.CarryAmount < 0.25f,
+                      cutoutR != null && cutoutR.CarryAmount < 0.25f &&
+                      cutoutR.AimAmount > 0.4f,
                     $"run-and-shoot: sprint maintained while firing " +
                     $"(speed {(pcT != null ? pcT.CurrentSpeed : -1f):0.0} m/s, " +
                     $"ammo {runAmmoStart} -> {(weaponT != null ? weaponT.AmmoInMag : -1)}, " +
                     $"spread x{(pcT != null ? pcT.SpreadMultiplier : -1f):0.00} vs stand x{runSpreadStand:0.00}, " +
-                    $"running {(pcT != null && pcT.IsRunning ? 1 : 0)}, " +
-                    $"gap {(HUD.Instance != null ? HUD.Instance.CrosshairGap : -1f):0}, " +
-                    $"carry {(driverR != null ? driverR.CarryAmount : -1f):0.00} " +
-                    $"drivers{driverCount} calls{HeroAnimatorDriver.FiringHeldTrueCalls} " +
-                    $"pcs{FindObjectsOfType<PlayerController>().Length} " +
-                    $"fireHeld{(MobileControls.FireHeld ? 1 : 0)} " +
-                    $"weaps{FindObjectsOfType<WeaponSystem>().Length} " +
-                    $"pcDrv{(pcT != null ? pcT.HeroDriverId : -1)} " +
-                    $"testDrv{(driverR != null ? driverR.GetInstanceID() : -1)} " +
-                    $"[{(driverR != null ? driverR.CarryDebug : "?")}])");
+                    $"carry {(cutoutR != null ? cutoutR.CarryAmount : -1f):0.00}, " +
+                    $"aim {(cutoutR != null ? cutoutR.AimAmount : -1f):0.00})");
                 if (hasGraphics)
                     ScreenCapture.CaptureScreenshot(
                         "/tmp/nzone-run-shoot.png");
@@ -3327,6 +3303,8 @@ public class PlayTestRunner : MonoBehaviour
                     botK.GetComponentsInChildren<Collider>(true))
                     col.enabled = true;
                 botK.GetComponentInChildren<HeroAnimatorDriver>()
+                    ?.OnRevive();
+                botK.GetComponentInChildren<CutoutCharacter>()
                     ?.OnRevive();
                 playerK.transform.position = new Vector3(0f, 1f, -58f);
                 playerK.transform.rotation = Quaternion.identity;
@@ -3376,15 +3354,16 @@ public class PlayTestRunner : MonoBehaviour
             var playerK = GameObject.Find("Player");
             var pcK = playerK != null
                 ? playerK.GetComponent<PlayerController>() : null;
-            var driverK = playerK != null
-                ? playerK.GetComponentInChildren<HeroAnimatorDriver>()
+            var cutoutK = playerK != null
+                ? playerK.GetComponentInChildren<CutoutCharacter>()
                 : null;
             var mobileK = FindObjectOfType<MobileControls>();
             Check(playerK != null && playerK.transform.position.x > 1f &&
                   pcK != null && !pcK.IsRunning &&
-                  driverK != null &&
-                  Mathf.Abs(driverK.ModelYawOffset) > 30f,
-                $"side stick travels sideways, model faces travel, no sprint (x {(playerK != null ? playerK.transform.position.x : 0f):0.0}, yawOffset {(driverK != null ? driverK.ModelYawOffset : 0f):0} deg)");
+                  cutoutK != null && cutoutK.CurrentSpeed > 0.5f,
+                $"side stick travels sideways, cutout hero gait " +
+                $"follows, no sprint (x {(playerK != null ? playerK.transform.position.x : 0f):0.0}, " +
+                $"puppetSpeed {(cutoutK != null ? cutoutK.CurrentSpeed : -1f):0.0} m/s)");
             mobileK?.SetStick(Vector2.zero);
             // Reset for the kill shots.
             if (playerK != null)
@@ -3438,6 +3417,8 @@ public class PlayTestRunner : MonoBehaviour
                         bot4.GetComponentsInChildren<Collider>(true))
                         col.enabled = true;
                     bot4.GetComponentInChildren<HeroAnimatorDriver>()
+                        ?.OnRevive();
+                    bot4.GetComponentInChildren<CutoutCharacter>()
                         ?.OnRevive();
                     bot4.transform.position = new Vector3(0f, 1f, -48f);
                     bot4.transform.rotation =
@@ -3521,6 +3502,8 @@ public class PlayTestRunner : MonoBehaviour
                         b.GetComponentsInChildren<Collider>(true))
                         col.enabled = true;
                     b.GetComponentInChildren<HeroAnimatorDriver>()
+                        ?.OnRevive();
+                    b.GetComponentInChildren<CutoutCharacter>()
                         ?.OnRevive();
                 }
                 GameObject.Find("Player")?.GetComponent<Health>()

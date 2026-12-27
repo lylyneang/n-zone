@@ -1,0 +1,53 @@
+name: Playtest Linux
+on: workflow_dispatch
+jobs:
+  playtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+      - name: Add 16 GB swap (IL2CPP OOM fix)
+        run: |
+          sudo fallocate -l 16G /swapfile2
+          sudo chmod 600 /swapfile2
+          sudo mkswap /swapfile2
+          sudo swapon /swapfile2
+          free -h
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.62f1
+          buildMethod: BuildLinuxTestPlayer.Build
+      - name: Run playtest player under Xvfb
+        run: |
+          ls -la build-test/ || ls -la
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          chmod +x build-test/NZoneTest
+          timeout 1200 xvfb-run -a -s "-screen 0 1280x720x24" \
+            ./build-test/NZoneTest -playtest \
+            -screen-width 1280 -screen-height 720 \
+            -logFile /tmp/player-test.log || true
+          grep -E "PLAYTEST (PASS|FAIL|OK)" /tmp/player-test.log | tail -5
+          grep -c "PLAYTEST OK" /tmp/player-test.log || true
+          grep "FAIL:" /tmp/player-test.log || echo "no FAIL lines"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playtest-evidence
+          path: |
+            /tmp/player-test.log
+            /tmp/nzone-*.png
+          if-no-files-found: warn
