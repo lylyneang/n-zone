@@ -133,6 +133,11 @@ public class PlayTestRunner : MonoBehaviour
         var tex = new Texture2D(960, 540, TextureFormat.RGB24, false);
         tex.ReadPixels(new Rect(0, 0, 960, 540), 0, 0);
         tex.Apply();
+        // GitHub runner has no /home/hatch/workspace: create the
+        // directory first, else DirectoryNotFoundException aborts
+        // Update() before the phase advances and playtest loops.
+        try { Directory.CreateDirectory(Path.GetDirectoryName(path)); }
+        catch { }
         File.WriteAllBytes(path, tex.EncodeToPNG());
         cam.targetTexture = prevTarget;
         RenderTexture.active = prevActive;
@@ -170,6 +175,11 @@ public class PlayTestRunner : MonoBehaviour
         var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
         tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
         tex.Apply();
+        // GitHub runner has no /home/hatch/workspace: create the
+        // directory first, else DirectoryNotFoundException aborts
+        // Update() before the phase advances and playtest loops.
+        try { Directory.CreateDirectory(Path.GetDirectoryName(path)); }
+        catch { }
         File.WriteAllBytes(path, tex.EncodeToPNG());
         cam.targetTexture = prevTarget;
         cam.aspect = prevAspect;
