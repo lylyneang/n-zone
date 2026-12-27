@@ -32,16 +32,22 @@ jobs:
           unityVersion: 2022.3.62f1
           buildMethod: BuildLinuxTestPlayer.Build
       - name: Run playtest player under Xvfb
-        timeout-minutes: 12
+        timeout-minutes: 16
         run: |
           ls -la build-test/ || ls -la
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
           chmod +x build-test/NZoneTest || true
-          timeout --kill-after=30s 600 xvfb-run -a -s "-screen 0 1280x720x24" \
+          # Own session + output to file: killing xvfb-run alone
+          # leaves an orphan Unity holding the step pipe open,
+          # which hung the step past every timeout (2026-12-27).
+          setsid timeout -s KILL 540 xvfb-run -a -s "-screen 0 1280x720x24" \
             ./build-test/NZoneTest -playtest \
             -screen-width 1280 -screen-height 720 \
-            -logFile /tmp/player-test.log || true
+            -logFile /tmp/player-test.log > /tmp/player-stdout.log 2>&1 || true
+          pkill -9 -f NZoneTest || true
+          sleep 2
+          ls -la /tmp/nzone-*.png || true
           grep -E "PLAYTEST (PASS|FAIL|OK)" /tmp/player-test.log | tail -5 || true
           grep -c "PLAYTEST OK" /tmp/player-test.log || true
           grep "FAIL:" /tmp/player-test.log || echo "no FAIL lines"
