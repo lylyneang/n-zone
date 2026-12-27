@@ -132,11 +132,11 @@ public class PlayerController : MonoBehaviour
     // 3.2 m hip (hero ~45% of screen height), sprint pull-back
     // included in the playtest framing bounds.
     public static readonly Vector3 HipCamOffset =
-        new Vector3(0.55f, 1.25f, -3.2f);
+        new Vector3(0.50f, 1.20f, -2.6f);
     public static readonly Vector3 CrouchCamOffset =
-        new Vector3(0.55f, 0.95f, -3.0f);
+        new Vector3(0.50f, 0.90f, -2.45f);
     public static readonly Vector3 ProneCamOffset =
-        new Vector3(0.50f, 0.50f, -2.8f);
+        new Vector3(0.45f, 0.48f, -2.3f);
     public const float DefaultPitch = 6f; // slight look-down at spawn
 
     CharacterController controller;
@@ -343,8 +343,8 @@ public class PlayerController : MonoBehaviour
             if (AdsAmount > 0.01f && weapon != null &&
                 weapon.Current != null)
             {
-                camTarget = Vector3.Lerp(camTarget, new Vector3(0.75f,
-                    camTarget.y - 0.35f, -2.6f), adsEase);
+                camTarget = Vector3.Lerp(camTarget, new Vector3(0.65f,
+                    camTarget.y - 0.30f, -2.15f), adsEase);
                 fovTarget = Mathf.Lerp(63f, AdsFov, adsEase);
             }
             // Sprint speed cue (research H): +4 FOV and 0.35 m
@@ -353,7 +353,7 @@ public class PlayerController : MonoBehaviour
             sprintCamAmt = Mathf.MoveTowards(sprintCamAmt,
                 IsRunning && AdsAmount < 0.1f ? 1f : 0f,
                 Time.deltaTime / 0.35f);
-            camTarget.z -= 0.50f * sprintCamAmt;
+            camTarget.z -= 0.30f * sprintCamAmt;
             camTarget.y += 0.12f * sprintCamAmt;
             fovTarget += 4f * sprintCamAmt * (1f - AdsAmount);
             float k = 1f - Mathf.Exp(-10f * Time.deltaTime);
