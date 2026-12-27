@@ -2910,9 +2910,9 @@ public class PlayTestRunner : MonoBehaviour
             Vector3 camLocal = camF != null && playerA2 != null
                 ? playerA2.transform.InverseTransformPoint(
                       camF.transform.position) : Vector3.zero;
-            Check(camLocal.z < -3.4f && camLocal.z > -5.2f &&
-                  camLocal.x > 0.3f && camLocal.x < 1.1f &&
-                  camLocal.y > 0.9f && camLocal.y < 2.0f,
+            Check(camLocal.z < -2.6f && camLocal.z > -4.2f &&
+                  camLocal.x > 0.25f && camLocal.x < 0.95f &&
+                  camLocal.y > 0.8f && camLocal.y < 1.9f,
                 $"camera over-shoulder framing (local {camLocal})");
             if (hasGraphics)
                 ScreenCapture.CaptureScreenshot(

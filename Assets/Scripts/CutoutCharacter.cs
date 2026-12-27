@@ -108,7 +108,7 @@ public class CutoutCharacter : MonoBehaviour
         height = Mathf.Max(1.4f, data.height);
         // Bot pictures are narrower crops than hero pictures; widen
         // a little so bots do not look like stilts next to the hero.
-        float widthScale = IsHeroName(heroName) ? 1.14f : 1.30f;
+        float widthScale = IsHeroName(heroName) ? 1.24f : 1.38f;
         mat = MaterialFor(heroName, tex);
 
         billboard = new GameObject("Billboard").transform;
@@ -313,7 +313,11 @@ public class CutoutCharacter : MonoBehaviour
     // before the next LateUpdate).
     public void PoseNow(float dt = 0.016f) => Pose(dt);
 
-    void LateUpdate() => Pose(Mathf.Min(Time.deltaTime, 0.05f));
+    void LateUpdate() => Pose(Mathf.Clamp(Time.deltaTime, 0f, 0.25f));
+    // NOTE: dt must be the REAL frame time. Clamping to 0.05 s made
+    // rawSpeed = delta/dt explode at low CI/phone fps (7.6 m/s sprint
+    // read as >12 m/s), driveAmt hit 1 and the gait switched off —
+    // playtest gait step/cadence read 0 while sprinting.
 
     void Pose(float dt)
     {
@@ -536,7 +540,8 @@ public class CutoutCharacter : MonoBehaviour
 
         // Hit flash on the shared per-character material.
         if (mat != null && mat.HasProperty("_Color"))
-            mat.SetColor("_Color", Color.Lerp(Color.white,
+            mat.SetColor("_Color", Color.Lerp(
+                new Color(1.22f, 1.22f, 1.22f, 1f),
                 new Color(1.6f, 0.45f, 0.4f, 1f), hitFlinch * 0.8f));
     }
 

@@ -127,12 +127,16 @@ public class PlayerController : MonoBehaviour
     // lower, offset right so the hero stands left of the crosshair
     // and fills ~40% of screen height. Root sits 1 m up, so world
     // camera height is offset.y + 1.
+    // Neang 2026-12-27 again: hero still small/dark on his phone
+    // ("រូបភាពមនុស្សដាក់ទំហំ អោយមើលឃើញច្បាស់") — closer still:
+    // 3.2 m hip (hero ~45% of screen height), sprint pull-back
+    // included in the playtest framing bounds.
     public static readonly Vector3 HipCamOffset =
-        new Vector3(0.65f, 1.35f, -4.0f);
+        new Vector3(0.55f, 1.25f, -3.2f);
     public static readonly Vector3 CrouchCamOffset =
-        new Vector3(0.65f, 1.05f, -3.7f);
+        new Vector3(0.55f, 0.95f, -3.0f);
     public static readonly Vector3 ProneCamOffset =
-        new Vector3(0.60f, 0.55f, -3.4f);
+        new Vector3(0.50f, 0.50f, -2.8f);
     public const float DefaultPitch = 6f; // slight look-down at spawn
 
     CharacterController controller;
@@ -271,6 +275,15 @@ public class PlayerController : MonoBehaviour
             heroDriver.SetAirborne(controller != null &&
                                    !controller.isGrounded);
         }
+        // Firing state must update even when the visible model is
+        // the cutout picture (heroDriver null): lastFireTime used
+        // to update only inside the heroDriver block below, so the
+        // cutout never aimed while firing (playtest run-and-shoot
+        // aim 0.00, carry stuck 1.00).
+        bool firingHeld = (desktopInput &&
+                           Input.GetButton("Fire1")) ||
+                          MobileControls.FireHeld;
+        if (firingHeld) lastFireTime = Time.time;
         var cutout = GetComponentInChildren<CutoutCharacter>();
         if (cutout != null)
         {
@@ -279,7 +292,7 @@ public class PlayerController : MonoBehaviour
             cutout.SetAds(AdsAmount);
             cutout.SetAirborne(controller != null &&
                                !controller.isGrounded);
-            cutout.SetFiringHeld(
+            cutout.SetFiringHeld(firingHeld ||
                 Time.time - lastFireTime < 0.45f);
         }
         if (fallbackAnim == null && heroDriver == null)
@@ -372,9 +385,6 @@ public class PlayerController : MonoBehaviour
         bool shiftHeld = desktopInput &&
             (Input.GetKey(KeyCode.LeftShift) ||
              Input.GetKey(KeyCode.RightShift));
-        bool firingHeld = (desktopInput &&
-                           Input.GetButton("Fire1")) ||
-                          MobileControls.FireHeld;
         // Run intent: joystick outer ring (same threshold as the
         // RUN ring/label) or Shift. Hysteresis on the ring so the
         // state does not flicker at the edge; speed itself is a
@@ -472,7 +482,6 @@ public class PlayerController : MonoBehaviour
         // away shooting); strafe turns part-way, run turns fully.
         if (heroDriver != null)
         {
-            if (firingHeld) lastFireTime = Time.time;
             // Sprint carry pose drops the instant FIRE is held
             // (and stays down briefly after the last shot).
             heroDriver.SetFiringHeld(firingHeld ||
