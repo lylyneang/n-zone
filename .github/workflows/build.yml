@@ -1,5 +1,7 @@
 name: Build Android
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,3 +38,14 @@ jobs:
         with:
           name: game-apk
           path: build/Android
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la build/Android/
+          APK=$(find build/Android -name '*.apk' | head -1)
+          echo "APK=$APK"
+          cp "$APK" NZone.apk
+          gh release create "build-${{ github.run_id }}" NZone.apk \
+            --title "N Zone build ${{ github.run_id }}" \
+            --notes "Loading roster 10 bots + selected hero; hero/bot cutout animation in gameplay."
