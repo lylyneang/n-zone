@@ -2861,6 +2861,17 @@ public class PlayTestRunner : MonoBehaviour
                 $"shinBend {(gaitCutout != null ? gaitCutout.GaitMaxShinBend : -1f):0} deg, " +
                 $"fwdL {(gaitCutout != null ? gaitCutout.LeftFootForward : -1f):0.00}, " +
                 $"fwdR {(gaitCutout != null ? gaitCutout.RightFootForward : -1f):0.00})");
+            // Camera framing (Neang 2026-12-27): over-shoulder,
+            // close — hero big, left of crosshair. Sprint pull-back
+            // included, so z is a little beyond the 4.0 m hip offset.
+            var camF = Camera.main;
+            Vector3 camLocal = camF != null && playerA2 != null
+                ? playerA2.transform.InverseTransformPoint(
+                      camF.transform.position) : Vector3.zero;
+            Check(camLocal.z < -3.4f && camLocal.z > -5.2f &&
+                  camLocal.x > 0.3f && camLocal.x < 1.1f &&
+                  camLocal.y > 0.9f && camLocal.y < 2.0f,
+                $"camera over-shoulder framing (local {camLocal})");
             if (hasGraphics)
                 ScreenCapture.CaptureScreenshot(
                     "/tmp/nzone-autorun.png");

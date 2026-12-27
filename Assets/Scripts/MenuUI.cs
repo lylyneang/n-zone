@@ -5835,8 +5835,10 @@ public class MenuUI : MonoBehaviour
         var cam = Camera.main;
         if (cam != null)
         {
-            cam.transform.localPosition = new Vector3(0f, 2.6f, -6.5f);
-            cam.transform.localRotation = Quaternion.identity;
+            cam.transform.localPosition =
+                PlayerController.HipCamOffset;
+            cam.transform.localRotation = Quaternion.Euler(
+                PlayerController.DefaultPitch, 0f, 0f);
             cam.backgroundColor = new Color(0.74f, 0.85f, 0.92f, 1f);
         }
     }

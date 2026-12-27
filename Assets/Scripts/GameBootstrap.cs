@@ -190,8 +190,9 @@ public class GameBootstrap : MonoBehaviour
         cam.allowMSAA = false;
         cam.useOcclusionCulling = false;
         cam.transform.SetParent(player.transform, false);
-        cam.transform.localPosition = new Vector3(0f, 2.6f, -6.5f);
-        cam.transform.localRotation = Quaternion.identity;
+        cam.transform.localPosition = PlayerController.HipCamOffset;
+        cam.transform.localRotation = Quaternion.Euler(
+            PlayerController.DefaultPitch, 0f, 0f);
     }
 
     // Called by the menu Play button. Builds everything the match

@@ -121,10 +121,24 @@ public class PlayerController : MonoBehaviour
     float sprintCamAmt; // smoothed sprint FOV/pull-back amount
     float lastFireTime = -10f;
 
+    // Camera framing (Neang 2026-12-27 screenshot: character tiny
+    // in the centre, camera too far/high — "ប្លង់កាមេរា ដាក់អោយត្រូវ").
+    // Over-shoulder hip view like Free Fire: 4.0 m behind (was 6.5),
+    // lower, offset right so the hero stands left of the crosshair
+    // and fills ~40% of screen height. Root sits 1 m up, so world
+    // camera height is offset.y + 1.
+    public static readonly Vector3 HipCamOffset =
+        new Vector3(0.65f, 1.35f, -4.0f);
+    public static readonly Vector3 CrouchCamOffset =
+        new Vector3(0.65f, 1.05f, -3.7f);
+    public static readonly Vector3 ProneCamOffset =
+        new Vector3(0.60f, 0.55f, -3.4f);
+    public const float DefaultPitch = 6f; // slight look-down at spawn
+
     CharacterController controller;
     Health health;
     Camera cam;
-    float pitch;
+    float pitch = DefaultPitch;
     Vector3 velocity;
     Vector3 lastPos;
     float strideAccum;
@@ -200,7 +214,7 @@ public class PlayerController : MonoBehaviour
                 float k2 = 1f - Mathf.Exp(-6f * Time.deltaTime);
                 cam.transform.localPosition = Vector3.Lerp(
                     cam.transform.localPosition,
-                    new Vector3(0f, 3.6f, -9.5f), k2);
+                    new Vector3(0f, 2.4f, -8.5f), k2);
                 cam.transform.localEulerAngles =
                     new Vector3(10f, 0f, 0f);
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView,
@@ -305,19 +319,19 @@ public class PlayerController : MonoBehaviour
             cam.transform.localEulerAngles = new Vector3(pitch, 0f, 0f);
             // Camera drops with stance and pushes in on snap;
             // FOV zoom is per weapon (scope for DMR/sniper).
-            Vector3 camTarget = new Vector3(0f, 2.6f, -6.5f);
+            Vector3 camTarget = HipCamOffset;
             camTarget = Vector3.Lerp(camTarget,
-                new Vector3(0f, 1.95f, -5.7f), CrouchAmount);
+                CrouchCamOffset, CrouchAmount);
             camTarget = Vector3.Lerp(camTarget,
-                new Vector3(0f, 1.25f, -5.3f), ProneAmount);
+                ProneCamOffset, ProneAmount);
             float fovTarget = 63f;
             float adsEase = AdsAmount * AdsAmount *
                             (3f - 2f * AdsAmount);
             if (AdsAmount > 0.01f && weapon != null &&
                 weapon.Current != null)
             {
-                camTarget = Vector3.Lerp(camTarget, new Vector3(0.55f,
-                    camTarget.y - 0.55f, -3.1f), adsEase);
+                camTarget = Vector3.Lerp(camTarget, new Vector3(0.75f,
+                    camTarget.y - 0.35f, -2.6f), adsEase);
                 fovTarget = Mathf.Lerp(63f, AdsFov, adsEase);
             }
             // Sprint speed cue (research H): +4 FOV and 0.35 m
@@ -326,8 +340,8 @@ public class PlayerController : MonoBehaviour
             sprintCamAmt = Mathf.MoveTowards(sprintCamAmt,
                 IsRunning && AdsAmount < 0.1f ? 1f : 0f,
                 Time.deltaTime / 0.35f);
-            camTarget.z -= 0.35f * sprintCamAmt;
-            camTarget.y += 0.10f * sprintCamAmt;
+            camTarget.z -= 0.50f * sprintCamAmt;
+            camTarget.y += 0.12f * sprintCamAmt;
             fovTarget += 4f * sprintCamAmt * (1f - AdsAmount);
             float k = 1f - Mathf.Exp(-10f * Time.deltaTime);
             cam.transform.localPosition = Vector3.Lerp(

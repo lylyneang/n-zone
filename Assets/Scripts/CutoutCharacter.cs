@@ -108,7 +108,7 @@ public class CutoutCharacter : MonoBehaviour
         height = Mathf.Max(1.4f, data.height);
         // Bot pictures are narrower crops than hero pictures; widen
         // a little so bots do not look like stilts next to the hero.
-        float widthScale = IsHeroName(heroName) ? 1f : 1.18f;
+        float widthScale = IsHeroName(heroName) ? 1.14f : 1.30f;
         mat = MaterialFor(heroName, tex);
 
         billboard = new GameObject("Billboard").transform;
@@ -371,8 +371,14 @@ public class CutoutCharacter : MonoBehaviour
         phase += dt * gaitRate;
         WalkPhase = phase;
         float s = Mathf.Sin(phase), c = Mathf.Cos(phase);
-        float swing = Mathf.Lerp(9f, 19f,
-                                 Mathf.Clamp01(speedSmooth / 6f)) * gaitAmt;
+        // Front/back-view gait (Neang 2026-12-27: "រូបភាពមនុស្ស
+        // មានចលនា មិនត្រូវសោះ"): limbs swing FORWARD/BACK around
+        // the X axis (knee lift, foot rises, leg foreshortens) —
+        // the old Z-axis swing waved legs sideways like a crab.
+        // Only a few degrees of Z sway remain for life.
+        float runT = Mathf.Clamp01(speedSmooth / 6f);
+        float swing = Mathf.Lerp(24f, 44f, runT) * gaitAmt; // thigh X
+        float sway = Mathf.Lerp(2.5f, 4f, runT) * gaitAmt;  // thigh Z
         float idle = 1f - gaitAmt;
 
         // Blink (eyes part squashes shut briefly).
@@ -406,7 +412,7 @@ public class CutoutCharacter : MonoBehaviour
         float crouch = Mathf.Max(crouchAmt, driveAmt * 0.65f);
 
         // Body: bob, sway, crouch drop, prone/death fall, flinch.
-        float bob = Mathf.Abs(Mathf.Cos(phase)) * 0.045f * gaitAmt
+        float bob = Mathf.Abs(Mathf.Cos(phase)) * 0.075f * gaitAmt
                     + breathe * 0.006f * idle;
         body.localPosition = new Vector3(
             s * 0.018f * gaitAmt + breathe * 0.004f * idle,
@@ -414,7 +420,8 @@ public class CutoutCharacter : MonoBehaviour
                 - deathAmt * 0.05f,
             0f);
         body.localRotation = Quaternion.Euler(
-            -proneAmt * 76f - deathAmt * 86f - recoil * 2.5f * aim,
+            -gaitAmt * Mathf.Lerp(3f, 8f, runT) // lean into the run
+            - proneAmt * 76f - deathAmt * 86f - recoil * 2.5f * aim,
             0f,
             s * 2.2f * gaitAmt + hitFlinch * 7f
                 + Mathf.Sin(timeAlive * 0.8f) * 0.8f * idle);
@@ -433,14 +440,20 @@ public class CutoutCharacter : MonoBehaviour
                 Mathf.Sin(timeAlive * 2.3f - 0.7f) * 2.6f * idle
                 - s * 3.5f * gaitAmt);
 
-        // Arms. Sign: +Z rotation swings the hand toward +X
-        // (screen right). Rifle arm is image-left (shL).
-        float armSwingL = -s * swing * 0.8f;
-        float armSwingR = s * swing * 0.8f;
-        float shL = armSwingL + idle * Mathf.Sin(timeAlive * 1.9f) * 1.6f;
-        float shR = armSwingR - idle * Mathf.Sin(timeAlive * 1.9f) * 1.6f;
-        float elL = -6f - gaitAmt * (6f + 6f * Mathf.Max(0f, -s));
-        float elR = 6f + gaitAmt * (6f + 6f * Mathf.Max(0f, s));
+        // Arms swing forward/back (X) opposite the same-side leg,
+        // elbows flexed while running. Z keeps only idle sway and
+        // the aim/reload poses below. Rifle arm is image-left.
+        float armSwing = Mathf.Lerp(16f, 34f, runT) * gaitAmt;
+        float shLX = -s * armSwing;   // left arm vs left leg (s)
+        float shRX = s * armSwing;
+        float elLX = (14f + 26f * runT) * gaitAmt
+                     + 8f * Mathf.Max(0f, -s) * gaitAmt;
+        float elRX = (14f + 26f * runT) * gaitAmt
+                     + 8f * Mathf.Max(0f, s) * gaitAmt;
+        float shL = -s * sway + idle * Mathf.Sin(timeAlive * 1.9f) * 1.6f;
+        float shR = s * sway - idle * Mathf.Sin(timeAlive * 1.9f) * 1.6f;
+        float elL = -6f;
+        float elR = 6f;
         // Aim pose: rifle arm raises out/up, free hand crosses to it.
         shL = Mathf.Lerp(shL, -76f - aimPitch * 0.35f, aim);
         elL = Mathf.Lerp(elL, -26f, aim);
@@ -463,47 +476,63 @@ public class CutoutCharacter : MonoBehaviour
             elL = Mathf.Lerp(elL, -10f, deathAmt);
             elR = Mathf.Lerp(elR, 10f, deathAmt);
         }
-        SetBone("shL", shL - recoil * 5f * aim);
-        SetBone("shR", shR);
-        SetBone("elL", elL - recoil * 4f * aim);
-        SetBone("elR", elR);
+        float armFree = (1f - aim) * (1f - reloadAmt)
+                        * (1f - deathAmt);
+        SetBoneXZ("shL", shLX * armFree, shL - recoil * 5f * aim);
+        SetBoneXZ("shR", shRX * armFree, shR);
+        SetBoneXZ("elL", elLX * armFree, elL - recoil * 4f * aim);
+        SetBoneXZ("elR", elRX * armFree, elR);
         SetBone("wrL", -recoil * 6f * aim);
         SetBone("wrR", 0f);
 
-        // Legs: thigh swing, shin kick, foot flex; crouch spread;
-        // prone/death straighten.
-        float thighL = s * swing;
-        float thighR = -s * swing;
-        float shinL = -Mathf.Max(0f, Mathf.Sin(phase - 0.7f)) * 30f * gaitAmt;
-        float shinR = Mathf.Max(0f, Mathf.Sin(phase + Mathf.PI - 0.7f))
-                      * 30f * gaitAmt;
-        float ankL = c * 10f * gaitAmt;
-        float ankR = -c * 10f * gaitAmt;
+        // Legs: thigh lifts forward (X+ = knee up/forward), shin
+        // folds back (X- = heel kick), ankle flexes; Z is only a
+        // small sway + crouch spread. Crouch/prone/death blend out.
+        float thighLX = s * swing;
+        float thighRX = -s * swing;
+        float shinLX = -Mathf.Max(0f, Mathf.Sin(phase - 0.9f))
+                       * Mathf.Lerp(34f, 62f, runT) * gaitAmt;
+        float shinRX = -Mathf.Max(0f,
+                           Mathf.Sin(phase + Mathf.PI - 0.9f))
+                       * Mathf.Lerp(34f, 62f, runT) * gaitAmt;
+        float ankLX = c * 16f * gaitAmt - shinLX * 0.35f;
+        float ankRX = -c * 16f * gaitAmt - shinRX * 0.35f;
+        float thighL = s * sway;
+        float thighR = -s * sway;
+        float shinL = 0f, shinR = 0f;
         thighL = Mathf.Lerp(thighL, -17f, crouch);
         thighR = Mathf.Lerp(thighR, 17f, crouch);
         shinL = Mathf.Lerp(shinL, 20f, crouch);
         shinR = Mathf.Lerp(shinR, -20f, crouch);
+        thighLX = Mathf.Lerp(thighLX, 38f, crouch);
+        thighRX = Mathf.Lerp(thighRX, 38f, crouch);
+        shinLX = Mathf.Lerp(shinLX, -52f, crouch);
+        shinRX = Mathf.Lerp(shinRX, -52f, crouch);
         if (airborne && !dead)
         {
-            thighL = Mathf.Lerp(thighL, -12f, 0.6f);
-            thighR = Mathf.Lerp(thighR, 14f, 0.6f);
-            shinL = Mathf.Lerp(shinL, -24f, 0.6f);
-            shinR = Mathf.Lerp(shinR, 18f, 0.6f);
+            thighLX = Mathf.Lerp(thighLX, 26f, 0.6f);
+            thighRX = Mathf.Lerp(thighRX, -14f, 0.6f);
+            shinLX = Mathf.Lerp(shinLX, -40f, 0.6f);
+            shinRX = Mathf.Lerp(shinRX, -18f, 0.6f);
         }
         float straighten = Mathf.Max(proneAmt, deathAmt);
         thighL = Mathf.Lerp(thighL, -4f, straighten);
         thighR = Mathf.Lerp(thighR, 4f, straighten);
         shinL = Mathf.Lerp(shinL, 0f, straighten);
         shinR = Mathf.Lerp(shinR, 0f, straighten);
+        thighLX = Mathf.Lerp(thighLX, 0f, straighten);
+        thighRX = Mathf.Lerp(thighRX, 0f, straighten);
+        shinLX = Mathf.Lerp(shinLX, 0f, straighten);
+        shinRX = Mathf.Lerp(shinRX, 0f, straighten);
         GaitMaxShinBend = Mathf.Max(
             GaitMaxShinBend * Mathf.Exp(-dt * 0.5f),
-            Mathf.Max(Mathf.Abs(shinL), Mathf.Abs(shinR)));
-        SetBone("hipL", thighL);
-        SetBone("hipR", thighR);
-        SetBone("kneeL", shinL);
-        SetBone("kneeR", shinR);
-        SetBone("ankL", ankL);
-        SetBone("ankR", ankR);
+            Mathf.Max(Mathf.Abs(shinLX), Mathf.Abs(shinRX)));
+        SetBoneXZ("hipL", thighLX, thighL);
+        SetBoneXZ("hipR", thighRX, thighR);
+        SetBoneXZ("kneeL", shinLX, shinL);
+        SetBoneXZ("kneeR", shinRX, shinR);
+        SetBoneXZ("ankL", ankLX * (1f - straighten), 0f);
+        SetBoneXZ("ankR", ankRX * (1f - straighten), 0f);
 
         // Hit flash on the shared per-character material.
         if (mat != null && mat.HasProperty("_Color"))
@@ -511,9 +540,11 @@ public class CutoutCharacter : MonoBehaviour
                 new Color(1.6f, 0.45f, 0.4f, 1f), hitFlinch * 0.8f));
     }
 
-    void SetBone(string joint, float zDeg)
+    void SetBone(string joint, float zDeg) => SetBoneXZ(joint, 0f, zDeg);
+
+    void SetBoneXZ(string joint, float xDeg, float zDeg)
     {
         if (bones.TryGetValue(joint, out var bone))
-            bone.localRotation = Quaternion.Euler(0f, 0f, zDeg);
+            bone.localRotation = Quaternion.Euler(xDeg, 0f, zDeg);
     }
 }
