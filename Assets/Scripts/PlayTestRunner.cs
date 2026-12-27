@@ -120,8 +120,25 @@ public class PlayTestRunner : MonoBehaviour
     // (sky clear + ground + map), independent of presentation/UI.
     void CaptureShot() => CaptureTo("/tmp/nzone-playtest.png");
 
+    // Screenshot paths point at /home/hatch/workspace (local VM).
+    // On the GitHub runner that directory does not exist and
+    // cannot be created (permission), so WriteAllBytes threw
+    // DirectoryNotFoundException every frame and the playtest
+    // phase never advanced (2026-12-27). Fall back to /tmp,
+    // which the workflow uploads as evidence.
+    static string SafeShotPath(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            return path;
+        }
+        catch { return "/tmp/" + Path.GetFileName(path); }
+    }
+
     void CaptureTo(string path)
     {
+        path = SafeShotPath(path);
         var cam = Camera.main;
         if (cam == null) return;
         var rt = new RenderTexture(960, 540, 24);
@@ -153,6 +170,7 @@ public class PlayTestRunner : MonoBehaviour
     // ScreenSpaceCamera for one render, then restore.
     void CaptureLobbyComplete(string path, string canvasName = "MenuCanvas")
     {
+        path = SafeShotPath(path);
         var cam = Camera.main;
         var canvasGo = GameObject.Find(canvasName);
         if (cam == null || canvasGo == null) return;
