@@ -86,7 +86,7 @@ public class MapBuilder : MonoBehaviour
         BuildGroundDetail(); BuildPhnomHill();
         BuildMarket(); BuildRiceFields(); BuildBeach();
         BuildVillage(0, 8); BuildVegetation(0, 4); BuildVehicles();
-        BuildTwoStory(); MergeStatic();
+        BuildTwoStoryBuildings(); MergeStatic();
     }
 
     public IEnumerator BuildRoutine(Action<float> progress = null)
@@ -114,7 +114,7 @@ public class MapBuilder : MonoBehaviour
             Report(); yield return null;
         }
         BuildVehicles(); Report(); yield return null;
-        BuildTwoStory(); Report(); yield return null;
+        BuildTwoStoryBuildings(); Report(); yield return null;
         MergeStatic(); Report(); yield return null;
         Report();
     }
@@ -1523,6 +1523,7 @@ public class MapBuilder : MonoBehaviour
             {
                 float a = i / 18f * Mathf.PI * 2f;
                 if (i % 5 == 4) continue; // gaps = gates
+                if (i == 16) continue; // inside 2-story building (26,-18)
                 var fence = Box("Fence", new Vector3(Mathf.Cos(a) * 34f, 0.5f,
                                 Mathf.Sin(a) * 34f), new Vector3(3.4f, 1f, 0.12f),
                                 "wood", Color.white, 0.8f, null, false);
@@ -1879,19 +1880,32 @@ public class MapBuilder : MonoBehaviour
 
     // ---------- 2-story building (enterable) ----------
 
-    // Neang: "អគារ ២ជាន់" — a real enterable 2-story building SE of
-    // the village at (64,-40), front facing the village (west).
+    // Neang: "អគារ ២ជាន់" — real enterable 2-story buildings.
     // Ground + upper floor, interior stairs (riser 0.27 < stepOffset
     // 0.35), door + window openings on both floors, front balcony.
     // All walls/floors/stairs are Box() with colliders. Bots keep to
-    // the open map (no navmesh); building is off paths/spawns so
-    // their steering is unaffected.
-    void BuildTwoStory()
+    // the open map (no navmesh).
+    // 2026-12-27 Neang: "ដូចមិនឃើញអគារ ២ជាន់" — the only building
+    // was at (64,-40), 145 m from spawn and off every path, so it
+    // was never in frame. Keep it (bot cover/climb waypoints use
+    // its coordinates) and add the SAME building beside the two
+    // routes he walks: spawn->village path and market path view.
+    void BuildTwoStoryBuildings()
     {
-        var b = new GameObject("TwoStoryBuilding");
+        BuildTwoStory("TwoStoryBuilding",
+            new Vector3(64f, 0f, -40f), -90f);   // original, SE
+        BuildTwoStory("TwoStoryBuildingSpawn",
+            new Vector3(-38f, 0f, -46f), -34.4f); // by spawn path
+        BuildTwoStory("TwoStoryBuildingMarket",
+            new Vector3(26f, 0f, -18f), -90f);   // market-path view
+    }
+
+    void BuildTwoStory(string objName, Vector3 pos, float yaw)
+    {
+        var b = new GameObject(objName);
         b.transform.SetParent(transform, false);
-        b.transform.localPosition = new Vector3(64f, 0f, -40f);
-        b.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+        b.transform.localPosition = pos;
+        b.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
         var t = b.transform;
         const float W = 12f, D = 9f, H = 3.2f, T = 0.3f; // width/depth/floor h/wall
         Color wall = new Color(1.08f, 0.92f, 0.72f);
@@ -2411,7 +2425,9 @@ public class MapBuilder : MonoBehaviour
             float a = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             float r = UnityEngine.Random.Range(23f, 62f);
             float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
-            if (NearPath(x, z, 3.4f) || NearHouse(x, z)) continue;
+            if (NearPath(x, z, 3.4f) || NearHouse(x, z) ||
+                Vector2.Distance(new Vector2(x, z),
+                    new Vector2(26f, -18f)) < 10f) continue;
             if (i % 3 == 2) FlowerPatch(new Vector3(x, 0, z), 1.45f);
             else if (i % 7 == 6) Bush(new Vector3(x, 0, z),
                                       UnityEngine.Random.Range(0.9f, 1.4f));
@@ -2454,6 +2470,13 @@ public class MapBuilder : MonoBehaviour
         if (Mathf.Abs(z - 120f) < 42f && Mathf.Abs(x) < 42f) return false; // hill
         if (Vector2.Distance(new Vector2(x, z), new Vector2(-80, -60)) < 13f)
             return false;                                           // spawn
+        // 2-story buildings: no tree/rock inside a footprint.
+        if (Vector2.Distance(new Vector2(x, z), new Vector2(64, -40)) < 11f)
+            return false;
+        if (Vector2.Distance(new Vector2(x, z), new Vector2(-38, -46)) < 11f)
+            return false;
+        if (Vector2.Distance(new Vector2(x, z), new Vector2(26, -18)) < 11f)
+            return false;
         return true;
     }
 

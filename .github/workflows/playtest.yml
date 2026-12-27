@@ -3,6 +3,7 @@ on: workflow_dispatch
 jobs:
   playtest:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: jlumbroso/free-disk-space@main
@@ -36,7 +37,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
           chmod +x build-test/NZoneTest || true
-          timeout 1200 xvfb-run -a -s "-screen 0 1280x720x24" \
+          timeout --kill-after=30s 900 xvfb-run -a -s "-screen 0 1280x720x24" \
             ./build-test/NZoneTest -playtest \
             -screen-width 1280 -screen-height 720 \
             -logFile /tmp/player-test.log || true

@@ -660,8 +660,9 @@ public class PlayTestRunner : MonoBehaviour
                       // gear below it on the right.
                       Mathf.Abs(mapReset.centre.x - 111f) < 0.5f &&
                       Mathf.Abs(mapReset.centre.y - 521f) < 0.5f &&
-                      Mathf.Abs(settingsReset.centre.x - 1232f) < 0.5f &&
-                      Mathf.Abs(settingsReset.centre.y - 382f) < 0.5f,
+                      // Setting fixed top-right (2026-12-27):
+                      // not draggable, HudLayoutOf has no def.
+                      settingsReset.centre == Vector2.zero,
                     "HUD editor reset restores Lyly default layout");
                 menu.CloseLobbyPanels();
             }
@@ -2143,6 +2144,12 @@ public class PlayTestRunner : MonoBehaviour
             int merged = 0;
             foreach (var go in FindObjectsOfType<GameObject>())
                 if (go.name.StartsWith("MergedStatic_")) merged++;
+            int twoStory = 0;
+            foreach (string bn in new[] { "TwoStoryBuilding",
+                "TwoStoryBuildingSpawn", "TwoStoryBuildingMarket" })
+                if (GameObject.Find(bn) != null) twoStory++;
+            Check(twoStory == 3,
+                $"2-story buildings present x3 ({twoStory})");
             Check(vehicles >= 8 && vehicleColliders == vehicles,
                 $"vehicles present with cover colliders ({vehicles})");
             Check(merged > 0 && merged < 280,
@@ -2198,7 +2205,7 @@ public class PlayTestRunner : MonoBehaviour
                 hudProfile.GetComponent<RectTransform>().anchorMin ==
                     new Vector2(0f, 1f) &&
                 hudSettings.GetComponent<RectTransform>().anchorMin ==
-                    new Vector2(1f, 0f) &&
+                    new Vector2(0.8f, 1f) &&
                 joy.GetComponent<RectTransform>().anchorMin == Vector2.zero &&
                 fireBtn.GetComponent<RectTransform>().anchorMin ==
                     new Vector2(1f, 0f) &&
@@ -2304,6 +2311,13 @@ public class PlayTestRunner : MonoBehaviour
                         new Vector3(82f, 6f, -18f), new Vector3(138f, 1f, 8f));
                     Scenic("/tmp/nzone-plaza.png",
                         new Vector3(0f, 3.2f, -34f), new Vector3(0f, 1.6f, 0f));
+                    // 2-story buildings visible (Neang 2026-12-27):
+                    // market-path view like his screenshot, and
+                    // spawn-path building front.
+                    Scenic("/tmp/nzone-building-market.png",
+                        new Vector3(0f, 3.2f, -52f), new Vector3(26f, 3.5f, -18f));
+                    Scenic("/tmp/nzone-building-spawn.png",
+                        new Vector3(-52f, 3.2f, -56f), new Vector3(-38f, 3.5f, -46f));
                     // Hero lineup: the four selectable original
                     // N Zone heroes side by side at the market.
                     var lineupSel = FindObjectOfType<CharacterSelect>();
@@ -3132,7 +3146,12 @@ public class PlayTestRunner : MonoBehaviour
                     killsCC.x < Screen.width * 0.45f &&
                     mapC.x < Screen.width * 0.25f &&
                     mapC.y > Screen.height * 0.60f &&
-                    settingsC.x > Screen.width * 0.85f;
+                    // Setting centre inset 20% from right edge,
+                    // on the top row with profile/alive/kills.
+                    Mathf.Abs(settingsC.x - Screen.width * 0.8f) <
+                        Screen.width * 0.02f &&
+                    Mathf.Abs(settingsC.y - profC.y) <
+                        Screen.height * 0.03f;
                 // No overlaps in the upper row / minimap / zone.
                 bool columnNoOverlap = true;
                 string[] columnNames = { "HudProfileCard",
@@ -3177,8 +3196,9 @@ public class PlayTestRunner : MonoBehaviour
                     weaponC.y > ammoC.y && ammoC.y > wallC.y &&
                     wallC.y > Screen.height * 0.50f &&
                     weaponC.y > fireC.y + Screen.height * 0.35f &&
-                    settingsC.y < wallC.y &&
-                    settingsC.x > Screen.width * 0.85f;
+                    settingsC.y > wallC.y &&
+                    Mathf.Abs(settingsC.x - Screen.width * 0.8f) <
+                        Screen.width * 0.02f;
                 // Lyly: only TWO buttons big — prone + crouch.
                 var proneRt = GameObject.Find("ProneButton")?
                     .transform as RectTransform;

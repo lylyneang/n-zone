@@ -4616,10 +4616,11 @@ public class MenuUI : MonoBehaviour
             LabelKey = "minimap", Icon = "preset",
             Colour = new Color(0.16f, 0.42f, 0.30f, 0.95f),
             DefaultCentre = new Vector2(111f, 521f), DefaultSize = 190f },
-        new HudControlDef { Id = "settings",
-            ObjectName = "HudSettingsButton", LabelKey = "settings",
-            Icon = "settings", Colour = ButtonDark,
-            DefaultCentre = new Vector2(1232f, 382f), DefaultSize = 64f },
+        // Neang 2026-12-27: Setting "មួយកន្លែង លើ ស្តាំ ឃ្លាតពី
+        // អេក្រង់20%" — one fixed place, top row, centre inset
+        // 20% of screen width from the right edge. NOT in the
+        // draggable editor any more; a saved drag position had
+        // pushed it off the top of his 20:9 phone screen.
         new HudControlDef { Id = "joystick",
             ObjectName = "JoystickBase", LabelKey = "joystick",
             Icon = "preset", Colour = new Color(0.10f, 0.30f, 0.36f, 0.95f),
@@ -6267,34 +6268,43 @@ public class MenuUI : MonoBehaviour
         hudProfileHpImage.fillAmount = 1f;
         hudProfileHpImage.raycastTarget = false;
 
-        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 18, 21f,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -42f),
+        // Neang 2026-12-27: "ប៊ូតុងបង្ហាញ ត្រូវកែ ទំហំ អោយធំ
+        // សមល្មម តែជួរលើ" — top-row display bigger, just
+        // right, ONLY the top row. Alive/kills font 20->24,
+        // zone 18->22, all on the profile row centre Y (-52).
+        // Weapon/ammo/walls (already 30/32/26) unchanged.
+        var zone = MakeCounter(hudCanvas, "ZoneCounter", "zone", 22, 26f,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(30f, -52f),
             TextAnchor.MiddleCenter);
         // Alive/kills beside the profile card on the same
         // upper row (same centre Y), ending before the zone
-        // pill; compact size keeps the row clear at 16:9/20:9.
-        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 20, 22f,
-            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(286f, -52f),
+        // pill; row clear at 16:9 and 20:9 (his phone).
+        var alive = MakeCounter(hudCanvas, "AliveCounter", "alive", 24, 27f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(282f, -52f),
             TextAnchor.MiddleLeft);
-        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 20, 22f,
-            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(436f, -52f),
+        var kills = MakeCounter(hudCanvas, "KillCounter", "kills", 24, 27f,
+            new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(412f, -52f),
             TextAnchor.MiddleLeft);
 
-        // Setting gear on the right, next below the gun panel
-        // (weapon y560 / ammo y505 / walls y450, gear centre
-        // y382 — clear of snap x<=1066 and FIRE top y218).
+        // Setting gear: ONE fixed place (Neang 2026-12-27
+        // "Setting ត្រូវដាក់មួយកន្លែង លើ ស្តាំ ឃ្លាតពី
+        // អេក្រង់20%"): top row, centre at 80% of screen
+        // width = inset 20% from the right edge, same centre
+        // Y as the top row (-52), size 72 to match the bigger
+        // top row. Anchor (0.8,1) keeps it fully on-screen at
+        // 16:9 and 20:9; clear of zone pill and weapon pill.
         var settingsGO = MakeCircle(hudCanvas, "HudSettingsButton",
-            ButtonDark, new Vector2(1f, 0f), new Vector2(-48f, 382f),
-            new Vector2(64f, 64f));
+            ButtonDark, new Vector2(0.8f, 1f), new Vector2(0f, -52f),
+            new Vector2(72f, 72f));
         MakeCircle(settingsGO, "HudSettingsRing",
             new Color(0.98f, 0.72f, 0.25f, 0.9f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64f, 64f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(72f, 72f),
             true);
         MakeRealIcon(settingsGO, "settings",
-            new Vector2(0f, 8f), 46f);
+            new Vector2(0f, 9f), 52f);
         MakeLocalizedLabel(settingsGO, "HudSettingsLabel", "settings",
-            13, AccentGold, new Vector2(0.5f, 0.5f),
-            new Vector2(0f, -21f), new Vector2(62f, 22f), 16f);
+            14, AccentGold, new Vector2(0.5f, 0.5f),
+            new Vector2(0f, -24f), new Vector2(70f, 24f), 17f);
         hudSettingsButton = settingsGO.AddComponent<Button>();
         hudSettingsButton.targetGraphic = settingsGO.GetComponent<Image>();
         hudSettingsButton.onClick.AddListener(
