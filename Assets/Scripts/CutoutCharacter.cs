@@ -149,7 +149,10 @@ public class CutoutCharacter : MonoBehaviour
         {
             var go = new GameObject("Part_" + part.Name);
             go.transform.SetParent(bones[part.Parent], false);
-            go.transform.localPosition = new Vector3(0f, 0f, part.Z);
+            var parentJoint = layout.Joints[part.Parent];
+            go.transform.localPosition = new Vector3(
+                (part.Pu - parentJoint.Item1) * height * widthScale,
+                (parentJoint.Item2 - part.Pv) * height, part.Z);
             float x0 = (part.U0 - part.Pu) * height * widthScale;
             float x1 = (part.U1 - part.Pu) * height * widthScale;
             float yTop = (part.Pv - part.V0) * height;
@@ -441,8 +444,8 @@ public class CutoutCharacter : MonoBehaviour
         // Aim pose: rifle arm raises out/up, free hand crosses to it.
         shL = Mathf.Lerp(shL, -76f - aimPitch * 0.35f, aim);
         elL = Mathf.Lerp(elL, -26f, aim);
-        shR = Mathf.Lerp(shR, 30f, aim);
-        elR = Mathf.Lerp(elR, -58f, aim);
+        shR = Mathf.Lerp(shR, -24f, aim);
+        elR = Mathf.Lerp(elR, -42f, aim);
         // Reload: free hand works at the rifle, rifle arm dips.
         shL = Mathf.Lerp(shL, -34f, reloadAmt);
         elL = Mathf.Lerp(elL, -14f, reloadAmt);

@@ -158,7 +158,7 @@ def inpaint(rgb, mask):
         hole = hole & ~fill
     # smooth the filled area a little
     out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
-    blur = out.filter(ImageFilter.GaussianBlur(6))
+    blur = out.filter(ImageFilter.GaussianBlur(2))
     m = Image.fromarray((mask * 255).astype(np.uint8)) \
         .filter(ImageFilter.GaussianBlur(2))
     return np.asarray(Image.composite(blur, out, m))
@@ -212,8 +212,8 @@ def build_char(name, cfg):
     masks = {}
     masks['torso'] = poly([(-.030, .118), (.030, .118),
                            (tw + .006, .175), (tw - .004, .340),
-                           (tw - .016, .450), (tw - .008, .518),
-                           (-tw + .008, .518), (-tw + .016, .450),
+                           (tw - .016, .450), (tw - .022, .505),
+                           (-tw + .022, .505), (-tw + .016, .450),
                            (-tw + .004, .340), (-tw - .006, .175)])
     masks['head'] = ellipse(J['head'], W['head'], .086) | \
         rect(-.026, .120, .026, .175)
@@ -270,9 +270,8 @@ def build_char(name, cfg):
               'handL', 'handR', 'rifle'):
         cover |= masks[k]
     cover_dil = np.asarray(Image.fromarray((cover * 255).astype(np.uint8))
-                           .filter(ImageFilter.MaxFilter(9))) > 0
+                           .filter(ImageFilter.MaxFilter(25))) > 0
     under = inpaint(rgb, cover_dil & (alpha > 40))
-
     # part table: name, parent bone, pivot joint, z, source
     parts = [
         ('thighL', 'hipL', 'hipL', -.010, 'under'),
@@ -291,12 +290,17 @@ def build_char(name, cfg):
         ('rifle', 'wrL', 'wrL', .030, 'orig'),
         ('head', 'neck', 'neck', .010, 'orig'),
         ('hair', 'neck', 'neck', .020, 'orig'),
-        ('eyes', 'neck', 'neck', .026, 'orig'),
+        # eyes pivot at eye centre so the blink squash closes
+        # the eyes in place instead of sliding them to the chin
+        ('eyes', 'neck', (0, .092), .026, 'orig'),
     ]
     for side in ('L', 'R'):
         for i in range(3):
-            parts.append((f'finger{side}{i}', 'wr' + side, 'wr' + side,
-                          .028, 'orig'))
+            # finger pivot at the knuckle (top of the finger strip)
+            wr = J['wr' + side]; hw = W['hand']
+            fu = wr[0] - hw * .88 + (i + .5) * (2 * hw * .88 / 3)
+            parts.append((f'finger{side}{i}', 'wr' + side,
+                          (fu, wr[1] + .040), .028, 'orig'))
 
     scale = .72 if kind == "hero" else 1.0
     crops = []
@@ -323,7 +327,8 @@ def build_char(name, cfg):
                                  Image.LANCZOS)
             rect_uv = ((x0 - cx) / H, (y0 - top) / H,
                        (x1 - cx) / H, (y1 - top) / H)
-            crops.append(dict(name=pname, parent=parent, pivot=J[pivot],
+            crops.append(dict(name=pname, parent=parent,
+                          pivot=J[pivot] if isinstance(pivot, str) else pivot,
                               z=z, img=img, rect=rect_uv))
             continue
         if len(xs) == 0:
@@ -341,7 +346,8 @@ def build_char(name, cfg):
                              Image.LANCZOS)
         rect_uv = ((x0 - cx) / H, (y0 - top) / H,
                    (x1 - cx) / H, (y1 - top) / H)
-        crops.append(dict(name=pname, parent=parent, pivot=J[pivot],
+        crops.append(dict(name=pname, parent=parent,
+                          pivot=J[pivot] if isinstance(pivot, str) else pivot,
                           z=z, img=img, rect=rect_uv))
 
     # shelf-pack atlas
@@ -372,6 +378,11 @@ def build_char(name, cfg):
 
 def write_meta(path):
     guid = uuid.uuid4().hex
+    if os.path.exists(path):
+        for line in open(path):
+            if line.startswith("guid:"):
+                guid = line.split()[1]
+                break
     tpl = open(os.path.join(RES, "hero_lyfa_full.png.meta")).read()
     lines = []
     for line in tpl.splitlines():
