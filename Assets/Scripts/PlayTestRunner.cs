@@ -144,6 +144,29 @@ public class PlayTestRunner : MonoBehaviour
         catch { return "/tmp/" + Path.GetFileName(path); }
     }
 
+    // Small fast frame for the continuous movement video:
+    // 960x540 PNG encode cost ~0.17 s/frame on the CI runner
+    // (4 fps video); 640x360 JPG keeps the sequence smooth.
+    void CaptureMoveFrame(string path)
+    {
+        var cam = Camera.main;
+        if (cam == null) return;
+        var rt = new RenderTexture(640, 360, 24);
+        var prevTarget = cam.targetTexture;
+        var prevActive = RenderTexture.active;
+        cam.targetTexture = rt;
+        cam.Render();
+        RenderTexture.active = rt;
+        var tex = new Texture2D(640, 360, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, 640, 360), 0, 0);
+        tex.Apply();
+        File.WriteAllBytes(path, tex.EncodeToJPG(72));
+        cam.targetTexture = prevTarget;
+        RenderTexture.active = prevActive;
+        Destroy(tex);
+        Destroy(rt);
+    }
+
     void CaptureTo(string path)
     {
         path = SafeShotPath(path);
@@ -234,7 +257,8 @@ public class PlayTestRunner : MonoBehaviour
             moveFrameT = Time.time + 0.08f;
             int ms = Mathf.RoundToInt(
                 (Time.time - moveCaptureStart) * 1000f);
-            CaptureTo($"/tmp/nzone-moveframe-{moveFrame:D4}-{ms:D6}.png");
+            CaptureMoveFrame(
+                $"/tmp/nzone-moveframe-{moveFrame:D4}-{ms:D6}.jpg");
             moveFrame++;
         }
 
@@ -2863,6 +2887,17 @@ public class PlayTestRunner : MonoBehaviour
             // sprint tests (dist stopped at exactly 2.5 m).
             foreach (var testWall in FindObjectsOfType<CoverWall>())
                 Destroy(testWall.gameObject);
+            // Clear any bot standing on the sprint road so the
+            // movement video shows the hero, not a collision.
+            for (int bi = 1; bi <= 10; bi++)
+            {
+                var bb = FindBot(bi);
+                if (bb == null) continue;
+                var bp = bb.transform.position;
+                if (Mathf.Abs(bp.x) < 4f && bp.z > -62f && bp.z < -16f)
+                    bb.transform.position =
+                        new Vector3(bp.x + 18f, bp.y, bp.z);
+            }
             // Movement-video proof: continuous real frames from
             // standing start through the sprint.
             moveCapture = true;

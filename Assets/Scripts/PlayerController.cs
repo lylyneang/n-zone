@@ -131,12 +131,16 @@ public class PlayerController : MonoBehaviour
     // ("រូបភាពមនុស្សដាក់ទំហំ អោយមើលឃើញច្បាស់") — closer still:
     // 3.2 m hip (hero ~45% of screen height), sprint pull-back
     // included in the playtest framing bounds.
+    // Sculpted back-view hero (2026-12-28): at 2.6 m the feet
+    // fell below the frame and the run cycle was invisible.
+    // 3.7 m + higher keeps the WHOLE body (head to feet) in
+    // frame at ~42% of screen height, Free Fire framing.
     public static readonly Vector3 HipCamOffset =
-        new Vector3(0.50f, 1.20f, -2.6f);
+        new Vector3(0.55f, 1.45f, -3.7f);
     public static readonly Vector3 CrouchCamOffset =
-        new Vector3(0.50f, 0.90f, -2.45f);
+        new Vector3(0.55f, 1.15f, -3.4f);
     public static readonly Vector3 ProneCamOffset =
-        new Vector3(0.45f, 0.48f, -2.3f);
+        new Vector3(0.50f, 0.70f, -3.2f);
     public const float DefaultPitch = 6f; // slight look-down at spawn
 
     CharacterController controller;

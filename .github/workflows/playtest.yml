@@ -58,4 +58,5 @@ jobs:
           path: |
             /tmp/player-test.log
             /tmp/nzone-*.png
+            /tmp/nzone-moveframe-*.jpg
           if-no-files-found: warn
