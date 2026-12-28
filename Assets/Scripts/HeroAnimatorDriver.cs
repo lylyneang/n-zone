@@ -120,6 +120,10 @@ public class HeroAnimatorDriver : MonoBehaviour
     // firms up foregrip IK; pose itself comes from the clips.
     public void SetAds(float ads01) => adsAmt = Mathf.Clamp01(ads01);
     public float AdsAmount => adsSmooth;
+    // Hip-fire aim amount (firing raises the rifle like ADS for
+    // pose/carry purposes); mirrors CutoutCharacter.AimAmount.
+    public float AimAmount => Mathf.Max(adsSmooth,
+        firingHeld ? 0.9f : 0f);
     // Model-only movement facing (v1.5.0 run fix): PlayerController
     // asks the visible model to yaw toward travel direction while
     // moving and back to aim facing while firing/snapping. Only

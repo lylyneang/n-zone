@@ -350,7 +350,13 @@ public class GameBootstrap : MonoBehaviour
             if (child.name.StartsWith("PlayerModel"))
                 Destroy(child.gameObject);
         var data = characterSelect.Selected;
-        var model = HeroFactory.Build(data, "PlayerModel_" + data.characterName, true, useCutout: true); // hero picture in gameplay
+        // Neang 2026-12-28: front-facing picture puppet movement
+        // was unconvincing ("មិនទំនងសោះ"); Free Fire-like means
+        // seeing the hero's BACK with a real run cycle. Player =
+        // sculpted 3D hero (mocap Walk/Run/AimIdle, outfit colours
+        // of the selected hero); hero picture stays in lobby +
+        // loading roster, bots keep their pictures in gameplay.
+        var model = HeroFactory.Build(data, "PlayerModel_" + data.characterName, true);
         model.transform.SetParent(player.transform, false);
         // Player transform sits 1 m up (CharacterController capsule spans
         // -1..1), so the model drops 1 m to put its feet on the ground.
