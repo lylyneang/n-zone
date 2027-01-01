@@ -39,6 +39,9 @@ public static class BuildScript
         // local 2022.3.21f1 editor (project targets 2022.3.62f1);
         // the numeric value is identical on both.
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34;
+        // Security: force custom main manifest (allowBackup/cleartext off,
+        // NZoneActivity launcher for avatar pick) so it cannot regress.
+        PlayerSettings.Android.useCustomMainManifest = true;
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -95,6 +98,9 @@ public static class BuildScript
         PlayerSettings.Android.bundleVersionCode = 17;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34; // see note in BuildAndroid
+        // Security: force custom main manifest (allowBackup/cleartext off,
+        // NZoneActivity launcher for avatar pick) so it cannot regress.
+        PlayerSettings.Android.useCustomMainManifest = true;
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;

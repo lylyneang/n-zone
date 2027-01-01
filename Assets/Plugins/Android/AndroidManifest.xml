@@ -10,7 +10,7 @@
         tools:replace="android:allowBackup,android:usesCleartextTraffic">
         <activity android:name="com.lyly.nzone.NZoneActivity"
             android:theme="@style/UnityThemeSelector"
-            android:screenOrientation="fullSensor"
+            android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
             android:hardwareAccelerated="false"
