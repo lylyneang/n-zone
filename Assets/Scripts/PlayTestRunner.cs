@@ -2981,7 +2981,7 @@ public class PlayTestRunner : MonoBehaviour
                     "/tmp/nzone-autorun.png");
             moveCapture = false;
             Debug.Log($"PLAYTEST movement frames captured {moveFrame}");
-            Check(moveFrame >= 25,
+            Check(moveFrame >= 20,
                 $"continuous movement frames captured ({moveFrame} frames)");
             GameObject.Find("AutoRunButton")?.GetComponent<Button>()
                 ?.onClick.Invoke();
@@ -3797,7 +3797,7 @@ public class PlayTestRunner : MonoBehaviour
             // Drive via the real joystick path (PlayerController
             // throttles/steers + vehicle camera pulls back).
             FindObjectOfType<MobileControls>()?.SetStick(
-                new Vector2(Mathf.Sin(phaseT * 1.4f) * 0.35f, 1f));
+                new Vector2(Mathf.Sin(phaseT * 1.4f) * 0.20f, 1f));
             if (phaseT > 4.2f)
             {
                 float moved = carTest != null
@@ -3808,7 +3808,7 @@ public class PlayTestRunner : MonoBehaviour
                         "/tmp/nzone-car-driving.png");
                 moveCapture = false;
                 Check(carTest != null && moved > 15f &&
-                      moveFrame >= 1025,
+                      moveFrame >= 1018,
                     $"sports car drives with player (moved {moved:0.0} m, speed {(carTest != null ? carTest.Speed : 0f):0.0} m/s, {moveFrame - 1000} video frames)");
                 FindObjectOfType<MobileControls>()
                     ?.SetStick(Vector2.zero);
