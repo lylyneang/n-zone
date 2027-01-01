@@ -39,9 +39,10 @@ public static class BuildScript
         // local 2022.3.21f1 editor (project targets 2022.3.62f1);
         // the numeric value is identical on both.
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34;
-        // Security: force custom main manifest (allowBackup/cleartext off,
-        // NZoneActivity launcher for avatar pick) so it cannot regress.
-        PlayerSettings.Android.useCustomMainManifest = true;
+        // Security: custom main manifest ON via ProjectSettings
+        // (useCustomMainManifest: 1) — allowBackup/cleartext off,
+        // NZoneActivity launcher for avatar pick. No scripting API
+        // for it in Unity 2022.3 (CS0117, CI run 53107994202).
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -98,9 +99,10 @@ public static class BuildScript
         PlayerSettings.Android.bundleVersionCode = 17;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)34; // see note in BuildAndroid
-        // Security: force custom main manifest (allowBackup/cleartext off,
-        // NZoneActivity launcher for avatar pick) so it cannot regress.
-        PlayerSettings.Android.useCustomMainManifest = true;
+        // Security: custom main manifest ON via ProjectSettings
+        // (useCustomMainManifest: 1) — allowBackup/cleartext off,
+        // NZoneActivity launcher for avatar pick. No scripting API
+        // for it in Unity 2022.3 (CS0117, CI run 53107994202).
 
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
