@@ -432,8 +432,37 @@ public class MapBuilder : MonoBehaviour
     void MergeStatic()
     {
         var byMat = new Dictionary<Material, List<CombineInstance>>();
+        // Vehicles MOVE (drivable): merging them into the static
+        // world mesh left the car picture parked while the
+        // invisible collider drove away (found 2027-01-01 car
+        // video). Merge per vehicle instead, as a child of the
+        // vehicle root, so the picture drives with it. Wheels
+        // stay unmerged so they can spin.
+        var byVehicle =
+            new Dictionary<(Transform, Material), List<CombineInstance>>();
         foreach (var (mesh, matrix, mat, rend) in mergeable)
         {
+            var parent = rend.transform.parent;
+            bool vehiclePart = parent != null &&
+                parent.name.StartsWith("Vehicle_");
+            if (vehiclePart &&
+                (rend.name == "VehicleWheel" ||
+                 rend.name == "VehicleHub" ||
+                 rend.name == "WheelSpoke"))
+                continue; // keep renderer on, spins while driving
+            if (vehiclePart)
+            {
+                var key = (parent, mat);
+                if (!byVehicle.TryGetValue(key, out var vlist))
+                    byVehicle[key] = vlist = new List<CombineInstance>();
+                vlist.Add(new CombineInstance
+                {
+                    mesh = mesh,
+                    transform = parent.worldToLocalMatrix * matrix
+                });
+                rend.enabled = false;
+                continue;
+            }
             if (!byMat.TryGetValue(mat, out var list))
                 byMat[mat] = list = new List<CombineInstance>();
             list.Add(new CombineInstance { mesh = mesh, transform = matrix });
@@ -454,8 +483,24 @@ public class MapBuilder : MonoBehaviour
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             rend.receiveShadows = false;
         }
+        int vi = 0;
+        foreach (var kv in byVehicle)
+        {
+            var go = new GameObject("MergedVehicle_" + (vi++));
+            go.transform.SetParent(kv.Key.Item1, false);
+            var mf = go.AddComponent<MeshFilter>();
+            var combined = new Mesh { name = "MergedVehicle" };
+            combined.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            combined.CombineMeshes(kv.Value.ToArray(), true, true);
+            mf.sharedMesh = combined;
+            var rend = go.AddComponent<MeshRenderer>();
+            rend.sharedMaterial = kv.Key.Item2;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
         mergeable.Clear();
-        Debug.Log($"[Map] merged static geometry into {i} draw calls");
+        Debug.Log($"[Map] merged static geometry into {i} draw calls" +
+                  $" + {vi} vehicle meshes");
     }
 
     // ---------- sections ----------
