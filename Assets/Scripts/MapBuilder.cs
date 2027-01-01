@@ -1775,6 +1775,74 @@ public class MapBuilder : MonoBehaviour
                   new Color(0.48f, 0.30f, 0.72f));
         Motorbike(new Vector3(-28f, 0f, 66f), 10f,
                   new Color(0.92f, 0.72f, 0.14f));
+        // 2027-01-01 more cars (Neang: add cars to the game):
+        // 8 extra drivable cars incl. new low Sports shape,
+        // spread over plaza/market/hill/beach roads, clear of
+        // spawns. Total 25 vehicles (19 cars + 6 motorbikes).
+        Sports(new Vector3(-7f, 0f, -20f), -6f,
+               new Color(0.82f, 0.12f, 0.16f));       // red
+        Suv(new Vector3(88f, 0f, -18f), 78f,
+            new Color(0.13f, 0.14f, 0.17f));          // black
+        Sedan(new Vector3(-88f, 0f, 42f), -35f,
+              new Color(0.92f, 0.92f, 0.90f));        // white
+        Van(new Vector3(44f, 0f, 86f), 160f,
+            new Color(0.16f, 0.34f, 0.78f));          // blue
+        Pickup(new Vector3(-44f, 0f, -72f), 55f,
+               new Color(0.18f, 0.52f, 0.26f));       // green
+        Sports(new Vector3(96f, 0f, 48f), -115f,
+               new Color(0.10f, 0.72f, 0.82f));       // cyan
+        Sedan(new Vector3(-102f, 0f, -38f), 96f,
+              new Color(0.85f, 0.30f, 0.62f));        // pink
+        Suv(new Vector3(22f, 0f, -138f), 12f,
+            new Color(0.90f, 0.48f, 0.10f));          // orange
+    }
+
+    // Low wide sports car: sloped nose, glass canopy, rear
+    // spoiler, side skirts, big wheels. Drivable like the rest.
+    void Sports(Vector3 pos, float yaw, Color paint)
+    {
+        paint *= 1.12f; paint.a = 1f;
+        var v = VehicleRoot("Vehicle_Sports", pos, yaw,
+            new Vector3(2.05f, 1.25f, 4.7f), new Vector3(0f, 0.63f, 0f));
+        var t = v.transform;
+        PropBox("SportsBody", new Vector3(0f, 0.52f, 0f),
+                new Vector3(1.94f, 0.52f, 4.55f), "fabric", paint, t);
+        PropBox("SportsNose", new Vector3(0f, 0.62f, 1.85f),
+                new Vector3(1.82f, 0.34f, 1.15f), "fabric", paint, t,
+                Quaternion.Euler(7f, 0f, 0f));
+        PropBox("SportsCanopy", new Vector3(0f, 0.98f, -0.25f),
+                new Vector3(1.52f, 0.46f, 2.05f), "vehicleGlass",
+                new Color(0.16f, 0.22f, 0.30f), t);
+        PropBox("SportsStripe", new Vector3(0f, 0.80f, 0.55f),
+                new Vector3(0.42f, 0.05f, 3.4f), "fabric",
+                new Color(0.08f, 0.09f, 0.11f), t);
+        for (int s = -1; s <= 1; s += 2)
+        {
+            PropBox("SportsSkirt", new Vector3(s * 0.99f, 0.30f, 0f),
+                    new Vector3(0.10f, 0.22f, 3.1f), "metal",
+                    new Color(0.12f, 0.13f, 0.15f), t);
+            PropBox("SportsMirror", new Vector3(s * 1.04f, 0.96f, 0.72f),
+                    new Vector3(0.08f, 0.18f, 0.26f), "fabric", paint, t);
+            PropBox("SportsSpoilerPost",
+                    new Vector3(s * 0.68f, 0.92f, -2.18f),
+                    new Vector3(0.09f, 0.34f, 0.12f), "metal",
+                    new Color(0.12f, 0.13f, 0.15f), t);
+            Wheel(t, new Vector3(s * 0.92f, 0.42f, 1.52f), 0.42f, 0.36f);
+            Wheel(t, new Vector3(s * 0.92f, 0.44f, -1.52f), 0.44f, 0.40f);
+            PropBox("Headlight", new Vector3(s * 0.62f, 0.66f, 2.30f),
+                    new Vector3(0.50f, 0.16f, 0.07f), "vehicleGlass",
+                    new Color(1.05f, 0.95f, 0.70f), t);
+            PropBox("TailLight", new Vector3(s * 0.60f, 0.72f, -2.30f),
+                    new Vector3(0.56f, 0.14f, 0.07f), "fabric",
+                    new Color(0.90f, 0.10f, 0.12f), t);
+        }
+        PropBox("SportsSpoiler", new Vector3(0f, 1.12f, -2.22f),
+                new Vector3(1.86f, 0.07f, 0.42f), "fabric",
+                new Color(0.08f, 0.09f, 0.11f), t,
+                Quaternion.Euler(-8f, 0f, 0f));
+        PropBox("SportsGrille", new Vector3(0f, 0.44f, 2.30f),
+                new Vector3(1.05f, 0.26f, 0.07f), "metal",
+                new Color(0.10f, 0.11f, 0.13f), t);
     }
 
     void Suv(Vector3 pos, float yaw, Color paint)

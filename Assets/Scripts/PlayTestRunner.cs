@@ -84,6 +84,9 @@ public class PlayTestRunner : MonoBehaviour
     // QA sweep state (Lyly full gameplay audit 2026-12-14).
     int qaReserveBefore, qaBotHpBefore;
     GameObject qaBot;
+    // Car-drive video proof (Neang 2027-01-01: more cars).
+    VehicleController carTest;
+    Vector3 carTestStart;
 
     void Start()
     {
@@ -2214,7 +2217,7 @@ public class PlayTestRunner : MonoBehaviour
                 if (GameObject.Find(bn) != null) twoStory++;
             Check(twoStory == 3,
                 $"2-story buildings present x3 ({twoStory})");
-            Check(vehicles >= 8 && vehicleColliders == vehicles,
+            Check(vehicles >= 25 && vehicleColliders == vehicles,
                 $"vehicles present with cover colliders ({vehicles})");
             Check(merged > 0 && merged < 280,
                 $"merged scenery draw calls sane ({merged})");
@@ -2382,6 +2385,12 @@ public class PlayTestRunner : MonoBehaviour
                         new Vector3(0f, 3.2f, -52f), new Vector3(26f, 3.5f, -18f));
                     Scenic("/tmp/nzone-building-spawn.png",
                         new Vector3(-52f, 3.2f, -56f), new Vector3(-38f, 3.5f, -46f));
+                    // New cars (2027-01-01): red Sports by plaza,
+                    // black SUV east road.
+                    Scenic("/tmp/nzone-cars-sports.png",
+                        new Vector3(-13.5f, 2.6f, -27f), new Vector3(-7f, 0.8f, -20f));
+                    Scenic("/tmp/nzone-cars-suv.png",
+                        new Vector3(81f, 3f, -25f), new Vector3(88f, 1f, -18f));
                     // Hero lineup: the four selectable original
                     // N Zone heroes side by side at the market.
                     var lineupSel = FindObjectOfType<CharacterSelect>();
@@ -3751,8 +3760,61 @@ public class PlayTestRunner : MonoBehaviour
             FindObjectOfType<ZoneManager>()?.ResetForMatch(
                 Vector3.zero);
             healthQ?.Heal(100);
-            phase = 53;
+            phase = 54;
             phaseT = 0f;
+        }
+        else if (phase == 54 && phaseT > 0.3f)
+        {
+            // Drive a NEW Sports car on the clear spawn road,
+            // capturing continuous real frames (video proof).
+            var playerC = GameObject.Find("Player");
+            carTest = VehicleController.All.Find(
+                v => v.name == "Vehicle_Sports" && !v.Occupied);
+            int cars = 0;
+            foreach (var v in VehicleController.All)
+                if (!v.IsBike) cars++;
+            Check(carTest != null && cars >= 19,
+                $"new cars present: {cars} cars, {VehicleController.All.Count} vehicles total");
+            if (carTest != null && playerC != null)
+            {
+                carTest.transform.position = new Vector3(2.5f, 0f, -58f);
+                carTest.transform.rotation = Quaternion.identity;
+                Physics.SyncTransforms();
+                carTestStart = carTest.transform.position;
+                carTest.Enter(playerC.transform);
+                moveCapture = true;
+                moveFrame = 1000;
+                moveCaptureStart = Time.time;
+                moveFrameT = 0f;
+            }
+            phase = 55;
+            phaseT = 0f;
+        }
+        else if (phase == 55)
+        {
+            if (carTest != null && carTest.Occupied)
+                carTest.Drive(1f, Mathf.Sin(phaseT * 1.4f) * 0.35f,
+                              false, Time.deltaTime);
+            if (phaseT > 4.2f)
+            {
+                float moved = carTest != null
+                    ? Vector3.Distance(carTestStart,
+                          carTest.transform.position) : 0f;
+                if (hasGraphics)
+                    ScreenCapture.CaptureScreenshot(
+                        "/tmp/nzone-car-driving.png");
+                moveCapture = false;
+                Check(carTest != null && moved > 15f &&
+                      moveFrame >= 1025,
+                    $"sports car drives with player (moved {moved:0.0} m, speed {(carTest != null ? carTest.Speed : 0f):0.0} m/s, {moveFrame - 1000} video frames)");
+                if (carTest != null)
+                {
+                    carTest.Drive(0f, 0f, true, 1f);
+                    carTest.Exit();
+                }
+                phase = 53;
+                phaseT = 0f;
+            }
         }
         else if (phase == 53 && phaseT > 0.3f)
         {
