@@ -47,3 +47,13 @@ Thumbs.db
 # This VM's local machine paths (not for other machines)
 # (SetupAndroidPaths.cs reads ~/Android paths only on this VM)
 __pycache__/
+
+# Secrets / signing - never commit
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+.env
+.env.*
+!/.env.example
