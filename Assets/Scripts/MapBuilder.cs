@@ -438,23 +438,23 @@ public class MapBuilder : MonoBehaviour
         // video). Merge per vehicle instead, as a child of the
         // vehicle root, so the picture drives with it. Wheels
         // stay unmerged so they can spin.
-        var byVehicle =
-            new Dictionary<(Transform, Material), List<CombineInstance>>();
+        // One renderer per vehicle (submesh per material, wheels
+        // included: separate wheel renderers blew the draw-call
+        // budget, and a dark tyre's spin is barely visible).
+        var byVehicle = new Dictionary<Transform,
+            Dictionary<Material, List<CombineInstance>>>();
         foreach (var (mesh, matrix, mat, rend) in mergeable)
         {
             var parent = rend.transform.parent;
             bool vehiclePart = parent != null &&
                 parent.name.StartsWith("Vehicle_");
-            if (vehiclePart &&
-                (rend.name == "VehicleWheel" ||
-                 rend.name == "VehicleHub" ||
-                 rend.name == "WheelSpoke"))
-                continue; // keep renderer on, spins while driving
             if (vehiclePart)
             {
-                var key = (parent, mat);
-                if (!byVehicle.TryGetValue(key, out var vlist))
-                    byVehicle[key] = vlist = new List<CombineInstance>();
+                if (!byVehicle.TryGetValue(parent, out var byMatV))
+                    byVehicle[parent] = byMatV =
+                        new Dictionary<Material, List<CombineInstance>>();
+                if (!byMatV.TryGetValue(mat, out var vlist))
+                    byMatV[mat] = vlist = new List<CombineInstance>();
                 vlist.Add(new CombineInstance
                 {
                     mesh = mesh,
@@ -487,14 +487,26 @@ public class MapBuilder : MonoBehaviour
         foreach (var kv in byVehicle)
         {
             var go = new GameObject("MergedVehicle_" + (vi++));
-            go.transform.SetParent(kv.Key.Item1, false);
+            go.transform.SetParent(kv.Key, false);
             var mf = go.AddComponent<MeshFilter>();
+            var subMeshes = new List<CombineInstance>();
+            var mats = new List<Material>();
+            foreach (var mkv in kv.Value)
+            {
+                var sub = new Mesh { name = "VehicleSub" };
+                sub.indexFormat =
+                    UnityEngine.Rendering.IndexFormat.UInt32;
+                sub.CombineMeshes(mkv.Value.ToArray(), true, true);
+                subMeshes.Add(new CombineInstance
+                    { mesh = sub, transform = Matrix4x4.identity });
+                mats.Add(mkv.Key);
+            }
             var combined = new Mesh { name = "MergedVehicle" };
             combined.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            combined.CombineMeshes(kv.Value.ToArray(), true, true);
+            combined.CombineMeshes(subMeshes.ToArray(), false, false);
             mf.sharedMesh = combined;
             var rend = go.AddComponent<MeshRenderer>();
-            rend.sharedMaterial = kv.Key.Item2;
+            rend.sharedMaterials = mats.ToArray();
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             rend.receiveShadows = false;
         }

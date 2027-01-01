@@ -3781,7 +3781,9 @@ public class PlayTestRunner : MonoBehaviour
                 carTest.transform.rotation = Quaternion.identity;
                 Physics.SyncTransforms();
                 carTestStart = carTest.transform.position;
-                carTest.Enter(playerC.transform);
+                var pcC = playerC.GetComponent<PlayerController>();
+                if (pcC != null) pcC.EnterVehicle(carTest);
+                else carTest.Enter(playerC.transform);
                 moveCapture = true;
                 moveFrame = 1000;
                 moveCaptureStart = Time.time;
@@ -3792,9 +3794,10 @@ public class PlayTestRunner : MonoBehaviour
         }
         else if (phase == 55)
         {
-            if (carTest != null && carTest.Occupied)
-                carTest.Drive(1f, Mathf.Sin(phaseT * 1.4f) * 0.35f,
-                              false, Time.deltaTime);
+            // Drive via the real joystick path (PlayerController
+            // throttles/steers + vehicle camera pulls back).
+            FindObjectOfType<MobileControls>()?.SetStick(
+                new Vector2(Mathf.Sin(phaseT * 1.4f) * 0.35f, 1f));
             if (phaseT > 4.2f)
             {
                 float moved = carTest != null
@@ -3807,11 +3810,14 @@ public class PlayTestRunner : MonoBehaviour
                 Check(carTest != null && moved > 15f &&
                       moveFrame >= 1025,
                     $"sports car drives with player (moved {moved:0.0} m, speed {(carTest != null ? carTest.Speed : 0f):0.0} m/s, {moveFrame - 1000} video frames)");
-                if (carTest != null)
-                {
-                    carTest.Drive(0f, 0f, true, 1f);
-                    carTest.Exit();
-                }
+                FindObjectOfType<MobileControls>()
+                    ?.SetStick(Vector2.zero);
+                var playerC2 = GameObject.Find("Player");
+                var pcC2 = playerC2 != null
+                    ? playerC2.GetComponent<PlayerController>() : null;
+                if (pcC2 != null && pcC2.DrivingVehicle != null)
+                    pcC2.ExitVehicle();
+                else if (carTest != null) carTest.Exit();
                 phase = 53;
                 phaseT = 0f;
             }

@@ -151,6 +151,24 @@ public class PlayerController : MonoBehaviour
     Vector3 lastPos;
     float strideAccum;
 
+    // Playtest hook: enter through the real driving path so
+    // the pull-back vehicle camera engages (direct
+    // VehicleController.Enter bypassed it, 2027-01-01).
+    public bool EnterVehicle(VehicleController v)
+    {
+        if (v == null || DrivingVehicle != null) return false;
+        if (!v.Enter(transform)) return false;
+        DrivingVehicle = v;
+        return true;
+    }
+
+    public void ExitVehicle()
+    {
+        if (DrivingVehicle == null) return;
+        DrivingVehicle.Exit();
+        DrivingVehicle = null;
+    }
+
     void Awake()
     {
         controller = GetComponent<CharacterController>();
